@@ -1,0 +1,9 @@
+// Config/Local.example.xcconfig (committed). Copy to Local.xcconfig and fill in.
+// Local.xcconfig is git-ignored: your values never reach the repository.
+// Do not put a URL in a value: "//" starts a comment in this file format.
+
+// Application (client) ID of your own Entra app registration (PLAN.md §5A).
+MS_CLIENT_ID = 00000000-0000-0000-0000-000000000000
+
+// Your Apple team ID, 10 characters. A free Personal Team works.
+DEVELOPMENT_TEAM = XXXXXXXXXX

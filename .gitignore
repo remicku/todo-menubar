@@ -1,0 +1,19 @@
+# Per-developer values (client ID, Apple team ID). Template: Config/Local.example.xcconfig
+Config/Local.xcconfig
+
+# Private brief. PLAN.md is the only plan in the repository.
+PLAN_PROMPT.md
+
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+
+# Build output: make build (build/), swift build (.build/), Xcode (DerivedData/)
+build/
+.build/
+DerivedData/
+
+# Per-user Xcode state (window layout, breakpoints)
+xcuserdata/

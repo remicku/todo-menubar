@@ -1,0 +1,11 @@
+#!/bin/sh
+# Git runs this script before every commit, because of:
+#     git config core.hooksPath .githooks
+# It scans the staged files for tokens, for the values of Config/Local.xcconfig
+# and for email addresses (PLAN.md §4.8). A non-zero exit status makes git
+# abandon the commit. Git starts hooks from the top folder of the repository.
+
+python3 scripts/check_repo.py --staged || {
+    echo "pre-commit: commit refused. Fix the lines listed above, stage the fix, commit again." >&2
+    exit 1
+}
