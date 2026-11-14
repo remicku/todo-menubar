@@ -50,7 +50,7 @@ JWT_RE = re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*
 
 # Characters seen in tokens: base64, base64url, URL-encoding, and the "!*$" of
 # the opaque tokens Microsoft issues to personal accounts.
-_TOKEN_CHARS = r"A-Za-z0-9._~+/=!*$%-"
+_TOKEN_CHARS = r"A-Za-z0-9_.~+/=!*$%-"
 
 BEARER_RE = re.compile(r"\bBearer\s+([%s]+)" % _TOKEN_CHARS, re.IGNORECASE)
 
