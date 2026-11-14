@@ -543,7 +543,7 @@ Rules: no string literal contains the app's name. UI strings that need it use `%
 | --- | --- |
 | Refresh token (app) | login Keychain |
 | Access tokens | memory only |
-| Refresh token and raw API responses (spike) | `~/Library/Application Support/com.remibrenaut.todomenubar.spike/` (`token.json` with mode 600, `out/`) |
+| Refresh token and raw API responses (spike) | `~/Library/Application Support/com.remibrenaut.todomenubar.spike/` (`token.json` with mode 600, `out/`, and `sanitize_map.json`, the real-to-fake table of `sanitize`) |
 | Client ID, Apple team ID | `Config/Local.xcconfig`, git-ignored |
 | Your address, real task titles, list names, real IDs | nowhere: fixtures and docs hold sanitized data only |
 | `PLAN_PROMPT.md` | stays local, git-ignored: it is a private brief, and `PLAN.md` replaces it |
@@ -629,11 +629,12 @@ Outcome: a yes/no on Mode A, real JSON samples, and answers to the ❓ rows of �
   - `git init`, then `git config core.hooksPath .githooks`. `.gitignore`: `Config/Local.xcconfig`, `PLAN_PROMPT.md`, `.DS_Store`, `__pycache__/`, `build/`, `.build/`, `DerivedData/`, `xcuserdata/`.
   - `check_repo.py` as described in §4.8, with `--staged`, `--history` and `--self-test`. The self-test builds its sample secrets at run time, so the script does not flag itself.
   - Check: `make check` passes. `git status` lists neither `Config/Local.xcconfig` nor `PLAN_PROMPT.md`. Copy your client ID into a scratch file, `git add` it, try to commit: the hook refuses. Delete the scratch file.
-- [ ] **0.3 Spike script.**
+- [x] **0.3 Spike script.**
   - Files: `spike/todo_spike.py`, `spike/README.md`.
   - Python 3.9 standard library only. Reads `MS_CLIENT_ID` from `Config/Local.xcconfig`; the script contains no default client ID. Device-code flow against `/consumers` with the scopes of §4.3; mints one access token per API from the refresh token.
   - State lives outside the repository, in `~/Library/Application Support/com.remibrenaut.todomenubar.spike/` (folder mode 700): `token.json` holds only the refresh token (mode 600), `out/` holds raw responses. The script never prints a token or an `Authorization` header, never saves a token-endpoint response, and refuses to run if its state folder is inside a git working tree.
   - Commands: `login`, `logout` (deletes the token file), `lists`, `myday [--date]`, `myday-filter [--date]`, `task <listId> <taskId>` (prints Graph and Substrate versions), `add "<title>"` (Graph create, then Substrate `CommittedDay`), `unmyday <listId> <taskId>`, `complete <listId> <taskId>`, `raw <METHOD> <url> [json]`, `sanitize <file>` (see 0.5). Each API command writes the raw response to `out/` and prints the status and the response headers.
+  - Options added for the experiments: `login --scopes both|graph|outlook` (in case one sign-in cannot cover two APIs), `--anchor VALUE` on the Substrate commands (`x-anchormailbox`, E8), `add --committed-day VALUE` and `myday-filter --filter EXPRESSION` (sources disagree on both formats), `raw --header` and `raw --scope`, `sanitize -o FILE` and `--envelope`. `raw` only accepts `graph.microsoft.com` and `substrate.office.com`; redirects are not followed.
   - Check: `python3 spike/todo_spike.py login` shows a code, you approve with the personal account, `lists` prints your list names. `git status` shows nothing new besides the script and its README.
 - [ ] **0.4 Run the experiments** with the model, and write the results in `docs/spike-results.md` (one section per experiment: request, status, trimmed response, conclusion). That file is committed, so it follows the rules of 0.5: no token, no address, no real title, list name or ID.
 

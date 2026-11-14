@@ -61,3 +61,27 @@ Verified: `make check` passes; in a throwaway copy of the repository the hook re
 
 - Step 1.1: decision 20 says that if Xcode writes the Apple team ID back into the project file, it stays there. The scan fails on any value of `Local.xcconfig`, so `make check` would then fail on `project.pbxproj`. To settle in step 1.1: either the team ID really stays out of the project file, or `DEVELOPMENT_TEAM` is exempted from the scan.
 - `PLAN.md` names Claude Opus as the implementer; step 0.2 was done by Claude Fable 5.2.
+
+## 2026-11-14 — Step 0.3, spike script (Claude Code, Claude Fable 5.2)
+
+**Done.** `spike/todo_spike.py` and `spike/README.md`. The owner chose to do this step in the same session as 0.2. The owner then ran `login` and `lists` with the real account: both work, so the app registration and the Graph token are good (experiment E1). The token for the undocumented endpoint (E2) is not tested yet.
+
+Verified without the owner's account: a harness that replaces the network function by a fake Microsoft ran every command and checked that no token, ID token, device code or `Authorization` header is printed or saved, that `token.json` holds only the rotated refresh token with mode 600, that IDs are percent-encoded in URL paths, that a sign-in from another tenant saves nothing, and that `sanitize` leaves no real value and gives the same list the same fake ID in two fixtures. Against a local HTTP server: a redirect is not followed, and an error status comes back as a response. One real request was sent: the first leg of the device-code flow, which Microsoft accepts with the owner's client ID for both APIs at once, for Graph alone and for Outlook alone. Whether the token leg then succeeds with two APIs is only known after a real `login`.
+
+**Choices.**
+
+- *`sanitize` removes by default.* A text value survives only if it is a date, or if its key is a known enum and the value looks like one. Unknown keys become `<removed>`. The other way round (remove what is known to be personal) would let through any field of the undocumented API that nobody has seen yet. The keep-list is a guess made before seeing real responses: extend it in step 0.5 from the report `sanitize` prints.
+- *Stable fakes come from a table kept in the state folder* (`sanitize_map.json`), next to the raw responses that hold the same data. Considered: a salted hash of the real ID, which needs no table. Rejected because titles need a table anyway ("Task 1", "List A"), and one mechanism is simpler than two.
+- *Fake IDs are short and plain* (`fake-id-0001`). Real Exchange IDs are long and can contain `/`, `+` and `=`. A Swift test that needs such characters must build its own ID; note the real alphabet in step 0.4.
+- *Redirects are never followed.* Python's `urllib` resends the `Authorization` header to the redirect target, which can be another host.
+- *`raw` accepts two hosts only*, as `CLAUDE.md` requires. Sources say the same API also answers on `outlook.office.com`; testing that host needs the owner's agreement first, because it widens the allow-list.
+- *`add` sends `CommittedDay` as `YYYY-MM-DD` by default* (the form shown in the dszp post), with `PostponedDay: null`. `--committed-day` sends any other value, because another source filters on `YYYY-MM-DDT00:00:00Z`.
+- *Access tokens are minted once per command and never stored.* Each mint prints the granted scope and the lifetime, which is the answer to experiments E1 and E2.
+- *The state folder can be moved with the environment variable `TODO_SPIKE_STATE_DIR`*, for testing the script. The "not inside a git working tree" check applies to it too.
+- *Sign-in error texts from Microsoft are printed* (`error`, `error_description`). They hold trace IDs and a timestamp, no token.
+
+**Hints for step 0.4, from the sources read again today.** The `x-target-resource-metadata` response header reportedly looks like `CID:…@…`; the part before `@` is the candidate value for `x-anchormailbox` (E8). The feed reportedly also returns a field named `UncommittedDue`, which may be how tasks due today appear (E12).
+
+**Fix to step 0.2.** `check_repo.py` did not count `_` as a token character, although base64url tokens contain it. It does now.
+
+**Departures from the plan.** Options added to several commands for the experiments; `PLAN.md` step 0.3 and §4.8 list them.
