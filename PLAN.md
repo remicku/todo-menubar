@@ -1,0 +1,1013 @@
+# PLAN.md — macOS menu-bar app for Microsoft To Do
+
+Planning date: 2026-11-14. Machine checked that day: macOS 27.2.1, Xcode 27.2, Swift 6.4.2, Apple Silicon.
+Planner: Claude Fable 5.2. Implementer: Claude Opus, one step per session (see `CLAUDE.md`).
+
+How to use this file: read §2 (decisions), validate the mockups in §3, do the manual setup in §5, then run the milestones in §6 in order. Tick each `- [ ]` when its acceptance criteria pass. Anything marked **[MANUAL]** needs you to click in Xcode or a web portal; everything else is done by the implementing model from the command line.
+
+Legend for facts: ✅ verified in official docs · 🟡 reported by third parties, confirmed in M0 · 🔍 observed on this Mac · ❓ unknown until tested.
+
+---
+
+## 0. Summary
+
+The app is a SwiftUI menu-bar extra that mirrors the **My Day** view of Microsoft To Do for one personal Microsoft account.
+
+- **My Day is not in Microsoft Graph**, so the app reads and writes My Day membership through the undocumented To Do endpoint (`substrate.office.com/todob2`), isolated behind one protocol. Everything else (create, complete, lists) uses official Graph v1.0.
+- **Milestone M0 is a 30-minute Python spike** that proves the undocumented endpoint works with *your* account before any Swift is written. If it fails, the app ships with an official-only definition of "today" (due today + overdue), which is already planned as the automatic fallback.
+- **Sync is stateless polling of a small snapshot**, not delta sync. One light request returns the whole of My Day, so there is no local mirror that can drift or get stuck.
+- **No MSAL, no paid Apple account.** Sign-in is native OAuth 2.0 + PKCE; the app is signed with your free Personal Team.
+- **English repository, localized UI.** Code, comments, docs and commit messages are English. The UI is English (base) plus French through a String Catalog, follows the system language, and formats dates with system formatters.
+- **Ready to become public.** The client ID and the Apple team ID live in a git-ignored file, tokens only ever live in the Keychain (the spike keeps its token outside the repository), and `make check` plus a pre-commit hook scan for secrets and personal data.
+
+Decisions taken with you on 2026-11-14:
+
+| Topic | Decision |
+| --- | --- |
+| Sign-in | Native OAuth (ASWebAuthenticationSession + PKCE), not MSAL |
+| Sign-in session | Ephemeral: the password is asked at each sign-in, which is rare |
+| Entra tenant | Azure for Students, signed in with the personal account |
+| Panel content | Exact mirror of My Day; overdue tasks outside My Day are V2 |
+| Tasks due today | Your To Do setting "show tasks due today in My Day" is on, so the panel shows them too (§4.4, E12) |
+| Task order | Same as the phone; overdue due dates in red |
+| Quick-add shortcut | ⌃⌥T by default, customizable in settings |
+| App name | `TodoMenuBar` for now. It is one build setting and may change (§4.8) |
+| Identifier | Bundle ID `com.remibrenaut.todomenubar`. It never changes |
+| Language | English everywhere in the repository; UI in English and French; the French says "vous" |
+| Repository | May become public: see §4.8. Everything that only matters for publication waits in §5D |
+| `PLAN_PROMPT.md` | Stays local, git-ignored. `PLAN.md` is the only plan in the repository |
+| License | Chosen only if the repository goes public |
+| Commit email | The global git address during development; rewritten in the whole history before any publication (§5D D2) |
+| Apple team ID | Kept out of the project file, in git-ignored `Config/Local.xcconfig` (decision 20) |
+
+Decision log (the M0 session fills this in):
+
+- [ ] M0 gate: My Day via Substrate works with the personal account → **Mode A** (plan as written)
+- [ ] M0 gate: it does not → **Mode B** (skip 3.3, 3.4 and 4.3b; do step 6.2 right after 3.2)
+
+---
+
+## 1. Verified facts
+
+### 1.1 Microsoft Graph To Do API
+
+| # | Fact | Status | Source |
+| --- | --- | --- | --- |
+| G1 | `todoTask` has no My Day property in v1.0 or beta. Properties are: body, categories, completedDateTime, createdDateTime, dueDateTime, hasAttachments, id, importance, isReminderOn, lastModifiedDateTime, recurrence, reminderDateTime, startDateTime, status, title. | ✅ | [todoTask v1.0][g-task], [todoTask beta][g-task-beta] |
+| G2 | All To Do operations support delegated `Tasks.ReadWrite` for **personal Microsoft accounts**. | ✅ | [update][g-update], [list tasks][g-list], [delta][g-delta] |
+| G3 | Complete a task: `PATCH /me/todo/lists/{listId}/tasks/{taskId}` with `{"status":"completed"}`; returns 200 and the task. No `If-Match`/ETag header is documented, so there is no optimistic-concurrency check to rely on. | ✅ | [update][g-update] |
+| G4 | There is no cross-list task query. Tasks are always read per list: `GET /me/todo/lists/{id}/tasks`. | ✅ | [list tasks][g-list] |
+| G5 | Lists expose `wellknownListName`: `defaultList` (the built-in "Tasks"/"Tâches"), `flaggedEmails`, `none`. | ✅ | [todoTaskList][g-tasklist] |
+| G6 | `task.id` changes when a task is moved to another list. | ✅ | [todoTask v1.0][g-task] |
+| G7 | Delta queries exist per list (`/tasks/delta`) and for lists. | ✅ | [delta][g-delta] |
+| G8 | Change notifications exist for `/me/todo/lists/{id}/tasks`, but delivery is only by webhook, Event Hubs or Event Grid. Average latency is under 2 minutes, maximum 15 minutes; subscriptions expire in under 3 days. | ✅ | [change notifications][g-notif] |
+| G9 | Throttling (Outlook service, per app + mailbox): 10,000 requests per 10 minutes, **4 concurrent requests**. `429` responses carry `Retry-After`. | ✅ | [throttling limits][g-throttle] |
+| G10 | `$filter=status ne 'completed'` works on list tasks. | 🟡 | used by [mstodo-mcp][s-burnedikt] |
+| G11 | Whether `$filter` works on `dueDateTime/dateTime` and `completedDateTime/dateTime`. | ❓ | M0 experiment E9 |
+| G12 | How a date-only due date is returned for a Europe/Paris user (local midnight converted to UTC, or UTC midnight). The two APIs may differ. | ❓ | M0 experiment E13 |
+
+### 1.2 My Day and the undocumented endpoint
+
+| # | Fact | Status | Source |
+| --- | --- | --- | --- |
+| S1 | The To Do apps use `https://substrate.office.com/todob2/api/v1` (also reachable at `outlook.office.com/todob2/api/v1`). List and task IDs are the same Exchange IDs Graph returns. | 🟡 | [overexact][s-overexact], [dszp][s-dszp] |
+| S2 | It needs a token for audience `https://outlook.office.com`, scope `https://outlook.office.com/Tasks.ReadWrite`. In the app registration this is the *Office 365 Exchange Online* delegated permission `Tasks.ReadWrite` (resource `00000002-0000-0ff1-ce00-000000000000`, scope id `6b49b74d-642f-4417-a6b4-820576845707`), added through the manifest. | 🟡 | [dszp][s-dszp], [overexact][s-overexact] |
+| S3 | **Personal accounts:** the dszp post tested only a work tenant. Two other sources use the `/consumers` authority: overexact (own app registration, device code) and mstodo-mcp (personal accounts, reads My Day). So it very likely works for you, but only M0 proves it. | 🟡 | [overexact][s-overexact], [mstodo-mcp][s-burnedikt] |
+| S4 | My Day membership is the task field `CommittedDay` (a calendar day). Clients show tasks whose `CommittedDay` equals the client's local today; nothing is reset at midnight on the server. `PostponedDay == today` hides a task. `CommittedOrder` orders My Day (apps show it descending). | 🟡 | [dszp][s-dszp], [mstodo-mcp][s-burnedikt] |
+| S5 | Read option 1 (what the web app calls): `GET /myDayFeed/sections/tasks?date=YYYY-MM-DD`. Returns `{ "Value": [...] }` with `Id, ParentFolderId, Subject, Status, CommittedDay, PostponedDay, CommittedOrder, OrderDateTime, CompletedDateTime, DueDateTime`. Tasks completed today stay in the feed with `Status=Completed`. Without `date`, the server uses the **UTC** date. | 🟡 | [mstodo-go feed notes][s-go-feed] |
+| S6 | Read option 2: `GET /tasks?$filter=CommittedDay eq YYYY-MM-DDT00:00:00Z`, paging with `NextLink`. Sources disagree on `$filter` (a bare date fails; `ge` on the feed returns 400). | 🟡 | [mstodo-mcp][s-burnedikt], [dszp client][s-dszp-client] |
+| S7 | Write: `PATCH /taskfolders/{listId}/tasks/{taskId}` with `{"CommittedDay": <day>, "PostponedDay": null}` adds to My Day; `{"CommittedDay": null}` removes. | 🟡 | [dszp][s-dszp] |
+| S8 | Sending `x-anchormailbox` makes other open clients refresh at once. Work accounts use `OID:{oid}@{tid}`; the personal-account form is not documented (overexact saw `CID:…`). | 🟡/❓ | [dszp][s-dszp], [overexact][s-overexact] |
+| S9 | Response shapes drift: collections arrive as `value`, `Value` or a bare array; dates as an object, a bare string or null. Exchange throttles on concurrency. | 🟡 | [dszp client][s-dszp-client] |
+| S10 | To Do has a setting that auto-shows tasks due today in My Day (`settings_myday_show_due_tasks` string in the Mac app). **You have it on**, so those tasks belong to the mirror. Whether the feed returns them is untested. | 🔍/❓ | local binary, your answer, M0 E12 |
+| S11 | Microsoft can change or remove this endpoint without notice. | ✅ (by nature) | every source above |
+
+### 1.3 Authentication
+
+| # | Fact | Status | Source |
+| --- | --- | --- | --- |
+| A1 | An app registration can no longer be created by a personal account that has no directory: "The ability to create applications outside of a directory has been deprecated." A tenant is required first. | 🟡 | [Microsoft Q&A, Oct 2026][a-qa] |
+| A2 | Azure for Students needs no credit card and verifies student status through the school email. | ✅/🟡 | [Azure for Students][a-students], [Q&A][a-qa] |
+| A3 | Refresh tokens are bound to user + client, not to a resource: one refresh token can mint access tokens for Graph and for `outlook.office.com`. They last 90 days, are replaced on every use, and can be revoked (password change, user action). | ✅ | [refresh tokens][a-refresh] |
+| A4 | Personal accounts always sign in to tenant `9188040d-6c67-4c5b-b112-36a304b66dad` (`tid` claim). | ✅ | [ID token claims][a-idtoken] |
+| A5 | Native apps that implement OAuth directly register their redirect URI under the **Mobile and desktop applications** platform. Query parameters are not allowed in redirect URIs for apps that sign in personal accounts. | ✅ | [redirect URI rules][a-redirect] |
+| A6 | MSAL for macOS stores tokens in keychain access group `com.microsoft.identity.universalstorage`, which requires the Keychain Sharing entitlement. "Disabling sharing" only swaps the group for the bundle ID; it still uses access groups. | ✅ | [MSAL keychain][a-msal-kc] |
+| A7 | `keychain-access-groups` is a *restricted* entitlement on macOS: it must be authorized by a provisioning profile. | ✅ | [TN3125][x-tn3125] |
+
+### 1.4 macOS: signing, menu bar, hotkey, login item
+
+| # | Fact | Status | Source |
+| --- | --- | --- | --- |
+| M1 | A Mac app that uses no restricted entitlement needs **no provisioning profile**. App Sandbox and Hardened Runtime entitlements are unrestricted. | ✅ | [TN3125][x-tn3125] |
+| M2 | Free-account provisioning profiles expire **7 days** after issuance. | ✅ | [Apple memberships][x-memberships] |
+| M3 | Without a profile, the only thing that expires is the Personal Team signing certificate (about 1 year). A forum case shows an app crashing with `Code Signature Invalid` at that point; a rebuild fixes it. Gatekeeper only applies to code moved between machines. | 🟡 (Apple DTS engineer) | [forum 705932][x-forum-free] |
+| M4 | `MenuBarExtra` with `.menuBarExtraStyle(.window)` shows a popover-like window; `LSUIElement` hides the Dock icon. There is no API for a right-click menu or for opening it from code. | ✅ | [MenuBarExtra][x-mbe] |
+| M5 | macOS 27 adds `NSStatusItem.expandedInterfaceDelegate` / `expandedInterfaceSession`. AppKit, not the app, decides when a status item's custom window opens, and it handles keyboard focus. "SwiftUI menu bar extras do a lot of this work for you." Dismiss with `expandedInterfaceSession?.cancel()`; the session also ends by itself when focus moves away. | ✅ | [WWDC26 session 289][x-wwdc289] |
+| M6 | On macOS 27 a `.window` MenuBarExtra can no longer be opened by simulating a click; there is no public API to begin a session. | 🟡 | [SimpleSimulatorManager PR 127][x-ssm] |
+| M7 | macOS 27 still has open `NSStatusItem` bugs (programmatic highlight, occlusion state). They affect hand-rolled status items more than `MenuBarExtra`. | 🟡 | [forum 836113][x-forum-27] |
+| M8 | `SettingsLink` / `openSettings` are unreliable from a menu-bar-only app, and reported broken on macOS 26. The working pattern is: switch to `.regular`, activate, show the window, switch back to `.accessory` on close. | 🟡 | [steipete, 2025][x-steipete] |
+| M9 | [KeyboardShortcuts][x-ks] registers global shortcuts through Carbon hot keys: no permission prompt, sandbox-compatible, SwiftUI recorder, stores in UserDefaults. README lists version 3.1.0. | ✅ (README) | [KeyboardShortcuts][x-ks] |
+| M10 | `SMAppService.mainApp.register()` / `unregister()` / `status` manage launch at login on macOS 13+. | ✅ | [SMAppService][x-smapp] |
+| M11 | The To Do Mac app is installed here: bundle ID `com.microsoft.to-do-mac`, version 2.177, URL scheme `ms-to-do`, and its binary contains the format `ms-to-do://tasks/%@`. It has no AppleScript dictionary. Microsoft documents no deep links. | 🔍 | `Info.plist` and `strings` on this Mac |
+| M12 | No code-signing identity exists on this Mac yet (`security find-identity` returned 0). Xcode creates one on the first signed build. | 🔍 | this Mac |
+| M13 | The project folder is **not a git repository** yet, despite the brief. | 🔍 | this Mac |
+
+### 1.5 Project configuration, localization, publishing
+
+| # | Fact | Status | Source |
+| --- | --- | --- | --- |
+| P1 | A build configuration file (`.xcconfig`) is a text file of build settings, attached in Project → Info → Configurations. It can pull in another file with `#include`; `#include?` stays silent when that file is missing. `//` starts a comment, so a value cannot contain `//`. | ✅ | [build configuration files][x-xcconfig] |
+| P2 | Precedence: "Xcode applies the project settings, then the build configuration settings, then the target settings." A value typed in the target's Build Settings therefore **beats** the file. New, custom settings have no such conflict. | ✅ | [build configuration files][x-xcconfig] |
+| P3 | A new Xcode 27 app target sets at target level: `PRODUCT_NAME`, a literal `PRODUCT_BUNDLE_IDENTIFIER`, `SWIFT_VERSION = 5.0`, `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, `SWIFT_APPROACHABLE_CONCURRENCY = YES`, and the sandbox as build settings (`ENABLE_APP_SANDBOX = YES`, `ENABLE_USER_SELECTED_FILES = readonly`). The project sets `LOCALIZATION_PREFERS_STRING_CATALOGS = YES`. | 🔍 | Xcode 27.2 project templates on this Mac |
+| P4 | On macOS the Finder shows a bundle's file-system name unless it matches `CFBundleDisplayName`. The name people see is therefore the `.app` file name, which is `PRODUCT_NAME`. | 🟡 (archived Apple reference) | [Info.plist key reference][x-plistkeys] |
+| P5 | A String Catalog (`Localizable.xcstrings`) is updated by Xcode on each build with the strings found in code. Languages are added in the catalog editor or in Project → Info → Localizations. Plural variants are defined per language. | ✅ | [string catalogs][x-xcstrings] |
+| P6 | `xcrun xcstringstool` is installed, with subcommands `sync`, `extract`, `print`, `compile` and `generate-symbols`: a catalog can be synced and inspected from the command line. The file itself is JSON. Whether a plain `xcodebuild` build writes new strings back into the catalog is unknown. | 🔍/❓ | this Mac, step 1.5 |
+| P7 | System formatters give the right text in both languages (run on this Mac). `Date.FormatStyle` with weekday, day, month: "Saturday, November 14" and "samedi 14 novembre" ("Samedi…" with `capitalizationContext = .beginningOfSentence`). `Date.RelativeFormatStyle(allowedFields: [.day], presentation: .named)`: "yesterday, today, tomorrow" and "hier, aujourd’hui, demain", plus "avant-hier" for two days ago. Hour and minute: "2:00 PM" and "14:00". Trap: the `.narrow` relative style prints "-12 s" in French, while `.abbreviated` prints "il y a 1 min". | 🔍 | this Mac |
+| P8 | RFC 8252 §7.1: for a private-use redirect scheme, native apps "MUST use a URI scheme based on a domain name under their control, expressed in reverse order", for example `com.example.app:/oauth2redirect/example-provider`. | ✅ | [RFC 8252][a-rfc8252] |
+| P9 | GitHub "user push protection" is on by default and stops pushes of *supported* secret types to public repositories. It does not know every token format and does not look for personal data, so it is a second net, not the guard. | ✅ | [push protection][x-ghpush] |
+| P10 | Git history is published with the repository: a file committed once and deleted later stays readable. | ✅ (by nature) | |
+| P11 | The global git email on this Mac is not a GitHub `noreply` address, so commits carry a personal address. You keep it during development and rewrite it before publication (§5D D2). | 🔍 | this Mac |
+| P13 | `git filter-repo --mailmap` rewrites "author, committer, and tagger names and emails"; "commits get rewritten meaning they will have new hashes". It is a separate tool, not part of git. Its manual does not say that dates are kept: check on a copy. | ✅/❓ | [git-filter-repo manual][x-filterrepo] |
+| P14 | After a history rewrite and a force push, old commits "may still be accessible" on GitHub: in clones and forks, "directly via their SHA-1 hashes in cached views", and through pull requests. | ✅ | [GitHub, removing sensitive data][x-ghremove] |
+| P12 | API responses can carry account identifiers outside the task fields (the `@odata.context` URL in Graph, mailbox IDs in Substrate headers). | 🟡/❓ | looked for in M0 step 0.5, removed by the sanitizer either way |
+
+---
+
+## 2. Decisions and where this plan departs from the brief
+
+Each choice is justified in a sentence or two. Items marked ⚠ change something you asked for.
+
+1. ⚠ **No MSAL.** MSAL needs a restricted keychain entitlement (A6, A7), which needs a provisioning profile, which lasts 7 days on a free account (M2). Native OAuth with `ASWebAuthenticationSession` + PKCE needs no entitlement, has no dependency, and is the same code you would write on iOS. Cost: about 250 lines you own, including refresh.
+2. **My Day through the undocumented endpoint, with an official fallback.** Compared options:
+
+   | Option | Verdict |
+   | --- | --- |
+   | 1. Undocumented `todob2` endpoint | **Chosen.** Only way to see the real My Day. Surface kept to two calls (read feed, patch `CommittedDay`) behind `MyDayService`. |
+   | 2. Official only: due today + overdue | **Fallback**, automatic when option 1 fails. Habit change: each morning you would set "due today" instead of "add to My Day", and tasks without a date would need one. |
+   | 3a. Own marker through official API (a category such as "Aujourd'hui") | Rejected: invisible in the My Day view of your other devices, so it is a second system. |
+   | 3b. Read the official Mac app's local database or drive the app | Rejected: depends on the official app's own sync, which is the thing that got stuck. No AppleScript dictionary either (M11). |
+
+3. ⚠ **No delta queries in V1.** Delta maintains a full local mirror, and a mirror is exactly what can drift or get stuck. The My Day feed returns the whole view in one small request, so the app just re-fetches it. The cache is only a last-known snapshot for instant display, never a source of truth. Delta stays in the V2 list for the day the panel shows whole lists.
+4. **No change notifications.** They need a public HTTPS endpoint or an Azure resource (G8), and are slower than polling anyway.
+5. **Polling cadence:** on panel open, every 15 s while the panel is visible, every 60 s in the background, and at once on wake, network return, day change and after each local write. That is about 1 request per minute against a limit of 10,000 per 10 minutes.
+6. ⚠ **Honest latency.** Mac → phone: the write reaches Microsoft immediately; the phone shows it on its next sync (seconds when the app is open). Phone → Mac: instantly when you open the panel, otherwise within 60 s for the badge. "Within seconds" both ways without opening the panel is not achievable without push.
+7. **`MenuBarExtra(.window)` for the panel.** On macOS 27 it is the path Apple maintains for expanded-interface sessions, focus and dismissal (M5). Plan B, if step 1.3 or 6.1 hits a blocking focus bug: `NSStatusItem` + `NSPanel` + `expandedInterfaceDelegate`, confined to one file because all content is SwiftUI.
+8. ⚠ **No right-click menu on the icon.** `MenuBarExtra` has no API for it (M4). Quit and manual refresh live in the settings window; ⌘Q also works while the panel has focus.
+9. **Settings is a plain `Window` scene**, not the `Settings` scene, because of M8. Activation policy is switched around it, as you described.
+10. **Quick-add is a separate floating `NSPanel`**, not the menu-bar panel. It is non-activating, so the app you were in stays frontmost. This also sidesteps M6.
+11. **KeyboardShortcuts library for the hotkey.** The native alternative is ~60 lines of Carbon plus a hand-made recorder control; the recorder is the expensive part. It is the only third-party dependency.
+12. **Task order mirrors the phone** (`CommittedOrder`), with overdue due dates shown in red, instead of grouping overdue tasks first. A different order from the phone would break the "same view" idea. Confirmed by you; grouping would be a one-line sort.
+13. **Sandbox stays on**, with only the outgoing-network entitlement. It is the Xcode default, it is unrestricted (M1), and iOS is always sandboxed. Escape hatch if the keychain misbehaves in step 2.2: turn the sandbox off.
+14. **No paid Apple account is needed for anything here.** The one cost of the free route is rebuilding once a year when the certificate expires (M3).
+15. **Logic lives in a local Swift package (`TodoCore`)**, the app target stays thin. `swift test` then runs all logic tests in seconds without Xcode, and the same package can back the iOS app later.
+16. **Cache is one JSON file**, not SwiftData. The dataset is a few dozen tasks; a file is trivially testable and has no migrations.
+17. **V1 quick-add takes a title only.** Syntax for importance and dates is V2.
+
+Added on 2026-11-14 with your answers and the "public repository" requirement:
+
+18. ⚠ **English repository, UI in English and French.** This replaces the French-only UI of the first version of this plan. English is the development language, French is a translation in a String Catalog, and macOS picks the language from the system settings (any other system language gets English). `TodoCore` contains no user-visible string: it returns values (enums, dates, counts) and the app target turns them into text. Every string then sits in one catalog, and the package stays testable without a bundle.
+19. **Dates, times and counts go through system formatters only.** No hard-coded locale, no format string such as `"dd MMMM"`, no hand-made "yesterday". Locale and calendar are parameters, so tests run the same code in `en_US` and `fr_FR` (P7).
+20. **Per-developer values live in a git-ignored `Config/Local.xcconfig`**, next to a committed `Config/Local.example.xcconfig`. It holds the Entra client ID and, my addition, your Apple team ID. The team ID is a 10-character code Apple gave your Apple account when you signed in to Xcode (your "Personal Team"); Xcode uses it to sign the app, and by default writes it into the project file, which is committed. Left there, it would be published with the repository and every fork would have to edit the project file to put its own. A client ID is not a secret: it ships inside every native app. The reason to keep it out is that each clone must use its own registration, so that nobody else's requests count against yours. If Xcode keeps writing the team ID back into the project, leave it there: it is not a secret either.
+21. **Tokens never touch the repository.** The app keeps the refresh token in the Keychain and nowhere else. The spike keeps its token and its raw API responses in `~/Library/Application Support/`, outside the working tree, so no `.gitignore` mistake can publish them. Only sanitized fixtures are committed. A scan (`make check`, also a pre-commit hook) blocks token-shaped strings, the values of `Local.xcconfig` and email addresses (§4.8).
+22. **One name, one identifier.** The display name is the build setting `APP_DISPLAY_NAME` in `Config/App.xcconfig` and is written nowhere else: the Makefile reads it from there, the UI reads it from the bundle. The bundle identifier `com.remibrenaut.todomenubar` is the permanent technical identity; the keychain item, the logger subsystem and the OAuth redirect scheme derive from it. `TodoMenuBar` stays as the internal codename of the Xcode project, target, scheme and source folder: no user ever sees it, so it never has to change (§4.8).
+23. ⚠ **The redirect URI becomes `com.remibrenaut.todomenubar://auth`** (it was `todomenubar://auth`). It is the bundle identifier used as scheme, which is what RFC 8252 asks for (P8), and it removes a second hand-picked name. If you already created the app registration, replace the redirect URI there.
+24. **Tasks due today are part of the mirror.** Your To Do shows them in My Day automatically. E12 tells whether the My Day feed already contains them; if not, the provider adds them from Graph (§4.4).
+25. **A public repository that uses the undocumented endpoint.** What gets published is source code. No built app is distributed (it could not be notarized without a paid account anyway), nobody shares a client ID, and the README says the project is unofficial, not affiliated with Microsoft, and relies on an endpoint Microsoft may change or close. The projects in §10 are public on the same terms.
+
+---
+
+## 3. UI mockups
+
+The mockups show the English (base) text. §3.5 lists every string with its French translation: with the Mac in French you get the same screens in French. Dates and times are whatever the system formatters produce for the current locale (P7). Panel width is fixed at 340 pt, height grows to about 480 pt then scrolls.
+
+### 3.1 Panel
+
+```
+┌────────────────────────────────────────────┐
+│  My Day                       3 remaining  │
+│  Saturday, November 14                     │
+├────────────────────────────────────────────┤
+│ ○  Hand in the compilers assignment     ☆  │
+│    Due yesterday · School                  │  ← red when overdue
+│ ○  Email the internship supervisor      ★  │
+│    Due today · 🔔 2:00 PM                  │
+│ ○  Book a doctor's appointment          ☆  │
+│ ○  Clean the flat                       ☆  │
+│                                            │
+│ ⌄ Completed (2)                            │  ← collapsed by default
+│ ◉  B̶u̶y̶ ̶c̶o̶f̶f̶e̶e̶                              │
+│ ◉  C̶a̶l̶l̶ ̶t̶h̶e̶ ̶b̶a̶n̶k̶                           │
+├────────────────────────────────────────────┤
+│ ＋  Add a task                             │
+├────────────────────────────────────────────┤
+│ ↗ Open To Do    ● Synced 12 sec. ago    ⚙  │
+└────────────────────────────────────────────┘
+```
+
+- Second line of a row appears only when there is something to show: due date (if set), reminder time (if on), list name (if not the default list).
+- The due date reads "Due yesterday", "Due today" or "Due tomorrow" for those three days, otherwise a short date ("Due Fri, Nov 20", in French "Échéance : ven. 20 nov.").
+- The star is display-only in V1.
+- Checking a task strikes it through at once, leaves it in place for 1.5 s, then moves it to "Completed". Unchecking there brings it back.
+- Clicking a title opens the task in the To Do app if M0 confirms the deep link; otherwise titles are not clickable.
+
+Other states of the list area:
+
+```
+  My Day is empty                         Everything done
+┌────────────────────────────────┐      ┌────────────────────────────────┐
+│                                │      │              ✓                 │
+│   My Day is empty.             │      │   All done for today!          │
+│   Add your first task below.   │      │                                │
+│                                │      │ ⌄ Completed (4)                │
+└────────────────────────────────┘      └────────────────────────────────┘
+
+  Signed out                              Fallback active (banner above the list)
+┌────────────────────────────────┐      ┌────────────────────────────────┐
+│   Sign in with your personal   │      │ ⚠ My Day is unavailable:       │
+│   Microsoft account.           │      │   showing tasks by due date    │
+│                                │      ├────────────────────────────────┤
+│         [ Sign In… ]           │      │ ○ …                            │
+└────────────────────────────────┘      └────────────────────────────────┘
+```
+
+One more state, seen only on a fresh clone: when no client ID is configured, the panel shows "No client ID configured. See the README." instead of the sign-in button.
+
+Sync indicator states (bottom bar): `● Synced 12 sec. ago` (green) · `◌ Syncing…` · `● Offline` (grey) · `● Error · retrying in 30 sec.` (orange) · `● Sign-in required` (red, click opens settings).
+
+Keyboard: ↑/↓ move the selection, Space checks or unchecks, Return opens the task (if deep links work), Tab jumps to the add field, Esc closes. Focus starts on the first task.
+
+### 3.2 Quick-add popup
+
+```
+        ╭──────────────────────────────────────────────────────╮
+        │  ✓   New task for today…                             │
+        ╰──────────────────────────────────────────────────────╯
+            ↩ Add to My Day                   esc Cancel
+```
+
+Centered on the screen that has the mouse, about 560 pt wide, above all windows and full-screen apps. Return adds the task and closes after a short "Added ✓". Esc or clicking elsewhere closes. Offline, it still closes and the task is sent when the network returns.
+
+### 3.3 Settings window
+
+```
+┌─ Settings ────────────────────────────────────────────────┐
+│  Account                                                  │
+│    Microsoft account     name@example.com                 │
+│                                           [ Sign Out ]    │
+│                                                           │
+│  Display                                                  │
+│    Today's tasks         (•) My Day (To Do)               │
+│                          ( ) Due today and overdue        │
+│    New tasks go to       [ Tasks                    ⌄ ]   │
+│    [✓] Show completed tasks                               │
+│    [ ] Show the remaining count in the menu bar           │
+│                                                           │
+│  Shortcut                                                 │
+│    Quick add             [  ⌃⌥T   ✕ ]                     │
+│                                                           │
+│  General                                                  │
+│    [✓] Open at login                                      │
+│    Last sync: 12 sec. ago                  [ Refresh ]    │
+│                                   [ Quit TodoMenuBar ]    │
+└───────────────────────────────────────────────────────────┘
+```
+
+One pane, no tabs. Not resizable. The Quit button shows the app's name, read from the bundle (§4.8). If E12 shows that the My Day feed leaves out tasks due today, the Display group gets one more checkbox, on by default: "Include tasks due today".
+
+### 3.4 Menu-bar icon
+
+Two round-capped strokes, no background, template image. Draft source (18 × 18 pt, tune by eye in step 1.3):
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18"
+     fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round">
+  <path d="M3.4 9.8 L6.9 13.3" stroke-opacity="0.5"/>
+  <path d="M6.9 13.3 L14.8 4.9"/>
+</svg>
+```
+
+A template image keeps only the alpha channel, so the two opacities become two shades in light, dark and highlighted menu bars. The optional count is a `Text` next to the image.
+
+### 3.5 Strings (English base → French)
+
+The String Catalog key is the English text. `%@` is filled by a system formatter or by data, `%lld` is a count and uses plural variants in the catalog. This table is the seed of the catalog; the catalog is the reference once it exists.
+
+| Where | English (key) | French |
+| --- | --- | --- |
+| Panel header | My Day | Ma journée |
+| Panel header, fallback source | Today | Aujourd’hui |
+| Panel header | %lld remaining | %lld restante · %lld restantes |
+| Task row | Due %@ | Échéance : %@ |
+| Task row | Not in My Day | Pas dans Ma journée |
+| Task row | Could not save | Échec de l’enregistrement |
+| Task row | Retry | Réessayer |
+| Built-in list names | Tasks | Tâches |
+| Built-in list names | Flagged email | Courrier signalé |
+| Section | Completed (%lld) | Terminées (%lld) |
+| Add field | Add a task | Ajouter une tâche |
+| Empty state | My Day is empty. | Ma journée est vide. |
+| Empty state | Add your first task below. | Ajoutez votre première tâche ci-dessous. |
+| Empty state | All done for today! | Tout est fait pour aujourd’hui ! |
+| Signed out | Sign in with your personal Microsoft account. | Connectez-vous à votre compte Microsoft personnel. |
+| Signed out, settings | Sign In… | Se connecter… |
+| Not configured | No client ID configured. See the README. | Aucun identifiant client configuré. Voir le README. |
+| Banner | My Day is unavailable: showing tasks by due date | Ma journée indisponible : tâches affichées par échéance |
+| Bottom bar | Open To Do | Ouvrir To Do |
+| Bottom bar | Synced %@ | Synchronisé %@ |
+| Bottom bar | Syncing… | Synchronisation… |
+| Bottom bar | Offline | Hors ligne |
+| Bottom bar | Error · retrying %@ | Erreur · nouvel essai %@ |
+| Bottom bar | Sign-in required | Reconnexion requise |
+| Notice | A change older than 24 hours could not be sent | Une modification de plus de 24 h n’a pas pu être envoyée |
+| Quick add | New task for today… | Nouvelle tâche pour aujourd’hui… |
+| Quick add | Add to My Day | Ajouter à Ma journée |
+| Quick add | Cancel | Annuler |
+| Quick add | Added | Ajouté |
+| Quick add, signed out | Sign in from Settings | Connectez-vous dans les réglages |
+| Settings | Settings | Réglages |
+| Settings | Account | Compte |
+| Settings | Microsoft account | Compte Microsoft |
+| Settings | Sign Out | Se déconnecter |
+| Settings | Display | Affichage |
+| Settings | Today's tasks | Tâches du jour |
+| Settings | My Day (To Do) | Ma journée (To Do) |
+| Settings | Due today and overdue | Échéances : aujourd’hui et en retard |
+| Settings | New tasks go to | Nouvelles tâches dans |
+| Settings | Show completed tasks | Afficher les tâches terminées |
+| Settings | Show the remaining count in the menu bar | Afficher le nombre restant dans la barre des menus |
+| Settings | Shortcut | Raccourci |
+| Settings | Quick add | Ajout rapide |
+| Settings | General | Général |
+| Settings | Open at login | Ouvrir à la connexion |
+| Settings | Last sync: %@ | Dernière synchro : %@ |
+| Settings | Refresh | Actualiser |
+| Settings | Quit %@ | Quitter %@ |
+
+The French addresses the user as "vous" (your choice), and uses the infinitive for buttons and menu items, as macOS does. Task titles and list names are shown as Microsoft returns them; only the two built-in list names above are translated by the app (E14 says whether that is needed).
+
+---
+
+## 4. Architecture
+
+### 4.1 Layout
+
+```
+<repo>/                             the folder name is free: nothing refers to it
+├── PLAN.md  CLAUDE.md  README.md  LICENSE  Makefile  .gitignore
+├── Config/
+│   ├── App.xcconfig                committed: display name, includes Local.xcconfig
+│   ├── Local.example.xcconfig      committed: template for the file below
+│   └── Local.xcconfig              git-ignored: client ID, Apple team ID
+├── scripts/                        check_repo.py, check_strings.py (Python 3.9, standard library)
+├── .githooks/pre-commit            runs check_repo.py on the staged files
+├── TodoMenuBar.xcodeproj
+├── TodoMenuBar/                    app target: scenes, views, AppKit glue only
+│   ├── TodoMenuBarApp.swift        @main, MenuBarExtra + Window scenes
+│   ├── AppEnvironment.swift        builds and wires the TodoCore objects
+│   ├── AppConfig.swift             reads client ID, app name and bundle ID from the bundle
+│   ├── Panel/                      PanelView, TaskRow, AddTaskField, SyncIndicator
+│   ├── QuickAdd/                   QuickAddPanel (NSPanel), QuickAddView
+│   ├── Settings/                   SettingsView, SettingsWindowBehavior
+│   ├── Platform/                   WebAuthPresenter, LoginItem, ToDoAppLauncher
+│   ├── Assets.xcassets             MenuBarIcon (SVG, template)
+│   ├── Info.plist                  created by Xcode for the one custom key (§5B B5)
+│   └── Localizable.xcstrings       every user-visible string, English + French
+├── Packages/TodoCore/              pure logic: no SwiftUI, no AppKit, no user-visible string
+│   ├── Sources/TodoCore/
+│   │   ├── Models/                 TodoTask, TaskList, LocalDay, TodaySnapshot, SyncStatus
+│   │   ├── Formatting/             DayText: system formatters with an injected locale
+│   │   ├── Auth/                   PKCE, OAuthClient, TokenStore, AccessTokenProvider
+│   │   ├── Net/                    HTTPClient, RetryPolicy, GraphAPI, GraphDTO
+│   │   ├── Substrate/              SubstrateAPI, SubstrateDTO   ← all undocumented code
+│   │   ├── Today/                  MyDayService, TodayProvider and its two implementations
+│   │   ├── Sync/                   SyncEngine, PendingOperation, Outbox, SnapshotStore
+│   │   └── Store/                  TodayStore (@Observable, @MainActor)
+│   └── Tests/TodoCoreTests/        Swift Testing + Fixtures/*.json
+├── spike/                          M0 Python script and sanitized fixtures
+└── docs/                           journal.md (what each session did, chose and rejected), spike-results.md
+
+Outside the repository: ~/Library/Application Support/com.remibrenaut.todomenubar.spike/
+                        (the spike's token and raw API responses)
+Local only, git-ignored: PLAN_PROMPT.md (the private brief), Config/Local.xcconfig, build/
+```
+
+### 4.2 Data flow
+
+```
+ PanelView / QuickAddView / SettingsView          (SwiftUI, app target)
+        │ read state, call intents (toggle, add, refresh)
+        ▼
+ TodayStore   @MainActor @Observable
+        │ visibleTasks = overlay(pendingOps, snapshot)
+        ▼
+ SyncEngine   actor: one refresh at a time, one write at a time
+   ├─ TodayProvider ──► MyDayFeedProvider ─► MyDayService ─► SubstrateAPI   (undocumented)
+   │                └► DueDateProvider ───────────────────► GraphAPI        (official)
+   ├─ writes: complete / create ───────────────────────────► GraphAPI        (official)
+   │          add to My Day ───────────► MyDayService ─────► SubstrateAPI   (undocumented)
+   ├─ SnapshotStore (snapshot.json)   Outbox (outbox.json)
+   └─ AccessTokenProvider (actor) ─► OAuthClient ─► TokenStore (Keychain)
+        ▼
+ HTTPClient: URLSession, timeouts, RetryPolicy, host allow-list
+```
+
+The undocumented surface is exactly two calls, both behind this protocol:
+
+```swift
+public protocol MyDayService: Sendable {
+    func tasks(for day: LocalDay) async throws -> [TodoTask]
+    func setMyDay(_ day: LocalDay?, taskID: String, listID: String) async throws
+}
+```
+
+If Microsoft breaks it, either write another `MyDayService` or let the app fall back to `DueDateProvider`. No view and no other module imports anything from `Substrate/`.
+
+### 4.3 Authentication
+
+- Authority: `https://login.microsoftonline.com/consumers/oauth2/v2.0` (`/authorize`, `/token`).
+- Public client, authorization code + PKCE (S256), `state` checked, redirect URI `<bundle identifier>://auth`, which is `com.remibrenaut.todomenubar://auth` (decision 23).
+- The client ID comes from the build: `Config/Local.xcconfig` → build setting `MS_CLIENT_ID` → `Info.plist` key `MSClientID` → `AppConfig`. When it is empty or still the placeholder, the app shows "No client ID configured" and sends nothing.
+- Scopes at sign-in: `openid profile offline_access https://graph.microsoft.com/Tasks.ReadWrite https://outlook.office.com/Tasks.ReadWrite`. One consent covers both APIs; access tokens are then requested per API with the refresh token (A3).
+- `ASWebAuthenticationSession` with `.customScheme(<bundle identifier>)` and `prefersEphemeralWebBrowserSession = true`, presented from the settings window. No URL scheme entry is needed in `Info.plist`.
+- Storage: only the refresh token is persisted, as a generic-password item in the login keychain whose service is the bundle identifier (no access group, no data-protection keychain, so no entitlement). Access tokens live in memory. No token is ever written to a file, to `UserDefaults` or to a log.
+- `AccessTokenProvider` is an actor: it caches one access token per resource, refreshes 5 minutes before expiry, serializes refreshes, and always saves the rotated refresh token before returning.
+- **The school account can never be used**, by four independent guards:
+  1. the app registration accepts personal accounts only;
+  2. the `/consumers` authority rejects work and school accounts server-side;
+  3. the ephemeral browser session ignores any school-account session Safari already holds;
+  4. after sign-in the app checks `tid == 9188040d-6c67-4c5b-b112-36a304b66dad` and discards the tokens otherwise.
+- `invalid_grant` on refresh (90 days unused, password change, revoked) puts the app in the "Sign-in required" state; queued writes are kept.
+
+### 4.4 "Today" providers
+
+`TodayProvider` returns a `TodaySnapshot` (day, tasks, source, fetchedAt).
+
+- **MyDayFeedProvider (Mode A, default).** One Substrate request for the local day; maps tasks; sorts by `CommittedOrder` descending. List names come from Graph `GET /me/todo/lists`, cached for 6 hours and refreshed when an unknown list ID appears.
+- **Tasks due today (decision 24).** If E12 shows the feed already contains them, nothing more is needed. If it does not, `MyDayFeedProvider` also takes the open tasks due on the local day from Graph, with the same per-list code as `DueDateProvider`, drops the ones already in the feed, and places the rest where E12 saw the phone place them. Because that costs one request per list, this part refreshes on panel open and every 60 s, not every 15 s. It stays on the official API, so the undocumented surface does not grow.
+- **DueDateProvider (Mode B, fallback).** For each list except `flaggedEmails`: `GET /tasks?$filter=status ne 'completed'`, then keep tasks due today or earlier, client-side. Tasks completed during the session stay visible from local knowledge. Requests run one after another.
+- **Automatic fallback.** Three consecutive *structural* failures of the feed (HTTP 400, 403, 404, 410, a decoding failure, or a consent error) switch the session to `DueDateProvider` and show the banner. The feed is probed again every 30 minutes. Transient failures (network, timeout, 429, 5xx) never trigger the switch; the last snapshot stays on screen.
+
+`LocalDay` is a year-month-day value built from `Calendar.current`, never from a UTC date (S5: the server's default day is UTC, which is wrong between midnight and 01:00 or 02:00 in Paris).
+
+### 4.5 Sync
+
+- `SyncEngine.refresh(reason:)` coalesces: a second call while one is running joins it.
+- Triggers: launch, panel appears, timer (15 s visible, 60 s hidden), `NSWorkspace.didWakeNotification`, `NWPathMonitor` becoming satisfied, `NSCalendarDayChanged`, and 1.5 s after any successful write.
+- Every request has a 15 s timeout. All requests are serial, which keeps the app far under the 4-concurrent limit (G9, S9).
+- Backoff on failure: 2 s, 5 s, 15 s, 60 s, then every 5 minutes; `Retry-After` wins when present.
+- Watchdog: if the machine is online and the last success is older than 10 minutes, the indicator turns orange. With no persistent sync state there is nothing to repair: the next successful request is a full resync.
+- Launch: `snapshot.json` is loaded synchronously so the panel has content on first open, then a refresh starts. A snapshot from another day is shown greyed until the first refresh.
+
+### 4.6 Writes, optimistic UI, offline, conflicts
+
+- Every user action becomes a `PendingOperation` (`complete`, `uncomplete`, `create`, `addToMyDay`) in the outbox, and the UI applies it at once through the pure function `overlay(ops, snapshot)`. A refresh that lands while an operation is in flight cannot make the row flicker, because the overlay is re-applied on the new snapshot.
+- Operations run one at a time, oldest first.
+- `create` is two steps: Graph `POST` into the default list (official, so the task can never be lost), then `addToMyDay` through Substrate. If the second step fails for good, the task exists in the default list and the row says "Not in My Day".
+- Result handling:
+
+  | Result | Action |
+  | --- | --- |
+  | 2xx | remove the operation, schedule a refresh |
+  | no network, 429, 503 | keep, retry with backoff and on network return |
+  | timeout after the request was sent (create only) | look for a task with the same title created since the operation; retry only if absent |
+  | 401 | refresh the token once and retry; then "Sign-in required", operation kept |
+  | 404 on complete | task was deleted elsewhere: drop silently, refresh |
+  | other 4xx | drop, roll back the row, show the error on the row with "Retry" |
+  | older than 24 h | drop with a visible notice |
+
+- Conflicts: writes are single-field patches (`status`, `CommittedDay`), so two devices editing different fields never clash and the same field is last-writer-wins on the server. There is no local merge because there is no local mirror.
+
+### 4.7 Other choices
+
+| Choice | Why |
+| --- | --- |
+| Swift 6 language mode, strict concurrency | Data races become compile errors; actors make the "one refresh, one write" rule explicit. |
+| `@Observable` store, not `ObservableObject` | Current Observation model; views re-render only for properties they read. |
+| Swift Testing (`@Test`, `#expect`) | Current default, runs with `swift test`. |
+| `os.Logger`, titles and tokens marked private | Readable in Console.app without leaking task content. |
+| Host allow-list in `HTTPClient` (`graph.microsoft.com`, `substrate.office.com`, `login.microsoftonline.com`) | A bearer token is never attached to a URL taken from a response (`NextLink`) unless the host matches. |
+| Client ID in git-ignored `Config/Local.xcconfig` | Not a secret, but yours: each clone uses its own registration (decision 20). |
+| String Catalog, English base + French | One file for every string, plural rules per language, language chosen by the system (decision 18). |
+| System formatters with an injected locale | Correct text in any locale, and testable in two (decision 19, P7). |
+
+### 4.8 Configuration, naming, localization, publishing
+
+**Configuration files.** Draft contents:
+
+```
+// Config/App.xcconfig (committed)
+// The app's display name. This is the only place it is written.
+APP_DISPLAY_NAME = TodoMenuBar
+
+// Per-developer values: empty here, filled in by Local.xcconfig (git-ignored).
+MS_CLIENT_ID =
+DEVELOPMENT_TEAM =
+#include? "Local.xcconfig"
+```
+
+```
+// Config/Local.example.xcconfig (committed). Copy to Local.xcconfig and fill in.
+// Application (client) ID of your own Entra app registration (PLAN.md §5A).
+MS_CLIENT_ID = 00000000-0000-0000-0000-000000000000
+// Your Apple team ID, 10 characters. A free Personal Team works.
+DEVELOPMENT_TEAM = XXXXXXXXXX
+```
+
+`App.xcconfig` is attached to the project once (§5B B8). The target's Product Name is `$(APP_DISPLAY_NAME)` and its `Info.plist` has `MSClientID = $(MS_CLIENT_ID)`; both are target-level values, which is why they are set in Xcode and not in the file (P2). The spike reads `MS_CLIENT_ID` from the same `Local.xcconfig`, so the client ID is typed in one place.
+
+**Naming.**
+
+| What | Value | Where it lives | On a rename |
+| --- | --- | --- | --- |
+| Display name (Finder, Dock, ⌘Tab, Login Items, "Quit …") | `TodoMenuBar` | `APP_DISPLAY_NAME` in `Config/App.xcconfig` | change this one line |
+| Bundle identifier | `com.remibrenaut.todomenubar` | target setting (§5B B3) | never changes |
+| Keychain service, logger subsystem, redirect URI `<bundle id>://auth` | derived | code reads `Bundle.main.bundleIdentifier` | never changes |
+| Internal codename | `TodoMenuBar` (project, target, scheme, folder), `TodoCore` (package) | file names | no need: never shown to a user |
+| Entra registration name | `TodoMenuBar` | Entra portal → Branding & properties | optional, portal only |
+| Repository and folder name | free | nothing refers to it | free |
+
+Rules: no string literal contains the app's name. UI strings that need it use `%@` filled from `AppConfig.displayName` (read from the bundle). The Makefile computes `APP_NAME` from `Config/App.xcconfig` and uses it for the `.app` path and for quitting the running copy. To rename later: change `APP_DISPLAY_NAME`, run `make install`, delete the old `.app` from /Applications, switch "Open at login" on again. Settings and sign-in survive because they are keyed by the bundle identifier; expect at most one new keychain prompt.
+
+**Localization.**
+
+- One catalog, `TodoMenuBar/Localizable.xcstrings`: source language English, plus French. The key is the English text. `Text("…")` literals are localized by SwiftUI; elsewhere use `String(localized:)`. Add a `comment:` when the meaning is not obvious from the text.
+- Counts use plural variants in the catalog (`%lld remaining`), never `count == 1 ? … : …` in code.
+- `scripts/check_strings.py` (run by `make check`) fails when a key has no French translation or is marked new, stale or needs-review.
+- Xcode updates the catalog on build (P5). From the command line, step 1.5 finds out whether `xcodebuild` does too; if not, `make strings` runs `xcrun xcstringstool sync` on the `.stringsdata` files of the build (P6).
+- To see a language without changing the system: `make run L=fr` or `make run L=en` (passes `-AppleLanguages`).
+- Text that comes from Microsoft (task titles, list names) is shown as is.
+
+**Never in the repository.**
+
+| Item | Where it lives instead |
+| --- | --- |
+| Refresh token (app) | login Keychain |
+| Access tokens | memory only |
+| Refresh token and raw API responses (spike) | `~/Library/Application Support/com.remibrenaut.todomenubar.spike/` (`token.json` with mode 600, `out/`) |
+| Client ID, Apple team ID | `Config/Local.xcconfig`, git-ignored |
+| Your address, real task titles, list names, real IDs | nowhere: fixtures and docs hold sanitized data only |
+| `PLAN_PROMPT.md` | stays local, git-ignored: it is a private brief, and `PLAN.md` replaces it |
+
+`scripts/check_repo.py` scans every file git would commit: tracked files, plus new files that are not git-ignored (`--staged` for the staged content of a commit, `--history` for every past file version and commit message). It fails on: a JWT, a `Bearer` value, a `refresh_token`, `access_token` or `id_token` field with a real value (32 characters or more, so short fake tokens in tests pass), any value found in `Config/Local.xcconfig` other than the placeholders of the example file, any email address outside an allow-list (`example.com`, `noreply` addresses), and the two files that must never be committed (`Config/Local.xcconfig`, `PLAN_PROMPT.md`), even when added by force. Findings are printed cut short, so the scan itself leaks nothing into a terminal or a log. `.githooks/pre-commit` runs it on every commit; `make check` runs it with `check_strings.py`. GitHub's push protection is the second net (P9).
+
+---
+
+## 5. One-time manual setup
+
+### 5A. Entra tenant and app registration (before M0)
+
+- [x] **A1.** Open <https://azure.microsoft.com/free/students> in a private browser window. Sign in with the **personal** Microsoft account (the one used by To Do). When asked to prove student status, enter your school email address and confirm the email it sends. Do not sign in *with* the school account.
+- [x] **A2.** Open <https://entra.microsoft.com> with the personal account. Top right, check the directory is your own ("Default Directory" or similar), not your school's.
+  - If A1 or A2 forces the school account or refuses the domain: use a regular Azure free account with the personal account instead (asks for a card to verify identity, no charge). Tell the implementing session which route you took.
+- [x] **A3.** Applications → App registrations → New registration.
+  - Name: `TodoMenuBar` (shown on Microsoft's consent screen; can be changed later in Branding & properties)
+  - Supported account types: **Personal Microsoft accounts only**
+  - Redirect URI: platform **Public client/native (mobile & desktop)**, value `com.remibrenaut.todomenubar://auth`
+- [x] **A4.** Authentication → Advanced settings → **Allow public client flows: Yes** (needed by the M0 device-code script). Save.
+- [x] **A5.** API permissions → Add a permission → Microsoft Graph → Delegated → `Tasks.ReadWrite`. Remove `User.Read` if present. No admin consent needed.
+- [x] **A6.** Manifest → in `requiredResourceAccess`, add this entry next to the existing one, then Save:
+  ```json
+  {
+    "resourceAppId": "00000002-0000-0ff1-ce00-000000000000",
+    "resourceAccess": [
+      { "id": "6b49b74d-642f-4417-a6b4-820576845707", "type": "Scope" }
+    ]
+  }
+  ```
+  API permissions should now also list `Tasks.ReadWrite` under "Office 365 Exchange Online".
+- [x] **A7.** (step 0.2, once the file exists) Overview → copy the **Application (client) ID** into `Config/Local.xcconfig` (`MS_CLIENT_ID = …`), never into a committed file. No client secret is ever created.
+
+If M0 experiment E2 is refused with this audience, create a second registration with "Accounts in any organizational directory and personal Microsoft accounts" and the same settings. The `/consumers` authority still blocks the school account.
+
+### 5B. Xcode project (start of M1)
+
+- [ ] **B1.** Xcode → Settings → Accounts: your Apple Account is listed with a team named "(Personal Team)".
+- [ ] **B2.** File → New → Project → macOS → App.
+  - Product Name `TodoMenuBar` · Team: your Personal Team · Organization Identifier `com.remibrenaut` (the bundle ID is corrected in B3)
+  - Interface SwiftUI · Language Swift · Testing System None · Storage None
+  - Save into the repository folder, **uncheck** "Create Git repository". Then quit Xcode. (Step 1.1 flattens the folder Xcode creates.)
+- [ ] **B3.** Target → General → Minimum Deployments: macOS 27.0. App Category: Productivity. Bundle Identifier: type `com.remibrenaut.todomenubar` (all lowercase). It never changes afterwards.
+- [ ] **B4.** Target → Signing & Capabilities: "Automatically manage signing" on, Team = Personal Team. Under App Sandbox tick **Outgoing Connections (Client)**, set User Selected File to **None** (the template sets it to Read Only, P3), and leave the rest off. It must read **Provisioning Profile: None Required**.
+- [ ] **B5.** Target → Info → add key **Application is agent (UIElement)** = YES. Add a second key `MSClientID`, type String, value `$(MS_CLIENT_ID)`. Xcode creates `Info.plist` for it: let Xcode do it, do not create that file by hand.
+- [ ] **B6.** Target → Build Settings → Swift Language Version: Swift 6.
+- [ ] **B7.** Project → Info → Localizations: keep English as the development language and add **French**.
+- [ ] **B8.** (step 1.1, after the model has written `Config/App.xcconfig` and put your team ID in `Config/Local.xcconfig`) File → Add Files to "TodoMenuBar"… → select `Config/App.xcconfig`, no target ticked. Then Project → Info → Configurations → expand Debug and Release → on the **project** row choose `App` for both.
+- [ ] **B9.** (step 1.1) Target → Build Settings: set **Product Name** to `$(APP_DISPLAY_NAME)`. Then search "Development Team", select the row and press Delete, so that the value comes from `Local.xcconfig`; Signing & Capabilities must still show your Personal Team and "None Required". If Xcode writes the team back later, leave it (decision 20).
+- [ ] **B10.** (step 1.2) File → Add Package Dependencies → Add Local… → `Packages/TodoCore` → add library `TodoCore` to target `TodoMenuBar`.
+- [ ] **B11.** (step 5.1) File → Add Package Dependencies → `https://github.com/sindresorhus/KeyboardShortcuts` → Up to Next Major from the latest release → add to target `TodoMenuBar`.
+
+### 5C. Later manual actions
+
+- [ ] **C1.** (step 2.2) First keychain prompt: enter the Mac password and choose "Always Allow".
+- [ ] **C2.** (step 6.4) System Settings → General → Login Items: confirm the app is allowed.
+- [ ] **C3.** Calendar reminder for November 2027: run `make install` (certificate renewal, M3).
+
+### 5D. Only if the repository becomes public
+
+Nothing here is needed while the repository stays private. Do these in order, at the very end.
+
+- [ ] **D1.** `make check` passes, and `python3 scripts/check_repo.py --history` passes (P10).
+- [ ] **D2.** Replace the commit email in the whole history. Work on a copy of the repository first. `git filter-repo --mailmap` (install it with Homebrew) rewrites the author and committer address of every commit; every commit hash changes (P13). Compare `git log --format='%h %ad %cd'` before and after to confirm the dates did not move. Then set `git config user.email` to the new address, so that later commits match.
+- [ ] **D3.** Publish the rewritten history as a **new** GitHub repository. Do not switch a repository that already holds the old commits to public: GitHub can keep them reachable (P14).
+- [ ] **D4.** Choose a license and add `LICENSE` (MIT is the usual choice for a small tool). Check that `README.md` is complete: what it is, the unofficial notice, setup with your own registration.
+- [ ] **D5.** On GitHub: check that push protection is on for your account. README screenshots show made-up tasks.
+
+---
+
+## 6. Implementation plan
+
+Rules for every step are in `CLAUDE.md`. "Tests" means automated tests added in that step; "Check" means what you verify by hand.
+
+### M0 — Spike: does My Day work with this account? (no Swift)
+
+Outcome: a yes/no on Mode A, real JSON samples, and answers to the ❓ rows of §1.
+
+- [x] **0.1 [MANUAL]** Do §5A A1 to A6. Keep the registration's Overview page open: the client ID is pasted in step 0.2.
+- [x] **0.2 Repository scaffolding.** Nothing is committed before this step is done.
+  - [MANUAL] §5A A7 once `Config/Local.xcconfig` exists.
+  - Files: `.gitignore`, `Config/Local.example.xcconfig`, `Config/Local.xcconfig` (a copy, git-ignored), `scripts/check_repo.py`, `.githooks/pre-commit`, `Makefile` (target `check` only for now), `README.md` (stub: one paragraph, the unofficial notice of decision 25, "setup: see PLAN.md §5").
+  - `git init`, then `git config core.hooksPath .githooks`. `.gitignore`: `Config/Local.xcconfig`, `PLAN_PROMPT.md`, `.DS_Store`, `__pycache__/`, `build/`, `.build/`, `DerivedData/`, `xcuserdata/`.
+  - `check_repo.py` as described in §4.8, with `--staged`, `--history` and `--self-test`. The self-test builds its sample secrets at run time, so the script does not flag itself.
+  - Check: `make check` passes. `git status` lists neither `Config/Local.xcconfig` nor `PLAN_PROMPT.md`. Copy your client ID into a scratch file, `git add` it, try to commit: the hook refuses. Delete the scratch file.
+- [ ] **0.3 Spike script.**
+  - Files: `spike/todo_spike.py`, `spike/README.md`.
+  - Python 3.9 standard library only. Reads `MS_CLIENT_ID` from `Config/Local.xcconfig`; the script contains no default client ID. Device-code flow against `/consumers` with the scopes of §4.3; mints one access token per API from the refresh token.
+  - State lives outside the repository, in `~/Library/Application Support/com.remibrenaut.todomenubar.spike/` (folder mode 700): `token.json` holds only the refresh token (mode 600), `out/` holds raw responses. The script never prints a token or an `Authorization` header, never saves a token-endpoint response, and refuses to run if its state folder is inside a git working tree.
+  - Commands: `login`, `logout` (deletes the token file), `lists`, `myday [--date]`, `myday-filter [--date]`, `task <listId> <taskId>` (prints Graph and Substrate versions), `add "<title>"` (Graph create, then Substrate `CommittedDay`), `unmyday <listId> <taskId>`, `complete <listId> <taskId>`, `raw <METHOD> <url> [json]`, `sanitize <file>` (see 0.5). Each API command writes the raw response to `out/` and prints the status and the response headers.
+  - Check: `python3 spike/todo_spike.py login` shows a code, you approve with the personal account, `lists` prints your list names. `git status` shows nothing new besides the script and its README.
+- [ ] **0.4 Run the experiments** with the model, and write the results in `docs/spike-results.md` (one section per experiment: request, status, trimmed response, conclusion). That file is committed, so it follows the rules of 0.5: no token, no address, no real title, list name or ID.
+
+  | ID | Experiment | Decides |
+  | --- | --- | --- |
+  | E1 | Graph token and `lists` with your own client ID | registration works |
+  | E2 | `outlook.office.com` token from the same refresh token | **Mode A possible** |
+  | E3 | `myday` feed for today vs My Day on the phone: same tasks, same order? | read path, sort key |
+  | E4 | `myday-filter` returns the same set? | backup read path |
+  | E5 | `add "test spike"`: in My Day on the phone? how fast? exact `CommittedDay` format on an existing task | write path, date format |
+  | E6 | `unmyday` on it: gone from My Day, still in the default list? | removal |
+  | E7 | `complete` through Graph: feed shows `Completed`, phone shows it done? | completed section |
+  | E8 | Repeat E5 with no `x-anchormailbox`, with the email, with a `CID:` value from response headers; compare phone latency | header to send |
+  | E9 | Graph `$filter` on `status`, `dueDateTime/dateTime`, `completedDateTime/dateTime` | fallback queries |
+  | E10 | `open "ms-to-do://tasks/<id>"` and variants; `https://to-do.live.com/tasks/id/<id>/details` | clickable titles |
+  | E11 | Feed with `date` = yesterday and tomorrow | day rollover behaviour |
+  | E12 | A task due today but not added to My Day (your "due today in My Day" setting is on): is it in the feed? In the `$filter` read? With which `CommittedDay`, and where does the phone place it in the order? | whether the provider must add due-today tasks itself (§4.4) |
+  | E13 | A task due today: raw `dueDateTime` from Graph and `DueDateTime` from Substrate | date mapping |
+  | E14 | `displayName` of the default list and of the flagged-email list from Graph: English, or your language? | whether the app translates the two built-in list names |
+
+- [ ] **0.5 Fixtures.** Produce `spike/fixtures/` from the raw responses with `sanitize`, never by copying by hand: `myday_feed.json`, `myday_feed_empty.json`, `graph_lists.json`, `graph_tasks.json`, `graph_task_created.json`.
+  - `sanitize` replaces titles and list names with neutral English text ("Task 1", "List A"), replaces every ID with a stable fake one (the same real ID always maps to the same fake ID, so cross-references survive), and removes `@odata.context`, note bodies, email addresses and every header value.
+  - Check: search the raw responses for your address and your account ID to learn where they appear (P12), then confirm none of it is in `spike/fixtures/` or `docs/`. `make check` passes. Read the fixtures once yourself before they are committed.
+- [ ] **0.6 Gate.** Tick the decision log in §0, and correct §1.2 and §4.4 of this file where the spike contradicts them (endpoint, date format, sort key, header, tasks due today).
+  - Check: you can read in `docs/spike-results.md` a clear "Mode A" or "Mode B".
+
+### M1 — Skeleton: an icon, an empty panel, a settings window
+
+Outcome: the app builds from the command line, lives in the menu bar only, and opens its two windows.
+
+Learning notes: `App`/`Scene`, `MenuBarExtra`, asset catalogs, activation policy.
+
+- [ ] **1.1 Project and tooling.**
+  - [MANUAL] §5B B1 to B7.
+  - Then: flatten so `TodoMenuBar.xcodeproj` and `TodoMenuBar/` sit at the repo root (move both together, the relative path between them must not change). Write `Config/App.xcconfig` (§4.8). Read the team ID Xcode chose (`xcodebuild -showBuildSettings`) and put it in `Config/Local.xcconfig`.
+  - [MANUAL] §5B B8 and B9.
+  - `Makefile`: `APP_NAME` is read from `APP_DISPLAY_NAME` in `Config/App.xcconfig`; `TodoMenuBar` appears only as the project and scheme name. Targets:
+    - `build`: fails with a clear message if `Config/Local.xcconfig` is missing, then `xcodebuild -project TodoMenuBar.xcodeproj -scheme TodoMenuBar -configuration Debug -destination 'platform=macOS' -derivedDataPath build -quiet build`
+    - `test`: `swift test --package-path Packages/TodoCore`
+    - `run`: build, `pkill -x "$(APP_NAME)"` (ignore failure), open `build/Build/Products/Debug/$(APP_NAME).app`; `make run L=fr` adds `--args -AppleLanguages "(fr)"`
+    - `check`: `scripts/check_repo.py` (from 0.2), later also `scripts/check_strings.py` (1.5)
+    - `check-signing`: print the bundle name, the bundle ID and `codesign -d --entitlements -`; fail if `Contents/embedded.provisionprofile` exists or if `MSClientID` is empty in the built `Info.plist` (print "set" or "empty", never the value)
+  - Check: `make build` succeeds; `make check-signing` passes and shows `com.remibrenaut.todomenubar` with only the sandbox and network-client entitlements. Change `APP_DISPLAY_NAME` to `Renamed`, `make build`: the product is `Renamed.app`; change it back. `grep DEVELOPMENT_TEAM TodoMenuBar.xcodeproj/project.pbxproj` prints nothing (if it does, see decision 20).
+- [ ] **1.2 `TodoCore` package.**
+  - Files: `Packages/TodoCore/Package.swift` (macOS 27 platform, Swift 6 mode), `Models/LocalDay.swift`, `Formatting/DayText.swift`, `Tests/TodoCoreTests/LocalDayTests.swift`, `Tests/TodoCoreTests/DayTextTests.swift`.
+  - `LocalDay`: year/month/day, `Comparable`, `Codable`, `init(date:calendar:)`, `init?(isoPrefix:)` that reads the first 10 characters of a date string.
+  - `DayText`: the header date (weekday, day, month) and the relative day (yesterday, today, tomorrow, otherwise a short date), both from system formatters with `locale` and `calendar` parameters (P7). No word of any language is written in the code.
+  - [MANUAL] §5B B10.
+  - Tests: Paris at 00:30 gives the local day, not the UTC day; DST change days; parsing `2026-11-14`, `2026-11-14T00:00:00Z`, garbage. `DayText` in `en_US` and `fr_FR`: the header contains that language's month name, and −1, 0, +1 days give "yesterday, today, tomorrow" and "hier, aujourd’hui, demain".
+  - Check: `make test` passes; `make build` still passes with the package linked.
+- [ ] **1.3 Menu-bar icon and empty panel.**
+  - Files: `Assets.xcassets/MenuBarIcon.imageset/` (SVG from §3.4, template, preserve vector data), `TodoMenuBarApp.swift`, `Panel/PanelView.swift`.
+  - `MenuBarExtra { PanelView() } label: { Image("MenuBarIcon") }` with `.menuBarExtraStyle(.window)`. `PanelView` shows the header with today's date and the bottom bar with dead buttons.
+  - Check: no Dock icon, no app in ⌘Tab; the icon shows two shades in a light and a dark menu bar and when highlighted; a click opens the panel; a click outside and Esc both close it. If Esc does not close it, try `@Environment(\.dismiss)` on `.onExitCommand`; if that fails too, note it for 6.1.
+- [ ] **1.4 Settings window and Dock behaviour.**
+  - Files: `Settings/SettingsView.swift`, `Settings/SettingsWindowBehavior.swift`, `AppConfig.swift` (`displayName`, read from the bundle), `TodoMenuBarApp.swift`.
+  - `Window("Settings", id: "settings")` with `.defaultLaunchBehavior(.suppressed)`, `.restorationBehavior(.disabled)`, `.windowResizability(.contentSize)`. The gear button sets `.regular`, activates the app, calls `openWindow(id:)`. On window close, back to `.accessory`. Layout of §3.3 with inert controls; the Quit button works and shows the app's name through `AppConfig.displayName`.
+  - If `openWindow` is unreliable from the panel on macOS 27, replace the scene with an `NSWindow` + `NSHostingController` owned by `SettingsWindowBehavior`.
+  - Check: the gear opens the window in front; the Dock icon appears and the app is in ⌘Tab while it is open; both disappear when it closes; opening it twice does not create two windows; nothing opens at launch.
+- [ ] **1.5 Localization: English base, French.**
+  - Files: `TodoMenuBar/Localizable.xcstrings` (source language `en`, plus `fr`), `scripts/check_strings.py`, `Makefile` (`check` runs it; `strings` if needed), `PanelView.swift`, `SettingsView.swift`.
+  - Enter the strings used so far with their French from §3.5, including the plural variants of "%lld remaining". Find out whether `make build` adds new strings to the catalog by itself; if it does not, add `make strings` (`xcrun xcstringstool sync` on the build's `.stringsdata` files) and document it in `CLAUDE.md` (P6).
+  - `check_strings.py`: fails on a key without a French translation, or in state new, stale or needs-review.
+  - Check: `make run L=en` shows English with "Saturday, November 14"; `make run L=fr` shows French with "Samedi 14 novembre"; plain `make run` follows your system language. The built app contains `en.lproj` and `fr.lproj`. Delete one French translation: `make check` fails; restore it.
+
+### M2 — Sign-in
+
+Outcome: you sign in once with the personal account and stay signed in across restarts.
+
+Learning notes: `async`/`await`, actors, `Codable`, Keychain Services, protocols for testing.
+
+- [ ] **2.1 OAuth building blocks (pure).**
+  - Files: `Auth/PKCE.swift`, `Auth/OAuthClient.swift`, `Auth/OAuthModels.swift`, `Net/HTTPClient.swift` (protocol + `URLSessionHTTPClient`), tests with a fake `HTTPClient`.
+  - `PKCE` (verifier, S256 challenge, state). `OAuthClient`: `authorizationURL(...)`, `redeem(code:verifier:)`, `refresh(refreshToken:scope:)`, error mapping (`invalid_grant` → `.reauthenticationRequired`). ID-token payload decoding for `tid` and `preferred_username`.
+  - Tests: known PKCE vector; authorize URL has every parameter and no query in `redirect_uri`; form-encoded token requests; `tid` check accepts the consumer tenant and rejects any other; error mapping.
+- [ ] **2.2 Token storage.**
+  - Files: `Auth/TokenStore.swift` (protocol + `InMemoryTokenStore`), `Auth/KeychainTokenStore.swift`, `AppConfig.swift` (client ID from the `MSClientID` key of `Info.plist`, redirect URI built from the bundle identifier, "not configured" when the ID is empty or still the placeholder). The scopes are constants in `TodoCore`.
+  - Generic password, service = bundle ID, account = `refresh-token`. Do not set `kSecUseDataProtectionKeychain` or an access group.
+  - Check [C1]: a debug button in settings saves and reads back a dummy value; it survives quitting; after a second `make run` there is no new keychain prompt.
+- [ ] **2.3 `AccessTokenProvider`.**
+  - Files: `Auth/AccessTokenProvider.swift`, tests.
+  - Actor with `token(for: .graph | .substrate)`, `forceRefresh(_:)`, `signOut()`. Serializes refreshes, saves the rotated refresh token before returning, 5-minute expiry margin.
+  - Tests: ten concurrent callers cause one refresh; rotation is persisted; an expired token triggers a refresh; `invalid_grant` surfaces as `.reauthenticationRequired` and keeps nothing stale.
+- [ ] **2.4 Sign-in and sign-out UI.**
+  - Files: `Platform/WebAuthPresenter.swift`, `Settings/SettingsView.swift`, `Store/AccountStore.swift`, `AppEnvironment.swift`.
+  - "Sign In…" runs `ASWebAuthenticationSession` (ephemeral, anchored on the settings window), redeems the code, checks `tid`, stores the token, shows the account email. "Sign Out" deletes the keychain item and local caches. The panel shows the signed-out state of §3.1 with a button that opens settings, or the "No client ID configured" state.
+  - Check: sign in with the personal account → the email appears. Quit and relaunch → still signed in, no prompt. Try the school account → Microsoft refuses it, the app stays signed out. Cancel the sheet → no error state. Sign out → the email disappears and the keychain item is gone. Empty `MS_CLIENT_ID` in `Local.xcconfig` and rebuild → "No client ID configured", no request sent; restore it.
+- [ ] **2.5 Prove both tokens work.**
+  - Files: `Net/GraphAPI.swift` (`lists()` with paging), `Net/GraphDTO.swift`, `Settings/SettingsView.swift`, tests with `graph_lists.json`.
+  - Settings shows "12 lists" under the account, and logs whether a Substrate token could be obtained.
+  - Check: the list count matches To Do; Console.app shows "substrate token ok" (Mode A) with no token text in the log.
+
+### M3 — Read-only My Day
+
+Outcome: the panel shows your real My Day, instantly from cache, and follows changes made on the phone.
+
+Learning notes: `Codable` with messy JSON, `@Observable`, `List`, structured concurrency.
+
+- [ ] **3.1 Models and mapping.**
+  - Files: `Models/TodoTask.swift`, `Models/TaskList.swift`, `Models/TodaySnapshot.swift`, `Substrate/SubstrateDTO.swift`, `Net/GraphDTO.swift`, tests with the M0 fixtures.
+  - `TodoTask`: id, listID, title, isCompleted, importance, dueDay, reminder (date and on/off), completedAt, myDayOrder. DTOs tolerate S9: `value`/`Value`/bare array, date as object/string/null, unknown enum strings. Due-day conversion follows what E13 showed. `TaskList` keeps `wellknownListName`, so the app target can show its own localized name for the two built-in lists if E14 says Graph does not translate them.
+  - Tests: every fixture decodes; each date shape maps to the right `LocalDay` in Europe/Paris; an unknown status does not crash; a missing optional field is fine.
+- [ ] **3.2 HTTP rules.**
+  - Files: `Net/RetryPolicy.swift`, `Net/AuthorizedClient.swift`, tests.
+  - Adds the bearer for the right resource, refuses hosts outside the allow-list, 15 s timeout, one retry after `forceRefresh` on 401, honours `Retry-After` (seconds or HTTP date, capped at 60 s) on 429 and 503, classifies errors as transient, structural or auth.
+  - Tests: each status code lands in the right class; `Retry-After` parsing; a `NextLink` to another host is rejected; 401 then 200 succeeds with one refresh.
+- [ ] **3.3 Substrate client.** (Mode A)
+  - Files: `Substrate/SubstrateAPI.swift`, tests.
+  - `myDayFeed(day:)` using the read path chosen in 0.6, with paging if E3/E4 showed any; `x-anchormailbox` per E8.
+  - Tests: request URL carries the explicit local date; fixtures decode; an empty feed is an empty array, not an error.
+- [ ] **3.4 Providers.** (Mode A)
+  - Files: `Today/MyDayService.swift`, `Today/SubstrateMyDayService.swift`, `Today/TodayProvider.swift`, `Today/MyDayFeedProvider.swift`, tests with a fake service.
+  - Sort key per E3. Attach list names from the cached lists; refresh lists when an unknown list ID appears.
+  - Only if E12 showed that the feed leaves out tasks due today: merge them as described in §4.4 (needs `GraphAPI.openTasks(listID:)`, reused by step 6.2) and add the "Include tasks due today" preference, on by default.
+  - Tests: order matches the fixture's expected order; completed tasks are kept and flagged; unknown list triggers one list refresh; a task due today that is absent from the feed is added once, and one present in both is not duplicated.
+- [ ] **3.5 Snapshot cache and store.**
+  - Files: `Sync/SnapshotStore.swift`, `Store/TodayStore.swift`, tests using a temporary directory.
+  - `snapshot.json` in Application Support, written atomically. `TodayStore` exposes `openTasks`, `completedTasks`, `remainingCount`, `status`, `isStale` (snapshot from another day).
+  - Tests: round trip; a corrupt file is ignored and deleted; a snapshot from yesterday is marked stale.
+- [ ] **3.6 `SyncEngine`.**
+  - Files: `Sync/SyncEngine.swift`, `Models/SyncStatus.swift`, `Platform/SystemTriggers.swift` (wake, network, day change), tests with a fake provider and an injected clock.
+  - Everything in §4.5.
+  - Tests: two overlapping refreshes make one provider call; backoff sequence; status transitions (ok → syncing → ok, → offline, → error); the watchdog fires after 10 minutes; a day change forces a refresh.
+- [ ] **3.7 Panel, read-only.**
+  - Files: `Panel/PanelView.swift`, `Panel/TaskRow.swift`, `Panel/CompletedSection.swift`, `Panel/SyncIndicator.swift`, `Panel/EmptyStates.swift`, `Platform/ToDoAppLauncher.swift`.
+  - §3.1 without interaction: checkboxes inert, no add field yet. "Open To Do" opens `com.microsoft.to-do-mac`, or `https://to-do.live.com/tasks/myday` if the app is absent. Opening the panel triggers a refresh.
+  - Check: the panel lists the same tasks in the same order as My Day on the phone. Quit, go offline, relaunch: yesterday's content appears at once, marked stale, indicator "Offline". Add a task to My Day on the phone, open the panel: it is there within 2 s. Leave the panel closed, complete a task on the phone: the count updates within about a minute (visible once 6.3 adds the badge; until then check the log). Close the lid for a minute and reopen: a refresh runs.
+
+### M4 — Check and add
+
+Outcome: the app is usable for the day: tick tasks, add tasks, with instant feedback and no lost input.
+
+Learning notes: pure reducers, optimistic UI, state machines.
+
+- [ ] **4.1 Pending operations.**
+  - Files: `Sync/PendingOperation.swift`, `Sync/Overlay.swift`, tests.
+  - `overlay(ops, snapshot) -> [TodoTask]` as a pure function; temporary IDs for created tasks.
+  - Tests: complete then refresh with the old server state keeps the row completed; complete then uncomplete cancels out; a created task appears at the top with a pending flag; an operation on a task missing from the snapshot is ignored.
+- [ ] **4.2 Complete and uncomplete.**
+  - Files: `Net/GraphAPI.swift` (`setCompleted`), `Sync/SyncEngine.swift`, `Store/TodayStore.swift`, `Panel/TaskRow.swift`, `Panel/CompletedSection.swift`, tests.
+  - Behaviour of §3.1 (strike, 1.5 s, move) and the result table of §4.6.
+  - Check: tick a task → struck through at once, done on the phone within 10 s. Untick it in "Completed" → back in the list and open on the phone. Tick with Wi-Fi off → stays ticked, indicator "Offline"; Wi-Fi on → done on the phone without touching anything. Delete a task on the phone, tick it on the Mac before the next refresh → it disappears quietly.
+- [ ] **4.3 Add a task.**
+  - Files: `Net/GraphAPI.swift` (`createTask`), `Substrate/SubstrateAPI.swift` (`setCommittedDay`), `Today/SubstrateMyDayService.swift`, `Sync/SyncEngine.swift`, `Panel/AddTaskField.swift`, tests.
+  - a. Graph create in the default list. b. (Mode A) Substrate `CommittedDay` = today at send time, clear `PostponedDay`. In Mode B, instead create with `dueDateTime` = today.
+  - Check: type a title, Return → row appears at once, field clears and keeps focus; the task is in My Day on the phone within 10 s and in your default list. An empty or whitespace title does nothing. Two quick adds keep their order.
+- [ ] **4.4 Outbox.**
+  - Files: `Sync/Outbox.swift`, `Sync/SyncEngine.swift`, tests with a temporary directory and a fake API.
+  - `outbox.json`, the retry table of §4.6, the duplicate check for ambiguous creates, the 24 h limit.
+  - Tests: every row of the §4.6 table; the outbox survives a restart; an ambiguous create that did reach the server is not sent twice.
+  - Check: Wi-Fi off, add "offline test", quit the app, Wi-Fi on, relaunch → the task reaches the phone once, not twice.
+- [ ] **4.5 Errors on screen.**
+  - Files: `Panel/TaskRow.swift`, `Panel/SyncIndicator.swift`, `Store/TodayStore.swift`.
+  - Row-level error with "Retry", "Not in My Day" flag, "Sign-in required" indicator that opens settings.
+  - Check: revoke the app at <https://account.microsoft.com/privacy/app-access>, tick a task → within a minute the indicator turns red, the tick stays pending; sign in again → it goes through.
+
+### M5 — Global quick-add
+
+Outcome: one shortcut from any app, type, Return, done.
+
+Learning notes: bridging SwiftUI into AppKit (`NSPanel`, `NSHostingView`), key window vs active app.
+
+- [ ] **5.1 Shortcut and recorder.**
+  - [MANUAL] §5B B11.
+  - Files: `QuickAdd/ShortcutNames.swift`, `Settings/SettingsView.swift`.
+  - Name `quickAdd`, default ⌃⌥T, `KeyboardShortcuts.Recorder` in settings.
+  - If the library does not build with this toolchain: a ~60-line Carbon `RegisterEventHotKey` wrapper with the fixed default, and the recorder moves to V2.
+  - Check: the recorder shows ⌃⌥T, accepts a new combination, and keeps it after a restart. No permission dialog appears.
+- [ ] **5.2 Floating panel.**
+  - Files: `QuickAdd/QuickAddPanel.swift`, `QuickAdd/QuickAddView.swift`, `QuickAdd/QuickAddController.swift`.
+  - `NSPanel` subclass: borderless, `.nonactivatingPanel`, `canBecomeKey = true`, level `.floating`, joins all spaces, works over full-screen apps, centered on the screen under the mouse. Shown with `makeKeyAndOrderFront`; the text field takes focus; Esc and losing key status close it; the shortcut toggles it.
+  - Check: from Safari, from a full-screen app and from another Space, the shortcut shows the field with the cursor in it; typing goes to the field at once; Safari stays the active app in the menu bar; Esc closes and typing returns to Safari.
+- [ ] **5.3 Wire it.**
+  - Files: `QuickAdd/QuickAddView.swift`, `QuickAdd/QuickAddController.swift`.
+  - Return calls the same `TodayStore.add` as the panel, shows "Added ✓" for 300 ms, closes. Signed out: the field is replaced by "Sign in from Settings".
+  - Check: shortcut, type, Return → the task is in My Day on the phone within 10 s and in the panel when you open it. Offline → it closes normally and the task arrives when the network returns.
+
+### M6 — Daily driver
+
+Outcome: installed in /Applications, starts at login, survives bad days.
+
+- [ ] **6.1 Keyboard navigation.**
+  - Files: `Panel/PanelView.swift`, `Panel/TaskRow.swift`.
+  - §3.1 keyboard rules with `List(selection:)`, `@FocusState`, `.onKeyPress`.
+  - Check: open the panel and, without the mouse, move with the arrows, tick with Space, Tab to the field, add a task, Esc to close.
+- [ ] **6.2 Official fallback.** (In Mode B: do this right after 3.2 instead.)
+  - Files: `Today/DueDateProvider.swift`, `Today/FallbackPolicy.swift`, `Sync/SyncEngine.swift`, `Panel/PanelView.swift` (banner), `Settings/SettingsView.swift` (source picker), tests.
+  - §4.4. The settings picker forces either source.
+  - Tests: three structural failures switch; transient failures never do; the probe restores the feed; the due-date filter keeps today and overdue, drops future and undated tasks.
+  - Check: choose "Due today and overdue" in settings → the panel lists tasks due today and overdue, the header says "Today". Back to "My Day (To Do)" → the mirror returns.
+- [ ] **6.3 Remaining settings.**
+  - Files: `Settings/SettingsView.swift`, `Store/Preferences.swift`, `TodoMenuBarApp.swift`.
+  - List picker for new tasks (default: `defaultList`), "Show completed tasks", count next to the icon, "Refresh", last-sync text (relative time from the system formatter, `.abbreviated` style, see the trap in P7).
+  - Check: each control changes the panel immediately and keeps its value after a restart; the count matches the "remaining" number in the panel header.
+- [ ] **6.4 Install and launch at login.**
+  - Files: `Platform/LoginItem.swift`, `Settings/SettingsView.swift`, `Makefile` (`install`: Release build, quit the running app, replace `/Applications/$(APP_NAME).app` with `ditto`, `make check-signing` on it, open it).
+  - The toggle reflects `SMAppService.mainApp.status` and calls `register()` / `unregister()`; it is disabled with a hint when the app is not running from /Applications.
+  - Check [C2]: `make install`, enable the toggle, log out and in → the icon is there and you are still signed in with no keychain prompt.
+- [ ] **6.5 Open in To Do.** (Only what E10 confirmed.)
+  - Files: `Platform/ToDoAppLauncher.swift`, `Panel/TaskRow.swift`.
+  - Check: clicking a title, or Return on a selected row, opens that task in the To Do app.
+- [ ] **6.6 Resilience pass.**
+  - Files: logging across `TodoCore`, `docs/test-matrix.md`.
+  - Run and record this matrix; fix what fails:
+
+    | Scenario | Expected |
+    | --- | --- |
+    | Wi-Fi off for 10 minutes, then on | indicator grey then green within 5 s of return, queued writes sent |
+    | Sleep overnight | at wake: refresh, new day, empty My Day state |
+    | Panel open across midnight | header date and content switch without reopening |
+    | 30 ticks in 30 seconds | all applied, no 429 loop, order kept |
+    | Same task ticked on phone and Mac | no error |
+    | Task moved to another list on the phone | row updates, tick still works after the next refresh |
+    | Substrate host blocked in `/etc/hosts` | banner and fallback after three tries, mirror back after unblocking |
+    | Refresh token revoked | red indicator, re-login restores, nothing lost |
+    | Installed app left running for 3 days | memory stable, last sync recent |
+
+- [ ] **6.7 README, and publication if you want it.**
+  - Files: `README.md`, `CLAUDE.md`; `LICENSE` only if the repository goes public.
+  - README in English: what the app does, a screenshot with made-up tasks, the unofficial notice (decision 25), requirements, setup (your own Entra registration as in §5A, `Config/Local.xcconfig`, `git config core.hooksPath .githooks`, `make install`), where tokens are stored, how to sign out and revoke access, known limits.
+  - Check: clone the repository into a temporary folder and follow only the README: it leads to a running app. `python3 scripts/check_repo.py --history` passes.
+  - [MANUAL] Only if you decide to publish: §5D, in order.
+
+### After V1
+
+- [ ] Use it for a week. Note what you reached for and could not do; reorder §9 accordingly.
+
+---
+
+## 7. Testing strategy
+
+**Unit tests (Swift Testing, `make test`, no network, no Xcode):** everything in `TodoCore`.
+
+- Mapping: every fixture from M0, both APIs, every date shape, time zones and DST.
+- Formatting: `DayText` in `en_US` and `fr_FR`, with the locale and the calendar injected.
+- Auth: PKCE, URL building, token rotation, concurrent refresh, tenant check.
+- HTTP rules: status classification, `Retry-After`, host allow-list.
+- Sync: coalescing, backoff, status transitions, watchdog, fallback policy, with an injected clock and fake providers. No test sleeps for real.
+- Writes: overlay reducer, every row of the result table, outbox persistence, duplicate guard.
+
+**Repository checks (`make check`, and the pre-commit hook for the first one):** `check_repo.py` looks for tokens, the values of `Local.xcconfig` and email addresses in what git tracks, and has a `--self-test`; `check_strings.py` fails when a string has no French translation.
+
+**Not unit-tested, checked by hand with the step's "Check" list:** the sign-in sheet, the keychain, panel focus and keyboard, the global shortcut, the floating panel, launch at login, all cross-device timing, and each screen in both languages (`make run L=en`, `make run L=fr`). UI automation of a menu-bar extra is brittle and not worth it for one user.
+
+**Never in automated tests:** your real account. Tests only use sanitized fixtures. The spike script is the only tool that talks to Microsoft outside the app.
+
+---
+
+## 8. Risks and open questions
+
+Ranked by impact.
+
+| # | Risk | Likelihood | Mitigation |
+| --- | --- | --- | --- |
+| 1 | The undocumented endpoint refuses personal accounts, your own client ID, or changes later | medium now, certain eventually | M0 before any Swift; two calls behind `MyDayService`; automatic official fallback; fixtures make a format change a 1-file fix |
+| 2 | Azure for Students cannot be opened with the personal account, or the school address is not accepted | medium | Azure free account with a card. To run M0 without waiting, the spike can borrow the public "Microsoft Graph Command Line Tools" client ID (`14d82eec-204b-4c2f-b7e8-296a70dab67e`), as [mstodo-mcp][s-burnedikt] does. Spike only, typed into `Local.xcconfig` like any client ID (the script has no built-in default): the app needs its own registration for the redirect URI |
+| 3 | A token, the client ID or personal data (address, task titles) is committed and published; git history keeps it for good | low, but hard to undo | nothing sensitive is ever written inside the working tree (§4.8); `sanitize` for fixtures; `make check` and the pre-commit hook from the first commit; `--history` scan before going public. If it happens anyway: first revoke the app at <https://account.microsoft.com/privacy/app-access>, which kills the refresh token, then clean the history |
+| 4 | `MenuBarExtra` focus or keyboard bugs on macOS 27 | medium | Plan B in decision 7, one file |
+| 5 | The Personal Team certificate expires after a year and the app stops launching | certain | `make install` once a year (C3); `make check-signing` guards against an embedded profile |
+| 6 | A date mapping error puts a task on the wrong day near midnight | medium | `LocalDay` everywhere, E13 fixtures, explicit `date` on the feed |
+| 7 | A task is created twice after an ambiguous timeout | low | duplicate check before retrying a create |
+| 8 | Exchange throttles the feed | low | serial requests, `Retry-After`, 60 s background cadence |
+| 9 | KeyboardShortcuts lags behind Swift 6.4 or macOS 27 | low | Carbon fallback in 5.1 |
+| 10 | The sandbox blocks keychain or the auth sheet | low | turn the sandbox off (decision 13) |
+| 11 | The school account gets used | none by construction | four guards in §4.3 |
+
+Note on risk 1: the endpoint is unsupported. Each user reads and writes their own data with a token they consented to, through their own app registration; keep the request rate low. Publishing the source does not change that, but it makes the project visible: do not distribute built copies or a shared client ID, and keep the notice of decision 25 at the top of the README.
+
+Answered on 2026-11-14: the order mirrors the phone, ⌃⌥T is the default shortcut, the app is named TodoMenuBar, the ephemeral sign-in is fine, and "show tasks due today in My Day" is on (§0, decisions 12, 22 and 24).
+
+Second round, same day: `PLAN_PROMPT.md` stays local and `PLAN.md` is the only plan in the repository; the license is chosen only if the repository goes public; commits keep the global git address for now and the history is rewritten before any publication (§5D D2); the French strings say "vous".
+
+The Apple team ID stays out of the project file, in `Config/Local.xcconfig` (decision 20 says what it is; confirmed by you). It costs the second half of step B9.
+
+No open question is left. Nothing blocks M0.
+
+---
+
+## 9. V2+ backlog
+
+In rough order of value per effort:
+
+1. Toggle the star (one Graph patch).
+2. "Remove from My Day" in a row context menu (one Substrate patch).
+3. Section "Overdue" for overdue tasks outside My Day, and "Suggestions" like the official app.
+4. Quick-add syntax: `!` for important, `#list`, and day words ("tomorrow", "monday"), which then have to be recognised in both languages.
+5. Edit a title in place; delete with undo.
+6. App icon for the Dock and the login-items list.
+7. Steps (checklist items) read-only under a task.
+8. Recorder for the shortcut if 5.1 fell back to Carbon.
+9. `$batch` for the fallback provider when there are many lists.
+10. Delta sync and a full list view. Only if the panel ever shows whole lists; it reverses decision 3.
+11. More languages: one more column in the String Catalog.
+12. Downloadable builds. They need a paid Apple Developer account for notarization and a decision about sharing a client ID; it reverses decision 25.
+
+Not planned: notes, reminders and notifications, recurrence editing, list management, search. The official app does these.
+
+---
+
+## 10. Sources
+
+Microsoft Graph and identity (official):
+
+- [todoTask resource, v1.0][g-task] · [beta][g-task-beta]
+- [todoTaskList resource][g-tasklist]
+- [Update todoTask][g-update] · [List tasks][g-list] · [todoTask: delta][g-delta]
+- [Change notifications overview][g-notif] · [Throttling limits][g-throttle]
+- [Refresh tokens][a-refresh] · [ID token claims][a-idtoken] · [Redirect URI rules][a-redirect]
+- [MSAL keychain configuration][a-msal-kc]
+- [Azure for Students][a-students]
+- [RFC 8252, OAuth 2.0 for Native Apps][a-rfc8252] (IETF, redirect URI scheme)
+
+Undocumented endpoint (third party):
+
+- [dszp.dev, "Setting 'My Day' in Microsoft To Do from your own Entra app", 2026-05-25][s-dszp] and its [Substrate client source][s-dszp-client]
+- [overexact.com, "Microsoft To Do API"][s-overexact]
+- [burnedikt/mstodo-mcp][s-burnedikt] (personal accounts, `/consumers`)
+- [qaq112233/mstodo-go, My Day feed verification][s-go-feed]
+- [Microsoft Q&A, app registration without a directory, 2026-10-19][a-qa]
+
+Apple and macOS:
+
+- [TN3125: Inside Code Signing: Provisioning Profiles][x-tn3125]
+- [Apple Developer memberships comparison][x-memberships]
+- [Forum 705932, macOS development without a paid account][x-forum-free]
+- [MenuBarExtra][x-mbe] · [SMAppService][x-smapp]
+- [WWDC26 session 289, "Modernize your AppKit app"][x-wwdc289]
+- [Forum 836113, NSStatusItem issues on macOS 27][x-forum-27]
+- [SimpleSimulatorManager PR 127][x-ssm]
+- [steipete, "Showing Settings from macOS Menu Bar Items", 2025][x-steipete]
+- [sindresorhus/KeyboardShortcuts][x-ks]
+- [Adding a build configuration file to your project][x-xcconfig]
+- [Localizing and varying text with a string catalog][x-xcstrings]
+- [Information Property List Key Reference, Core Foundation keys (archived)][x-plistkeys]
+
+Publishing:
+
+- [GitHub Docs, About push protection][x-ghpush]
+- [GitHub Docs, Removing sensitive data from a repository][x-ghremove]
+- [git-filter-repo manual][x-filterrepo]
+
+[g-task]: https://learn.microsoft.com/en-us/graph/api/resources/todotask?view=graph-rest-1.0
+[g-task-beta]: https://learn.microsoft.com/en-us/graph/api/resources/todotask?view=graph-rest-beta
+[g-tasklist]: https://learn.microsoft.com/en-us/graph/api/resources/todotasklist?view=graph-rest-1.0
+[g-update]: https://learn.microsoft.com/en-us/graph/api/todotask-update?view=graph-rest-1.0
+[g-list]: https://learn.microsoft.com/en-us/graph/api/todotasklist-list-tasks?view=graph-rest-1.0
+[g-delta]: https://learn.microsoft.com/en-us/graph/api/todotask-delta?view=graph-rest-1.0
+[g-notif]: https://learn.microsoft.com/en-us/graph/change-notifications-overview
+[g-throttle]: https://learn.microsoft.com/en-us/graph/throttling-limits
+[a-refresh]: https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens
+[a-idtoken]: https://learn.microsoft.com/en-us/entra/identity-platform/id-token-claims-reference
+[a-redirect]: https://learn.microsoft.com/en-us/entra/identity-platform/reply-url
+[a-msal-kc]: https://learn.microsoft.com/en-us/entra/msal/objc/howto-v2-keychain-objc
+[a-students]: https://azure.microsoft.com/free/students
+[a-qa]: https://learn.microsoft.com/en-us/answers/questions/6042112/no-path-for-a-solo-developer-to-get-an-entra-clien
+[s-dszp]: https://dszp.dev/2026/05/25/my-day-microsoft-to-do-entra-app/
+[s-dszp-client]: https://github.com/dszp/mstodo-mcp-cloudflare/blob/main/src/core/graph/substrate-client.ts
+[s-overexact]: https://overexact.com/microsoft-to-do/
+[s-burnedikt]: https://github.com/burnedikt/mstodo-mcp
+[s-go-feed]: https://github.com/qaq112233/mstodo-go/blob/main/docs/myday-feed-verification.zh-CN.md
+[x-tn3125]: https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles
+[x-memberships]: https://developer.apple.com/support/compare-memberships/
+[x-forum-free]: https://developer.apple.com/forums/thread/705932
+[x-mbe]: https://developer.apple.com/documentation/swiftui/menubarextra
+[x-smapp]: https://developer.apple.com/documentation/servicemanagement/smappservice
+[x-wwdc289]: https://developer.apple.com/videos/play/wwdc2026/289/
+[x-forum-27]: https://developer.apple.com/forums/thread/836113
+[x-ssm]: https://github.com/Heckscheibe/SimpleSimulatorManager/pull/127
+[x-steipete]: https://steipete.me/posts/2025/showing-settings-from-macos-menu-bar-items/
+[x-ks]: https://github.com/sindresorhus/KeyboardShortcuts
+[x-xcconfig]: https://developer.apple.com/documentation/xcode/adding-a-build-configuration-file-to-your-project
+[x-xcstrings]: https://developer.apple.com/documentation/xcode/localizing-and-varying-text-with-a-string-catalog
+[x-plistkeys]: https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
+[x-ghpush]: https://docs.github.com/en/code-security/secret-scanning/introduction/about-push-protection
+[a-rfc8252]: https://www.rfc-editor.org/rfc/rfc8252.html
+[x-ghremove]: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository
+[x-filterrepo]: https://github.com/newren/git-filter-repo/blob/main/Documentation/git-filter-repo.txt
