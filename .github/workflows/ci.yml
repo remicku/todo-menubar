@@ -1,0 +1,18 @@
+# Continuous integration on GitHub: on every push and pull request, the
+# checks that need neither the owner's Apple account nor a client ID.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    # The repository checks of the Makefile. Config/Local.xcconfig is
+    # git-ignored, so here they cannot look for the owner's own values:
+    # the pre-commit hook does that, on the owner's Mac.
+    name: make check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: make check
