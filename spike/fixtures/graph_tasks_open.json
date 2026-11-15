@@ -1,0 +1,93 @@
+{
+  "@odata.nextLink": "https://graph.microsoft.com/v1.0/me/todo/lists/fake-id-0001/tasks?$filter=status+ne+%27completed%27&$top=5&$skip=5",
+  "value": [
+    {
+      "@odata.etag": "fake-etag-0065",
+      "importance": "normal",
+      "isReminderOn": true,
+      "status": "notStarted",
+      "title": "Task 3",
+      "createdDateTime": "2026-09-17T17:43:25.2226331Z",
+      "lastModifiedDateTime": "2026-09-17T17:43:25.3872739Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0041",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      },
+      "reminderDateTime": {
+        "dateTime": "2026-09-18T13:00:00.0000000",
+        "timeZone": "UTC"
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0066",
+      "importance": "normal",
+      "isReminderOn": true,
+      "status": "notStarted",
+      "title": "Task 5",
+      "createdDateTime": "2026-02-07T17:52:25.5888289Z",
+      "lastModifiedDateTime": "2026-02-07T17:52:25.807298Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0043",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      },
+      "reminderDateTime": {
+        "dateTime": "2026-02-08T10:00:00.0000000",
+        "timeZone": "UTC"
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0067",
+      "importance": "normal",
+      "isReminderOn": false,
+      "status": "notStarted",
+      "title": "Task 4",
+      "createdDateTime": "2024-10-26T15:47:16.1236177Z",
+      "lastModifiedDateTime": "2024-10-26T15:47:16.2285797Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0042",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0068",
+      "importance": "high",
+      "isReminderOn": false,
+      "status": "notStarted",
+      "title": "Task 11",
+      "createdDateTime": "2023-06-13T17:32:45.5195797Z",
+      "lastModifiedDateTime": "2023-06-13T17:38:36.7068144Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0068",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0069",
+      "importance": "normal",
+      "isReminderOn": false,
+      "status": "notStarted",
+      "title": "Task 12",
+      "createdDateTime": "2022-09-28T21:11:18.0858197Z",
+      "lastModifiedDateTime": "2023-06-13T17:37:01.8356424Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0069",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      }
+    }
+  ]
+}

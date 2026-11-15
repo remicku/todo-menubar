@@ -602,12 +602,15 @@ ETAG_KEYS = {"@odata.etag", "etag", "changekey"}
 EMPTIED_KEYS = {"content", "bodypreview", "preview"}  # note bodies
 KEPT_KEYS = {
     "status", "importance", "sensitivity", "wellknownlistname", "contenttype", "timezone", "@odata.type",
-    # recurrence patterns
-    "type", "firstdayofweek", "daysofweek", "index", "recurrencetimezone",
+    # recurrence patterns and reminders
+    "type", "firstdayofweek", "daysofweek", "index", "recurrencetimezone", "recurrencetype", "remindertype",
 }
+LINK_KEYS = {"@odata.nextlink", "nextlink", "@odata.deltalink", "deltalink"}  # address of the next page
+OPAQUE_PARAMETER_RE = re.compile(r"((?:%24|\$)(?:skiptoken|deltatoken)=)[^&]*", re.IGNORECASE)
 ENUM_LIKE_RE = re.compile(r"[A-Za-z0-9 ._/#+-]{0,64}")
 DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?")
-EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+# "%40" is "@" inside a URL: Graph writes the account's address that way in "@odata.context".
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+(@|%40)[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 
 
 def is_id_key(key: str) -> bool:
@@ -644,10 +647,17 @@ class Sanitizer:
 
     def clean(self, value: Any, key: str = "") -> Any:
         if isinstance(value, dict):
+            # The two built-in lists carry a name chosen by Microsoft ("Tâches",
+            # "Flagged Emails"), not by the owner: it is kept, because the mix of
+            # languages is something the app has to cope with.
+            is_builtin_list = str(value.get("wellknownListName", "none")) != "none"
             cleaned = {}
             for name, item in value.items():
                 if name.lower() in DROPPED_KEYS:
                     self.report["dropped"].add(name)
+                elif is_builtin_list and name == "displayName" and isinstance(item, str):
+                    self.report["kept"].add("displayName of a built-in list")
+                    cleaned[name] = item
                 else:
                     cleaned[name] = self.clean(item, name)
             return cleaned
@@ -673,11 +683,25 @@ class Sanitizer:
         if lowered in EMPTIED_KEYS:
             self.report["removed"].add(key)
             return ""
+        if lowered in LINK_KEYS:
+            self.report["replaced"].add(key)
+            return self.clean_link(value)
         if DATE_RE.fullmatch(value) or (lowered in KEPT_KEYS and ENUM_LIKE_RE.fullmatch(value)):
             self.report["kept"].add(key)
             return value
         self.report["removed"].add(key)
         return REMOVED
+
+    def clean_link(self, link: str) -> str:
+        """Keep a next-page link usable in a test: same shape, fake IDs, no opaque token."""
+        parts = urllib.parse.urlsplit(link)
+        segments = [
+            # A path segment this long is an ID.
+            urllib.parse.quote(self.fake("id", urllib.parse.unquote(segment)), safe="") if len(segment) >= 40 else segment
+            for segment in parts.path.split("/")
+        ]
+        query = OPAQUE_PARAMETER_RE.sub(lambda match: match.group(1) + "removed", parts.query)
+        return urllib.parse.urlunsplit((parts.scheme, parts.netloc, "/".join(segments), query, ""))
 
     def verify(self, text: str) -> None:
         """Last net: nothing real may be left in the output."""
