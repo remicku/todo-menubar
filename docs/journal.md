@@ -124,3 +124,11 @@ Verified without the owner's account: a harness that replaces the network functi
 **Seen on the way.** The official Mac app kept showing an old order after a manual sync and was right again only after a relaunch. That is the staleness this project is meant to escape, and a reminder that the Mac app is not a reference for checks: use the phone or the web app.
 
 **Open points.** The three test tasks ("test spike" twice, "test spike 3") and the owner's own test task can be deleted: the raw responses needed for the fixtures of step 0.5 are already saved.
+
+## 2026-11-15 — "Due today" sweep: batching or a few requests at a time (Claude Code, Claude Fable 5.2)
+
+**Context.** The owner asked whether chained batching could be added anyway, for the two seconds it gains.
+
+**Measured.** The same sweep (34 lists) with plain requests sent a few at a time: 6.9 s one at a time, 3.9 s two at a time, 2.5 s three at a time, 3.8 s four at a time; no `429`. Chained batching took 5.6 s.
+
+**Decided with the owner.** No batching. Instead, the sweep sends **two requests at a time**: it halves the time with a few lines of structured concurrency, where batching needs an envelope format, per-item errors and a fallback when one item of a chain fails. Two, not three: a feed refresh and a write can run at the same moment as the sweep, and 2 + 2 stays within the mailbox's limit of 4. This changes the rule "requests are serial" (`CLAUDE.md`, `PLAN.md` §4.5) into "serial, except the due-today sweep, two at a time". The owner accepted. Both files are corrected at step 0.6.

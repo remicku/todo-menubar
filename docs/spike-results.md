@@ -215,7 +215,15 @@ Run at 00:11 local time on 2026-11-15, which is 23:11 UTC on 2026-11-14: the one
   | Graph JSON batching (`POST /$batch`, 20 requests per call) | 2 | 3.6 s | **19 of 34 answers were `429 activityLimitReached`**, with `Retry-After` from 2 to 10 s |
   | The same, each request chained to the previous one with `dependsOn` | 2 | 5.6 s | all `200` |
 
-  Batching does not help much: the mailbox accepts 4 requests at a time (G9), so a plain batch is throttled and a chained batch runs one request at a time on the server. One request per list stays the choice: it is the simplest, it reuses the code of the fallback provider, and each request lasts about 0.2 s, so a write can pass between two of them. Two consequences for the design: the panel shows the last known "due today" tasks at once and refreshes them in the background, and this sweep must give way to writes and to the My Day feed.
+  A second measurement, plain requests sent a few at a time from the client (all `200`, no throttling):
+
+  | At a time | 1 | 2 | 3 | 4 |
+  | --- | --- | --- | --- | --- |
+  | Time | 6.9 s | 3.9 s | 2.5 s (twice) | 3.8 s |
+
+  Sending 2 or 3 at a time beats both forms of batching, with less code. At 4, the mailbox's limit, it gets slower again. The owner chose **two at a time** for this sweep: with a feed refresh and a write running at the same moment, that stays within the limit of 4. The rule "requests are serial" gets this one exception (corrected in `PLAN.md` and `CLAUDE.md` at step 0.6).
+
+  Batching does not help much: the mailbox accepts 4 requests at a time (G9), so a plain batch is throttled and a chained batch runs one request at a time on the server. One plain request per list stays the choice: it is the simplest, it reuses the code of the fallback provider, and each request lasts about 0.2 s, so a write can pass between two of them. Two consequences for the design: the panel shows the last known "due today" tasks at once and refreshes them in the background, and this sweep must give way to writes and to the My Day feed.
 - Position on the phone: **last among the open tasks**, below every task that has a `CommittedOrder`. Earlier, when two tasks without order were also in My Day, it was shown above them; all three had been created within five minutes, the due one first, so the rule among tasks without order is not settled (oldest first would fit).
 
 ## E13 — Due date in both APIs
