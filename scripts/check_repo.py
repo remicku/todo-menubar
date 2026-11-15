@@ -66,7 +66,9 @@ TOKEN_FIELD_RE = re.compile(
 # from matching.
 MIN_TOKEN_LENGTH = 32
 
-EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+# "%40" is "@" as written inside a URL: Graph puts the account's address in its
+# "@odata.context" link in that form.
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 
 # Domains reserved for documentation (RFC 2606): nobody owns an address there.
 ALLOWED_EMAIL_DOMAINS = ("example.com", "example.org", "example.net")
@@ -91,7 +93,7 @@ def looks_like_token(value: str) -> bool:
 
 
 def email_is_allowed(address: str) -> bool:
-    local, _, domain = address.lower().rpartition("@")
+    local, _, domain = address.lower().replace("%40", "@").rpartition("@")
     if any(domain == allowed or domain.endswith("." + allowed) for allowed in ALLOWED_EMAIL_DOMAINS):
         return True
     if local in ("noreply", "no-reply") or domain == "users.noreply.github.com":
@@ -369,6 +371,7 @@ def self_test() -> int:
         ("a JSON access token", '{"access_token":"%s"}' % opaque, "access_token with a real value"),
         ("a form-encoded token", "grant_type=x&refresh_token=%s&scope=y" % opaque, "refresh_token with a real value"),
         ("an email address", "contact: %s" % address, "email address"),
+        ("an email address inside a URL", "users('%s')/todo" % address.replace("@", "%40"), "email address"),
         ("the client ID", "MS_CLIENT_ID = %s" % client_id, "value of MS_CLIENT_ID"),
         ("the client ID in upper case", "id=%s" % client_id.upper(), "value of MS_CLIENT_ID"),
     ]
@@ -387,6 +390,8 @@ def self_test() -> int:
         "access_token = token_response.access_token_for_the_graph_resource",
         "body = \"refresh_token=\\(refreshToken)&client_id=\\(clientID)\"",
         "Microsoft account     name@example.com",
+        "https://graph.microsoft.com/v1.0/$metadata#users('name%40example.com')/todo/lists",
+        "https://registry.npmjs.org/%40types%2Fnode",
         "Co-Authored-By: Someone <noreply@anthropic.com>",
         "12345+someone@users.noreply.github.com",
         "git clone git@github.com:someone/project.git",
