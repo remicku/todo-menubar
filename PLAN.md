@@ -1,11 +1,12 @@
 # PLAN.md — macOS menu-bar app for Microsoft To Do
 
 Planning date: 2026-11-14. Machine checked that day: macOS 27.2.1, Xcode 27.2, Swift 6.4.2, Apple Silicon.
-Planner: Claude Fable 5.2. Implementer: Claude Opus, one step per session (see `CLAUDE.md`).
+Planner: Claude Fable 5.2. Implementer: Claude Fable 5.2 for M0, then Claude Opus, one step per session (see `CLAUDE.md`).
+Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A.
 
 How to use this file: read §2 (decisions), validate the mockups in §3, do the manual setup in §5, then run the milestones in §6 in order. Tick each `- [ ]` when its acceptance criteria pass. Anything marked **[MANUAL]** needs you to click in Xcode or a web portal; everything else is done by the implementing model from the command line.
 
-Legend for facts: ✅ verified in official docs · 🟡 reported by third parties, confirmed in M0 · 🔍 observed on this Mac · ❓ unknown until tested.
+Legend for facts: ✅ verified in official docs · 🟡 reported by third parties · 🔍 observed on this Mac, or in the M0 spike with your account · ❓ unknown until tested.
 
 ---
 
@@ -14,7 +15,7 @@ Legend for facts: ✅ verified in official docs · 🟡 reported by third partie
 The app is a SwiftUI menu-bar extra that mirrors the **My Day** view of Microsoft To Do for one personal Microsoft account.
 
 - **My Day is not in Microsoft Graph**, so the app reads and writes My Day membership through the undocumented To Do endpoint (`substrate.office.com/todob2`), isolated behind one protocol. Everything else (create, complete, lists) uses official Graph v1.0.
-- **Milestone M0 is a 30-minute Python spike** that proves the undocumented endpoint works with *your* account before any Swift is written. If it fails, the app ships with an official-only definition of "today" (due today + overdue), which is already planned as the automatic fallback.
+- **Milestone M0, a Python spike, proved on 2026-11-15 that the undocumented endpoint works with *your* account**, for reading and for writing (Mode A). The official-only definition of "today" (due today + overdue) stays as the automatic fallback.
 - **Sync is stateless polling of a small snapshot**, not delta sync. One light request returns the whole of My Day, so there is no local mirror that can drift or get stuck.
 - **No MSAL, no paid Apple account.** Sign-in is native OAuth 2.0 + PKCE; the app is signed with your free Personal Team.
 - **English repository, localized UI.** Code, comments, docs and commit messages are English. The UI is English (base) plus French through a String Catalog, follows the system language, and formats dates with system formatters.
@@ -40,10 +41,19 @@ Decisions taken with you on 2026-11-14:
 | Commit email | The global git address during development; rewritten in the whole history before any publication (§5D D2) |
 | Apple team ID | Kept out of the project file, in git-ignored `Config/Local.xcconfig` (decision 20) |
 
-Decision log (the M0 session fills this in):
+Decisions taken with you on 2026-11-15, after the spike (§2, decisions 26 to 33):
 
-- [ ] M0 gate: My Day via Substrate works with the personal account → **Mode A** (plan as written)
-- [ ] M0 gate: it does not → **Mode B** (skip 3.3, 3.4 and 4.3b; do step 6.2 right after 3.2)
+| Topic | Decision |
+| --- | --- |
+| Mode | A: My Day through the undocumented endpoint |
+| Tasks added by the app | At the top of My Day, as on the phone |
+| Tasks due today | Added from Graph, one request per list, two at a time; no batching |
+| Clickable titles | Open a search for the title in the To Do Mac app; no browser |
+
+Decision log:
+
+- [x] M0 gate: My Day via Substrate works with the personal account → **Mode A** (plan as written). Decided on 2026-11-15 from `docs/spike-results.md`.
+- [ ] M0 gate: it does not → **Mode B**. Not taken. Mode B remains inside the app as the automatic fallback (§4.4, step 6.2).
 
 ---
 
@@ -62,25 +72,31 @@ Decision log (the M0 session fills this in):
 | G7 | Delta queries exist per list (`/tasks/delta`) and for lists. | ✅ | [delta][g-delta] |
 | G8 | Change notifications exist for `/me/todo/lists/{id}/tasks`, but delivery is only by webhook, Event Hubs or Event Grid. Average latency is under 2 minutes, maximum 15 minutes; subscriptions expire in under 3 days. | ✅ | [change notifications][g-notif] |
 | G9 | Throttling (Outlook service, per app + mailbox): 10,000 requests per 10 minutes, **4 concurrent requests**. `429` responses carry `Retry-After`. | ✅ | [throttling limits][g-throttle] |
-| G10 | `$filter=status ne 'completed'` works on list tasks. | 🟡 | used by [mstodo-mcp][s-burnedikt] |
-| G11 | Whether `$filter` works on `dueDateTime/dateTime` and `completedDateTime/dateTime`. | ❓ | M0 experiment E9 |
-| G12 | How a date-only due date is returned for a Europe/Paris user (local midnight converted to UTC, or UTC midnight). The two APIs may differ. | ❓ | M0 experiment E13 |
+| G10 | `$filter=status ne 'completed'` works on list tasks. | 🔍 | M0 E9 |
+| G11 | `$filter` works on `dueDateTime/dateTime` and on `completedDateTime/dateTime` (`ge`, `le`, `ne null`, combined with `and`). Trap: with `le` alone, tasks **without** a due date are returned too; a lower bound removes them. Results are paged with `@odata.nextLink`. | 🔍 | M0 E9 |
+| G12 | A date-only due date comes back differently from the two APIs. Graph: local midnight converted to UTC (`2023-06-24T22:00:00.0000000` UTC for 25 June; `…T23:00:00` in winter). Substrate: the calendar day, as `DueDate: "2023-06-25"` and as UTC midnight in `DueDateTime`. Graph's `completedDateTime` follows a third rule: the day at UTC midnight. | 🔍 | M0 E13 |
+| G13 | Completing a task through Graph without a date records the **UTC** day as the completed day: a task completed at 00:27 Paris time got the previous day. | 🔍 | M0 E7 |
+| G14 | Graph names the default list in the account's language ("Tâches") and the flagged-email list in English ("Flagged Emails"). | 🔍 | M0 E14 |
+| G15 | "Open tasks due today" over 34 lists takes 6.9 to 7.7 s with one request at a time, 3.9 s two at a time, 2.5 s three at a time, and gets slower again at four. JSON batching (`$batch`) does not help: a plain batch gets `429 activityLimitReached` on more than half its items (the limit of G9), and a batch chained with `dependsOn` takes 5.6 s. | 🔍 | M0 E12 |
+| G16 | A recurring task is a chain of separate tasks: completed occurrences stay in the list, each with its own ID, and the open one is marked (`recurrence` in Graph, `Recurrence.CompletingWillTriggerAnotherRecurrence` in Substrate). What unchecking a completed occurrence does is not tested. | 🔍/❓ | M0; step 4.2 |
+| G17 | List IDs are 104 characters long, task IDs 136, made of letters, digits, `-`, `_` and `=`. They must be percent-encoded in a URL path. | 🔍 | M0 |
 
 ### 1.2 My Day and the undocumented endpoint
 
 | # | Fact | Status | Source |
 | --- | --- | --- | --- |
-| S1 | The To Do apps use `https://substrate.office.com/todob2/api/v1` (also reachable at `outlook.office.com/todob2/api/v1`). List and task IDs are the same Exchange IDs Graph returns. | 🟡 | [overexact][s-overexact], [dszp][s-dszp] |
-| S2 | It needs a token for audience `https://outlook.office.com`, scope `https://outlook.office.com/Tasks.ReadWrite`. In the app registration this is the *Office 365 Exchange Online* delegated permission `Tasks.ReadWrite` (resource `00000002-0000-0ff1-ce00-000000000000`, scope id `6b49b74d-642f-4417-a6b4-820576845707`), added through the manifest. | 🟡 | [dszp][s-dszp], [overexact][s-overexact] |
-| S3 | **Personal accounts:** the dszp post tested only a work tenant. Two other sources use the `/consumers` authority: overexact (own app registration, device code) and mstodo-mcp (personal accounts, reads My Day). So it very likely works for you, but only M0 proves it. | 🟡 | [overexact][s-overexact], [mstodo-mcp][s-burnedikt] |
-| S4 | My Day membership is the task field `CommittedDay` (a calendar day). Clients show tasks whose `CommittedDay` equals the client's local today; nothing is reset at midnight on the server. `PostponedDay == today` hides a task. `CommittedOrder` orders My Day (apps show it descending). | 🟡 | [dszp][s-dszp], [mstodo-mcp][s-burnedikt] |
-| S5 | Read option 1 (what the web app calls): `GET /myDayFeed/sections/tasks?date=YYYY-MM-DD`. Returns `{ "Value": [...] }` with `Id, ParentFolderId, Subject, Status, CommittedDay, PostponedDay, CommittedOrder, OrderDateTime, CompletedDateTime, DueDateTime`. Tasks completed today stay in the feed with `Status=Completed`. Without `date`, the server uses the **UTC** date. | 🟡 | [mstodo-go feed notes][s-go-feed] |
-| S6 | Read option 2: `GET /tasks?$filter=CommittedDay eq YYYY-MM-DDT00:00:00Z`, paging with `NextLink`. Sources disagree on `$filter` (a bare date fails; `ge` on the feed returns 400). | 🟡 | [mstodo-mcp][s-burnedikt], [dszp client][s-dszp-client] |
-| S7 | Write: `PATCH /taskfolders/{listId}/tasks/{taskId}` with `{"CommittedDay": <day>, "PostponedDay": null}` adds to My Day; `{"CommittedDay": null}` removes. | 🟡 | [dszp][s-dszp] |
-| S8 | Sending `x-anchormailbox` makes other open clients refresh at once. Work accounts use `OID:{oid}@{tid}`; the personal-account form is not documented (overexact saw `CID:…`). | 🟡/❓ | [dszp][s-dszp], [overexact][s-overexact] |
-| S9 | Response shapes drift: collections arrive as `value`, `Value` or a bare array; dates as an object, a bare string or null. Exchange throttles on concurrency. | 🟡 | [dszp client][s-dszp-client] |
-| S10 | To Do has a setting that auto-shows tasks due today in My Day (`settings_myday_show_due_tasks` string in the Mac app). **You have it on**, so those tasks belong to the mirror. Whether the feed returns them is untested. | 🔍/❓ | local binary, your answer, M0 E12 |
+| S1 | The To Do apps use `https://substrate.office.com/todob2/api/v1`. It works with the personal account, and list and task IDs are the same values Graph returns. Sources say `outlook.office.com/todob2/api/v1` answers too: not tested, and not in the host allow-list. | 🔍 | M0 E2, E3; [overexact][s-overexact], [dszp][s-dszp] |
+| S2 | It needs a token for scope `https://outlook.office.com/Tasks.ReadWrite`, minted from the same refresh token as the Graph token; one sign-in asks consent for both. In the app registration this is the *Office 365 Exchange Online* delegated permission `Tasks.ReadWrite` (resource `00000002-0000-0ff1-ce00-000000000000`, scope id `6b49b74d-642f-4417-a6b4-820576845707`), added through the manifest. | 🔍 | M0 E1, E2; [dszp][s-dszp] |
+| S3 | **Personal accounts work**, with your own app registration and the `/consumers` authority. | 🔍 | M0 E2 to E7 |
+| S4 | My Day membership is the task field `CommittedDay`, a date-time string at UTC midnight of the calendar day (`"2026-11-15T00:00:00Z"`). Clients show the tasks whose `CommittedDay` equals their **local** today: the phone emptied My Day at local midnight, and nothing is reset on the server. `CommittedOrder` is the sort key of My Day: a **date-time string, not a number**, shown descending; tasks without one come after. The phone gives a new task the top value plus about 70 minutes, so new tasks go to the top, and a manual move rewrites one task with the midpoint of its two neighbours. `PostponedDay` was null on every task seen; its effect is not tested. | 🔍 | M0 E3, E5, E11 |
+| S5 | Read path used by the app: `GET /myDayFeed/sections/tasks?date=YYYY-MM-DD` returns `{ "Value": [...] }`: the tasks whose `CommittedDay` is that day, already sorted, completed ones included (`Status: "Completed"`). Main fields: `Id, ParentFolderId, Subject, Status, Importance, CommittedDay, CommittedOrder, PostponedDay, OrderDateTime, DueDate, DueDateTime, CompletedDateTime, ReminderDateTime, IsReminderOn, Recurrence, UncommittedDue, CreatedDateTime, LastModifiedDateTime`; the full shape is in `spike/fixtures/myday_feed.json`. Without `date`, the server uses the **UTC** date. An empty day is `{"Value":[]}`. No paging seen (7 tasks). About 50 ms. | 🔍 | M0 E3, E11; [mstodo-go feed notes][s-go-feed] |
+| S6 | Backup read path: `GET /tasks?$filter=CommittedDay eq 2026-11-14T00:00:00Z` (value not quoted) returns the same tasks in the same shape, in about 200 ms. Other filters tried on this endpoint fail (`DueDate eq …` → 500, `UncommittedDue eq true` → 400). | 🔍 | M0 E4, E12 |
+| S7 | Write: `PATCH /taskfolders/{listId}/tasks/{taskId}` with `{"CommittedDay": "YYYY-MM-DD", "PostponedDay": null}` adds to My Day (the date-only form is accepted and stored as UTC midnight); `{"CommittedDay": null}` removes. `CommittedOrder` is written the same way. The answer is the whole task. The phone shows the change at once. | 🔍 | M0 E5, E6 |
+| S8 | `x-anchormailbox` is **not needed**: without it the phone already shows a write at once. For the record, the personal-account value would be `CID:` followed by 16 hexadecimal digits, found in the response header `X-Target-Resource-Metadata`. The app does not send it and never handles the CID. | 🔍 | M0 E5, E8 |
+| S9 | Response shapes drift, according to third parties: collections as `value`, `Value` or a bare array; dates as an object, a bare string or null. Seen in M0: `Value` on both read paths; `DueDateTime` as an object or null, `DueDate` as a string or null. Errors are `{"error": {"code", "message", "innerError"}}`; an unknown route answers 400 "Endpoint not supported". Exchange throttles on concurrency (G15). | 🟡/🔍 | [dszp client][s-dszp-client]; M0 |
+| S10 | To Do has a setting that auto-shows tasks due today in My Day. **You have it on.** The feed does **not** return those tasks (checked before and after UTC midnight): the official apps add them themselves and show them last among the open tasks. `UncommittedDue` was false on every task seen; its purpose is unknown. | 🔍 | M0 E12 |
 | S11 | Microsoft can change or remove this endpoint without notice. | ✅ (by nature) | every source above |
+| S12 | The official Mac app can show stale data: after a manual sync it still showed an old My Day order, and was right only after a relaunch. The phone and the web app always agreed with the server. | 🔍 | M0 E10 |
 
 ### 1.3 Authentication
 
@@ -108,7 +124,7 @@ Decision log (the M0 session fills this in):
 | M8 | `SettingsLink` / `openSettings` are unreliable from a menu-bar-only app, and reported broken on macOS 26. The working pattern is: switch to `.regular`, activate, show the window, switch back to `.accessory` on close. | 🟡 | [steipete, 2025][x-steipete] |
 | M9 | [KeyboardShortcuts][x-ks] registers global shortcuts through Carbon hot keys: no permission prompt, sandbox-compatible, SwiftUI recorder, stores in UserDefaults. README lists version 3.1.0. | ✅ (README) | [KeyboardShortcuts][x-ks] |
 | M10 | `SMAppService.mainApp.register()` / `unregister()` / `status` manage launch at login on macOS 13+. | ✅ | [SMAppService][x-smapp] |
-| M11 | The To Do Mac app is installed here: bundle ID `com.microsoft.to-do-mac`, version 2.177, URL scheme `ms-to-do`, and its binary contains the format `ms-to-do://tasks/%@`. It has no AppleScript dictionary. Microsoft documents no deep links. | 🔍 | `Info.plist` and `strings` on this Mac |
+| M11 | The To Do Mac app is installed here: bundle ID `com.microsoft.to-do-mac`, version 2.177, URL scheme `ms-to-do`. `ms-to-do://tasks/{id}` (with or without `/details`) opens the app but not the task. `ms-to-do://search/{text}` opens the app's search with that text. `https://to-do.live.com/tasks/id/{id}/details` opens the exact task in a browser that is already signed in. No AppleScript dictionary; Microsoft documents no deep links. | 🔍 | `Info.plist`, `strings`, M0 E10 |
 | M12 | No code-signing identity exists on this Mac yet (`security find-identity` returned 0). Xcode creates one on the first signed build. | 🔍 | this Mac |
 | M13 | The project folder is **not a git repository** yet, despite the brief. | 🔍 | this Mac |
 
@@ -149,14 +165,14 @@ Each choice is justified in a sentence or two. Items marked ⚠ change something
 
 3. ⚠ **No delta queries in V1.** Delta maintains a full local mirror, and a mirror is exactly what can drift or get stuck. The My Day feed returns the whole view in one small request, so the app just re-fetches it. The cache is only a last-known snapshot for instant display, never a source of truth. Delta stays in the V2 list for the day the panel shows whole lists.
 4. **No change notifications.** They need a public HTTPS endpoint or an Azure resource (G8), and are slower than polling anyway.
-5. **Polling cadence:** on panel open, every 15 s while the panel is visible, every 60 s in the background, and at once on wake, network return, day change and after each local write. That is about 1 request per minute against a limit of 10,000 per 10 minutes.
+5. **Polling cadence:** on panel open, every 15 s while the panel is visible, every 60 s in the background, and at once on wake, network return, day change and after each local write. That is about 1 request per minute against a limit of 10,000 per 10 minutes. The sweep for tasks due today has its own, slower rhythm (decision 29).
 6. ⚠ **Honest latency.** Mac → phone: the write reaches Microsoft immediately; the phone shows it on its next sync (seconds when the app is open). Phone → Mac: instantly when you open the panel, otherwise within 60 s for the badge. "Within seconds" both ways without opening the panel is not achievable without push.
 7. **`MenuBarExtra(.window)` for the panel.** On macOS 27 it is the path Apple maintains for expanded-interface sessions, focus and dismissal (M5). Plan B, if step 1.3 or 6.1 hits a blocking focus bug: `NSStatusItem` + `NSPanel` + `expandedInterfaceDelegate`, confined to one file because all content is SwiftUI.
 8. ⚠ **No right-click menu on the icon.** `MenuBarExtra` has no API for it (M4). Quit and manual refresh live in the settings window; ⌘Q also works while the panel has focus.
 9. **Settings is a plain `Window` scene**, not the `Settings` scene, because of M8. Activation policy is switched around it, as you described.
 10. **Quick-add is a separate floating `NSPanel`**, not the menu-bar panel. It is non-activating, so the app you were in stays frontmost. This also sidesteps M6.
 11. **KeyboardShortcuts library for the hotkey.** The native alternative is ~60 lines of Carbon plus a hand-made recorder control; the recorder is the expensive part. It is the only third-party dependency.
-12. **Task order mirrors the phone** (`CommittedOrder`), with overdue due dates shown in red, instead of grouping overdue tasks first. A different order from the phone would break the "same view" idea. Confirmed by you; grouping would be a one-line sort.
+12. **Task order mirrors the phone**: tasks with a `CommittedOrder` first, descending, then the others (S4, §4.4), with overdue due dates shown in red, instead of grouping overdue tasks first. A different order from the phone would break the "same view" idea. Confirmed by you; grouping would be a one-line sort.
 13. **Sandbox stays on**, with only the outgoing-network entitlement. It is the Xcode default, it is unrestricted (M1), and iOS is always sandboxed. Escape hatch if the keychain misbehaves in step 2.2: turn the sandbox off.
 14. **No paid Apple account is needed for anything here.** The one cost of the free route is rebuilding once a year when the certificate expires (M3).
 15. **Logic lives in a local Swift package (`TodoCore`)**, the app target stays thin. `swift test` then runs all logic tests in seconds without Xcode, and the same package can back the iOS app later.
@@ -171,8 +187,19 @@ Added on 2026-11-14 with your answers and the "public repository" requirement:
 21. **Tokens never touch the repository.** The app keeps the refresh token in the Keychain and nowhere else. The spike keeps its token and its raw API responses in `~/Library/Application Support/`, outside the working tree, so no `.gitignore` mistake can publish them. Only sanitized fixtures are committed. A scan (`make check`, also a pre-commit hook) blocks token-shaped strings, the values of `Local.xcconfig` and email addresses (§4.8).
 22. **One name, one identifier.** The display name is the build setting `APP_DISPLAY_NAME` in `Config/App.xcconfig` and is written nowhere else: the Makefile reads it from there, the UI reads it from the bundle. The bundle identifier `com.remibrenaut.todomenubar` is the permanent technical identity; the keychain item, the logger subsystem and the OAuth redirect scheme derive from it. `TodoMenuBar` stays as the internal codename of the Xcode project, target, scheme and source folder: no user ever sees it, so it never has to change (§4.8).
 23. ⚠ **The redirect URI becomes `com.remibrenaut.todomenubar://auth`** (it was `todomenubar://auth`). It is the bundle identifier used as scheme, which is what RFC 8252 asks for (P8), and it removes a second hand-picked name. If you already created the app registration, replace the redirect URI there.
-24. **Tasks due today are part of the mirror.** Your To Do shows them in My Day automatically. E12 tells whether the My Day feed already contains them; if not, the provider adds them from Graph (§4.4).
+24. **Tasks due today are part of the mirror.** Your To Do shows them in My Day automatically. E12 showed that the My Day feed does not contain them, so the provider adds them from Graph (decision 29, §4.4).
 25. **A public repository that uses the undocumented endpoint.** What gets published is source code. No built app is distributed (it could not be notarized without a paid account anyway), nobody shares a client ID, and the README says the project is unofficial, not affiliated with Microsoft, and relies on an endpoint Microsoft may change or close. The projects in §10 are public on the same terms.
+
+Added on 2026-11-15 with the results of M0 (`docs/spike-results.md`) and your answers:
+
+26. **Mode A.** The undocumented endpoint works with your account, for reading and for writing. The plan goes ahead as written, with the corrections below.
+27. **A task added by the app goes to the top of My Day**, as on the phone. The app writes `CommittedOrder` in the same call as `CommittedDay`: the current top value plus one hour, or the current time plus one hour when My Day has no ordered task. Your reason: the same behaviour everywhere. Without it the task would sit at the bottom (S4).
+28. **No `x-anchormailbox` header.** The phone refreshes at once without it (S8), so the app never touches the account's CID.
+29. **Tasks due today come from Graph, one request per list, two at a time.** The feed leaves them out (S10) and Graph has no cross-list query (G4). Batching was measured and rejected (G15). Two at a time, not three: a feed refresh and a write can run at the same moment, and 2 + 2 stays within the mailbox limit of 4 (G9). This is the one exception to "requests are serial". My addition: the sweep runs when the panel opens and every 5 minutes, not every minute, because due dates change rarely and it costs one request per list. Tell me if you want it more often.
+30. **A clickable title opens a search for that title in the To Do Mac app** (`ms-to-do://search/…`). No link opens a task directly there (M11). The web link does, but you do not want the browser as a third place next to the panel and the Mac app.
+31. **The due day is read differently from each API** (G12). From Substrate: `DueDate`, as is. From Graph: the UTC day of `dueDateTime` plus 12 hours. That undoes "local midnight converted to UTC" for any time zone between UTC−11 and UTC+12, without knowing where the date was set, so it survives travel. The Graph string is never cut at the tenth character. My addition; only Paris values (`T22:00`, `T23:00`) were seen in M0.
+32. **The app names the two built-in lists itself**, from `wellknownListName`, in the UI language (G14).
+33. **The completed day is not used by the app.** The "Completed" section is what the feed returns for the day, so the UTC-day quirk of G13 has no effect, and the app sends no `completedDateTime`.
 
 ---
 
@@ -204,11 +231,12 @@ The mockups show the English (base) text. §3.5 lists every string with its Fren
 └────────────────────────────────────────────┘
 ```
 
+- Order: as in the official apps. Tasks ordered in My Day first; tasks that are only due today come last among the open tasks (§4.4). A task added from the panel appears at the top (decision 27).
 - Second line of a row appears only when there is something to show: due date (if set), reminder time (if on), list name (if not the default list).
 - The due date reads "Due yesterday", "Due today" or "Due tomorrow" for those three days, otherwise a short date ("Due Fri, Nov 20", in French "Échéance : ven. 20 nov.").
 - The star is display-only in V1.
 - Checking a task strikes it through at once, leaves it in place for 1.5 s, then moves it to "Completed". Unchecking there brings it back.
-- Clicking a title opens the task in the To Do app if M0 confirms the deep link; otherwise titles are not clickable.
+- Clicking a title opens the To Do app on a search for that title (decision 30): M0 found no link that opens a task directly.
 
 Other states of the list area:
 
@@ -234,7 +262,7 @@ One more state, seen only on a fresh clone: when no client ID is configured, the
 
 Sync indicator states (bottom bar): `● Synced 12 sec. ago` (green) · `◌ Syncing…` · `● Offline` (grey) · `● Error · retrying in 30 sec.` (orange) · `● Sign-in required` (red, click opens settings).
 
-Keyboard: ↑/↓ move the selection, Space checks or unchecks, Return opens the task (if deep links work), Tab jumps to the add field, Esc closes. Focus starts on the first task.
+Keyboard: ↑/↓ move the selection, Space checks or unchecks, Return searches for the task in the To Do app, Tab jumps to the add field, Esc closes. Focus starts on the first task.
 
 ### 3.2 Quick-add popup
 
@@ -259,6 +287,7 @@ Centered on the screen that has the mouse, about 560 pt wide, above all windows 
 │    Today's tasks         (•) My Day (To Do)               │
 │                          ( ) Due today and overdue        │
 │    New tasks go to       [ Tasks                    ⌄ ]   │
+│    [✓] Include tasks due today                            │
 │    [✓] Show completed tasks                               │
 │    [ ] Show the remaining count in the menu bar           │
 │                                                           │
@@ -272,7 +301,7 @@ Centered on the screen that has the mouse, about 560 pt wide, above all windows 
 └───────────────────────────────────────────────────────────┘
 ```
 
-One pane, no tabs. Not resizable. The Quit button shows the app's name, read from the bundle (§4.8). If E12 shows that the My Day feed leaves out tasks due today, the Display group gets one more checkbox, on by default: "Include tasks due today".
+One pane, no tabs. Not resizable. The Quit button shows the app's name, read from the bundle (§4.8). "Include tasks due today" is on by default: the My Day feed leaves those tasks out, and the app adds them as the official apps do (E12, §4.4).
 
 ### 3.4 Menu-bar icon
 
@@ -333,6 +362,7 @@ The String Catalog key is the English text. `%@` is filled by a system formatter
 | Settings | My Day (To Do) | Ma journée (To Do) |
 | Settings | Due today and overdue | Échéances : aujourd’hui et en retard |
 | Settings | New tasks go to | Nouvelles tâches dans |
+| Settings | Include tasks due today | Inclure les tâches à échéance aujourd’hui |
 | Settings | Show completed tasks | Afficher les tâches terminées |
 | Settings | Show the remaining count in the menu bar | Afficher le nombre restant dans la barre des menus |
 | Settings | Shortcut | Raccourci |
@@ -343,7 +373,7 @@ The String Catalog key is the English text. `%@` is filled by a system formatter
 | Settings | Refresh | Actualiser |
 | Settings | Quit %@ | Quitter %@ |
 
-The French addresses the user as "vous" (your choice), and uses the infinitive for buttons and menu items, as macOS does. Task titles and list names are shown as Microsoft returns them; only the two built-in list names above are translated by the app (E14 says whether that is needed).
+The French addresses the user as "vous" (your choice), and uses the infinitive for buttons and menu items, as macOS does. Task titles and list names are shown as Microsoft returns them; only the two built-in list names above are translated by the app (E14 showed it is needed: Graph names the default list in the account's language and the flagged-email list in English).
 
 ---
 
@@ -416,7 +446,8 @@ The undocumented surface is exactly two calls, both behind this protocol:
 ```swift
 public protocol MyDayService: Sendable {
     func tasks(for day: LocalDay) async throws -> [TodoTask]
-    func setMyDay(_ day: LocalDay?, taskID: String, listID: String) async throws
+    /// `day: nil` removes the task from My Day. `order` is `CommittedOrder`: set when adding (decision 27).
+    func setMyDay(_ day: LocalDay?, order: Date?, taskID: String, listID: String) async throws
 }
 ```
 
@@ -427,7 +458,7 @@ If Microsoft breaks it, either write another `MyDayService` or let the app fall 
 - Authority: `https://login.microsoftonline.com/consumers/oauth2/v2.0` (`/authorize`, `/token`).
 - Public client, authorization code + PKCE (S256), `state` checked, redirect URI `<bundle identifier>://auth`, which is `com.remibrenaut.todomenubar://auth` (decision 23).
 - The client ID comes from the build: `Config/Local.xcconfig` → build setting `MS_CLIENT_ID` → `Info.plist` key `MSClientID` → `AppConfig`. When it is empty or still the placeholder, the app shows "No client ID configured" and sends nothing.
-- Scopes at sign-in: `openid profile offline_access https://graph.microsoft.com/Tasks.ReadWrite https://outlook.office.com/Tasks.ReadWrite`. One consent covers both APIs; access tokens are then requested per API with the refresh token (A3).
+- Scopes at sign-in: `openid profile offline_access https://graph.microsoft.com/Tasks.ReadWrite https://outlook.office.com/Tasks.ReadWrite`. One consent covers both APIs; access tokens are then requested per API with the refresh token (A3). Confirmed in M0 (E1, E2).
 - `ASWebAuthenticationSession` with `.customScheme(<bundle identifier>)` and `prefersEphemeralWebBrowserSession = true`, presented from the settings window. No URL scheme entry is needed in `Info.plist`.
 - Storage: only the refresh token is persisted, as a generic-password item in the login keychain whose service is the bundle identifier (no access group, no data-protection keychain, so no entitlement). Access tokens live in memory. No token is ever written to a file, to `UserDefaults` or to a log.
 - `AccessTokenProvider` is an actor: it caches one access token per resource, refreshes 5 minutes before expiry, serializes refreshes, and always saves the rotated refresh token before returning.
@@ -442,9 +473,9 @@ If Microsoft breaks it, either write another `MyDayService` or let the app fall 
 
 `TodayProvider` returns a `TodaySnapshot` (day, tasks, source, fetchedAt).
 
-- **MyDayFeedProvider (Mode A, default).** One Substrate request for the local day; maps tasks; sorts by `CommittedOrder` descending. List names come from Graph `GET /me/todo/lists`, cached for 6 hours and refreshed when an unknown list ID appears.
-- **Tasks due today (decision 24).** If E12 shows the feed already contains them, nothing more is needed. If it does not, `MyDayFeedProvider` also takes the open tasks due on the local day from Graph, with the same per-list code as `DueDateProvider`, drops the ones already in the feed, and places the rest where E12 saw the phone place them. Because that costs one request per list, this part refreshes on panel open and every 60 s, not every 15 s. It stays on the official API, so the undocumented surface does not grow.
-- **DueDateProvider (Mode B, fallback).** For each list except `flaggedEmails`: `GET /tasks?$filter=status ne 'completed'`, then keep tasks due today or earlier, client-side. Tasks completed during the session stay visible from local knowledge. Requests run one after another.
+- **MyDayFeedProvider (Mode A, default).** One Substrate request for the local day, with `date` always explicit; maps the tasks. Order of the open tasks, as in the official apps (S4, S10): tasks with a `CommittedOrder`, descending; then the tasks without one, tasks due today included, oldest first. That last rule fits the single case seen in M0 and is not settled. Completed tasks go to their own section. List names come from Graph `GET /me/todo/lists`, cached for 6 hours and refreshed when an unknown list ID appears; the two built-in lists get the app's own names (decision 32).
+- **Tasks due today (decisions 24 and 29).** The feed does not contain them (E12). When "Include tasks due today" is on (the default), the provider also asks Graph, for each list except `flaggedEmails`: `GET /tasks?$filter=status ne 'completed' and dueDateTime/dateTime ge '<day − 1>T12:00:00Z' and dueDateTime/dateTime le '<day>T11:59:59Z'`, following `@odata.nextLink`. The window is the one of decision 31, and its lower bound also keeps undated tasks out (G11). The provider drops the tasks already in the feed and appends the rest. Two requests at a time; the sweep gives way to writes and to the feed. It runs when the panel opens, unless the last one is less than 60 s old, and every 5 minutes. Between sweeps the last result is kept, in the snapshot too, so the panel is complete at once. It stays on the official API, so the undocumented surface does not grow. Whether the official apps also show flagged emails due today is not known.
+- **DueDateProvider (Mode B, fallback).** The same sweep with the window opened downwards: `status ne 'completed' and dueDateTime/dateTime ge '2000-01-01T00:00:00Z' and dueDateTime/dateTime le '<day>T11:59:59Z'`. The server then returns the open tasks due today or earlier (G11). Tasks completed during the session stay visible from local knowledge.
 - **Automatic fallback.** Three consecutive *structural* failures of the feed (HTTP 400, 403, 404, 410, a decoding failure, or a consent error) switch the session to `DueDateProvider` and show the banner. The feed is probed again every 30 minutes. Transient failures (network, timeout, 429, 5xx) never trigger the switch; the last snapshot stays on screen.
 
 `LocalDay` is a year-month-day value built from `Calendar.current`, never from a UTC date (S5: the server's default day is UTC, which is wrong between midnight and 01:00 or 02:00 in Paris).
@@ -453,7 +484,7 @@ If Microsoft breaks it, either write another `MyDayService` or let the app fall 
 
 - `SyncEngine.refresh(reason:)` coalesces: a second call while one is running joins it.
 - Triggers: launch, panel appears, timer (15 s visible, 60 s hidden), `NSWorkspace.didWakeNotification`, `NWPathMonitor` becoming satisfied, `NSCalendarDayChanged`, and 1.5 s after any successful write.
-- Every request has a 15 s timeout. All requests are serial, which keeps the app far under the 4-concurrent limit (G9, S9).
+- Every request has a 15 s timeout. Requests are serial, with one exception: the due-today sweep sends two at a time (decision 29). Even with a refresh and a write running at the same moment, that is 4 at most, the mailbox limit (G9, G15).
 - Backoff on failure: 2 s, 5 s, 15 s, 60 s, then every 5 minutes; `Retry-After` wins when present.
 - Watchdog: if the machine is online and the last success is older than 10 minutes, the indicator turns orange. With no persistent sync state there is nothing to repair: the next successful request is a full resync.
 - Launch: `snapshot.json` is loaded synchronously so the panel has content on first open, then a refresh starts. A snapshot from another day is shown greyed until the first refresh.
@@ -462,7 +493,7 @@ If Microsoft breaks it, either write another `MyDayService` or let the app fall 
 
 - Every user action becomes a `PendingOperation` (`complete`, `uncomplete`, `create`, `addToMyDay`) in the outbox, and the UI applies it at once through the pure function `overlay(ops, snapshot)`. A refresh that lands while an operation is in flight cannot make the row flicker, because the overlay is re-applied on the new snapshot.
 - Operations run one at a time, oldest first.
-- `create` is two steps: Graph `POST` into the default list (official, so the task can never be lost), then `addToMyDay` through Substrate. If the second step fails for good, the task exists in the default list and the row says "Not in My Day".
+- `create` is two steps: Graph `POST` into the default list (official, so the task can never be lost), then `addToMyDay` through Substrate: one `PATCH` with `CommittedDay` (the local day, `YYYY-MM-DD`), `PostponedDay: null` and `CommittedOrder` (decision 27). M0 wrote the day and the order in separate calls; step 4.3 checks them together. If the second step fails for good, the task exists in the default list and the row says "Not in My Day".
 - Result handling:
 
   | Result | Action |
@@ -476,6 +507,7 @@ If Microsoft breaks it, either write another `MyDayService` or let the app fall 
   | older than 24 h | drop with a visible notice |
 
 - Conflicts: writes are single-field patches (`status`, `CommittedDay`), so two devices editing different fields never clash and the same field is last-writer-wins on the server. There is no local merge because there is no local mirror.
+- Recurring tasks: completing one makes the server create the next occurrence as a new task (G16). The completed one stays in the feed; the new one is not in My Day unless it is due today. What unchecking does afterwards is observed in step 4.2.
 
 ### 4.7 Other choices
 
@@ -658,7 +690,7 @@ Outcome: a yes/no on Mode A, real JSON samples, and answers to the ❓ rows of �
 - [x] **0.5 Fixtures.** Produce `spike/fixtures/` from the raw responses with `sanitize`, never by copying by hand: `myday_feed.json`, `myday_feed_empty.json`, `graph_lists.json`, `graph_tasks.json`, `graph_task_created.json`. Two more were added because no single response had every shape: `myday_feed_due_recurring.json` (a due date and a recurrence in the feed) and `graph_tasks_open.json` (tasks without a due date). `spike/README.md` describes each file.
   - `sanitize` replaces titles and list names with neutral English text ("Task 1", "List A"), replaces every ID with a stable fake one (the same real ID always maps to the same fake ID, so cross-references survive), and removes `@odata.context`, note bodies, email addresses and every header value.
   - Check: search the raw responses for your address and your account ID to learn where they appear (P12), then confirm none of it is in `spike/fixtures/` or `docs/`. `make check` passes. Read the fixtures once yourself before they are committed.
-- [ ] **0.6 Gate.** Tick the decision log in §0, and correct §1.2 and §4.4 of this file where the spike contradicts them (endpoint, date format, sort key, header, tasks due today).
+- [x] **0.6 Gate.** Tick the decision log in §0, and correct §1.2 and §4.4 of this file where the spike contradicts them (endpoint, date format, sort key, header, tasks due today).
   - Check: you can read in `docs/spike-results.md` a clear "Mode A" or "Mode B".
 
 ### M1 — Skeleton: an icon, an empty panel, a settings window
@@ -734,21 +766,21 @@ Outcome: the panel shows your real My Day, instantly from cache, and follows cha
 Learning notes: `Codable` with messy JSON, `@Observable`, `List`, structured concurrency.
 
 - [ ] **3.1 Models and mapping.**
-  - Files: `Models/TodoTask.swift`, `Models/TaskList.swift`, `Models/TodaySnapshot.swift`, `Substrate/SubstrateDTO.swift`, `Net/GraphDTO.swift`, tests with the M0 fixtures.
-  - `TodoTask`: id, listID, title, isCompleted, importance, dueDay, reminder (date and on/off), completedAt, myDayOrder. DTOs tolerate S9: `value`/`Value`/bare array, date as object/string/null, unknown enum strings. Due-day conversion follows what E13 showed. `TaskList` keeps `wellknownListName`, so the app target can show its own localized name for the two built-in lists if E14 says Graph does not translate them.
-  - Tests: every fixture decodes; each date shape maps to the right `LocalDay` in Europe/Paris; an unknown status does not crash; a missing optional field is fine.
+  - Files: `Models/TodoTask.swift`, `Models/TaskList.swift`, `Models/TodaySnapshot.swift`, `Substrate/SubstrateDTO.swift`, `Net/GraphDTO.swift`, tests with the M0 fixtures (copied from `spike/fixtures/` into `Tests/TodoCoreTests/Fixtures/`; `spike/README.md` describes each one).
+  - `TodoTask`: id, listID, title, isCompleted, importance, dueDay, reminder (date and on/off), completedAt, myDayOrder (a date read from `CommittedOrder`, nil when absent), isRecurring, and whether the task is in My Day or only due today. DTOs tolerate S9: `value`/`Value`/bare array, date as object/string/null, unknown enum strings. Due day: decision 31. `TaskList` keeps `wellknownListName`; the app target shows its own localized name for the two built-in lists (decision 32).
+  - Tests: every fixture decodes; Graph due dates ending in `T22:00:00` and `T23:00:00` map to the next calendar day, and a Substrate `DueDate` maps as is; an unknown status does not crash; a missing optional field is fine (`graph_tasks_open.json` has no `dueDateTime`); `myday_feed.json` gives seven tasks, one completed, two without order.
 - [ ] **3.2 HTTP rules.**
   - Files: `Net/RetryPolicy.swift`, `Net/AuthorizedClient.swift`, tests.
   - Adds the bearer for the right resource, refuses hosts outside the allow-list, 15 s timeout, one retry after `forceRefresh` on 401, honours `Retry-After` (seconds or HTTP date, capped at 60 s) on 429 and 503, classifies errors as transient, structural or auth.
   - Tests: each status code lands in the right class; `Retry-After` parsing; a `NextLink` to another host is rejected; 401 then 200 succeeds with one refresh.
 - [ ] **3.3 Substrate client.** (Mode A)
   - Files: `Substrate/SubstrateAPI.swift`, tests.
-  - `myDayFeed(day:)` using the read path chosen in 0.6, with paging if E3/E4 showed any; `x-anchormailbox` per E8.
+  - `myDayFeed(day:)`: `GET /myDayFeed/sections/tasks?date=…` with the explicit local day (S5). No paging was seen in M0: follow a `NextLink` if one ever appears, through the host allow-list. No `x-anchormailbox` (decision 28). Errors decode from `{"error": {"code", "message"}}`.
   - Tests: request URL carries the explicit local date; fixtures decode; an empty feed is an empty array, not an error.
 - [ ] **3.4 Providers.** (Mode A)
   - Files: `Today/MyDayService.swift`, `Today/SubstrateMyDayService.swift`, `Today/TodayProvider.swift`, `Today/MyDayFeedProvider.swift`, tests with a fake service.
-  - Sort key per E3. Attach list names from the cached lists; refresh lists when an unknown list ID appears.
-  - Only if E12 showed that the feed leaves out tasks due today: merge them as described in §4.4 (needs `GraphAPI.openTasks(listID:)`, reused by step 6.2) and add the "Include tasks due today" preference, on by default.
+  - Order: §4.4 (ordered tasks descending, then the others, oldest first). Attach list names from the cached lists; refresh lists when an unknown list ID appears.
+  - Tasks due today: the sweep of §4.4 (needs `GraphAPI.openTasks(listID:dueFrom:dueTo:)`, reused by step 6.2), two requests at a time, behind the "Include tasks due today" preference, on by default.
   - Tests: order matches the fixture's expected order; completed tasks are kept and flagged; unknown list triggers one list refresh; a task due today that is absent from the feed is added once, and one present in both is not duplicated.
 - [ ] **3.5 Snapshot cache and store.**
   - Files: `Sync/SnapshotStore.swift`, `Store/TodayStore.swift`, tests using a temporary directory.
@@ -761,7 +793,7 @@ Learning notes: `Codable` with messy JSON, `@Observable`, `List`, structured con
 - [ ] **3.7 Panel, read-only.**
   - Files: `Panel/PanelView.swift`, `Panel/TaskRow.swift`, `Panel/CompletedSection.swift`, `Panel/SyncIndicator.swift`, `Panel/EmptyStates.swift`, `Platform/ToDoAppLauncher.swift`.
   - §3.1 without interaction: checkboxes inert, no add field yet. "Open To Do" opens `com.microsoft.to-do-mac`, or `https://to-do.live.com/tasks/myday` if the app is absent. Opening the panel triggers a refresh.
-  - Check: the panel lists the same tasks in the same order as My Day on the phone. Quit, go offline, relaunch: yesterday's content appears at once, marked stale, indicator "Offline". Add a task to My Day on the phone, open the panel: it is there within 2 s. Leave the panel closed, complete a task on the phone: the count updates within about a minute (visible once 6.3 adds the badge; until then check the log). Close the lid for a minute and reopen: a refresh runs.
+  - Check: the panel lists the same tasks in the same order as My Day on the phone, tasks due today included. Compare with the phone or the web app, never with the official Mac app (S12). Quit, go offline, relaunch: yesterday's content appears at once, marked stale, indicator "Offline". Add a task to My Day on the phone, open the panel: it is there within 2 s. Leave the panel closed, complete a task on the phone: the count updates within about a minute (visible once 6.3 adds the badge; until then check the log). Close the lid for a minute and reopen: a refresh runs.
 
 ### M4 — Check and add
 
@@ -776,11 +808,11 @@ Learning notes: pure reducers, optimistic UI, state machines.
 - [ ] **4.2 Complete and uncomplete.**
   - Files: `Net/GraphAPI.swift` (`setCompleted`), `Sync/SyncEngine.swift`, `Store/TodayStore.swift`, `Panel/TaskRow.swift`, `Panel/CompletedSection.swift`, tests.
   - Behaviour of §3.1 (strike, 1.5 s, move) and the result table of §4.6.
-  - Check: tick a task → struck through at once, done on the phone within 10 s. Untick it in "Completed" → back in the list and open on the phone. Tick with Wi-Fi off → stays ticked, indicator "Offline"; Wi-Fi on → done on the phone without touching anything. Delete a task on the phone, tick it on the Mac before the next refresh → it disappears quietly.
+  - Check: tick a task → struck through at once, done on the phone within 10 s. Untick it in "Completed" → back in the list and open on the phone. Tick with Wi-Fi off → stays ticked, indicator "Offline"; Wi-Fi on → done on the phone without touching anything. Delete a task on the phone, tick it on the Mac before the next refresh → it disappears quietly. Tick a recurring task → note what the phone shows (the server creates the next occurrence, G16), untick it, and write what happened in `docs/journal.md`.
 - [ ] **4.3 Add a task.**
   - Files: `Net/GraphAPI.swift` (`createTask`), `Substrate/SubstrateAPI.swift` (`setCommittedDay`), `Today/SubstrateMyDayService.swift`, `Sync/SyncEngine.swift`, `Panel/AddTaskField.swift`, tests.
-  - a. Graph create in the default list. b. (Mode A) Substrate `CommittedDay` = today at send time, clear `PostponedDay`. In Mode B, instead create with `dueDateTime` = today.
-  - Check: type a title, Return → row appears at once, field clears and keeps focus; the task is in My Day on the phone within 10 s and in your default list. An empty or whitespace title does nothing. Two quick adds keep their order.
+  - a. Graph create in the default list. b. (Mode A) one Substrate `PATCH`: `CommittedDay` = today at send time, `PostponedDay` = null, `CommittedOrder` = top of My Day plus one hour (decision 27). In Mode B, instead create with `dueDateTime` = today.
+  - Check: type a title, Return → row appears at once, field clears and keeps focus; the task is at the top of My Day on the phone within 10 s and in your default list. An empty or whitespace title does nothing. Two quick adds keep their order.
 - [ ] **4.4 Outbox.**
   - Files: `Sync/Outbox.swift`, `Sync/SyncEngine.swift`, tests with a temporary directory and a fake API.
   - `outbox.json`, the retry table of §4.6, the duplicate check for ambiguous creates, the 24 h limit.
@@ -833,9 +865,10 @@ Outcome: installed in /Applications, starts at login, survives bad days.
   - Files: `Platform/LoginItem.swift`, `Settings/SettingsView.swift`, `Makefile` (`install`: Release build, quit the running app, replace `/Applications/$(APP_NAME).app` with `ditto`, `make check-signing` on it, open it).
   - The toggle reflects `SMAppService.mainApp.status` and calls `register()` / `unregister()`; it is disabled with a hint when the app is not running from /Applications.
   - Check [C2]: `make install`, enable the toggle, log out and in → the icon is there and you are still signed in with no keychain prompt.
-- [ ] **6.5 Open in To Do.** (Only what E10 confirmed.)
+- [ ] **6.5 Open in To Do.**
   - Files: `Platform/ToDoAppLauncher.swift`, `Panel/TaskRow.swift`.
-  - Check: clicking a title, or Return on a selected row, opens that task in the To Do app.
+  - Clicking a title, or Return on a selected row, opens `ms-to-do://search/<title, percent-encoded>` (decision 30). It does nothing when the To Do app is not installed.
+  - Check: clicking a title, or Return on a selected row, opens the To Do app on a search for that title, with the task among the results.
 - [ ] **6.6 Resilience pass.**
   - Files: logging across `TodoCore`, `docs/test-matrix.md`.
   - Run and record this matrix; fix what fails:
@@ -889,17 +922,19 @@ Ranked by impact.
 
 | # | Risk | Likelihood | Mitigation |
 | --- | --- | --- | --- |
-| 1 | The undocumented endpoint refuses personal accounts, your own client ID, or changes later | medium now, certain eventually | M0 before any Swift; two calls behind `MyDayService`; automatic official fallback; fixtures make a format change a 1-file fix |
+| 1 | The undocumented endpoint changes or closes (it works today with your account and your own client ID: M0) | certain eventually | two calls behind `MyDayService`; automatic official fallback; fixtures make a format change a 1-file fix |
 | 2 | Azure for Students cannot be opened with the personal account, or the school address is not accepted | medium | Azure free account with a card. To run M0 without waiting, the spike can borrow the public "Microsoft Graph Command Line Tools" client ID (`14d82eec-204b-4c2f-b7e8-296a70dab67e`), as [mstodo-mcp][s-burnedikt] does. Spike only, typed into `Local.xcconfig` like any client ID (the script has no built-in default): the app needs its own registration for the redirect URI |
 | 3 | A token, the client ID or personal data (address, task titles) is committed and published; git history keeps it for good | low, but hard to undo | nothing sensitive is ever written inside the working tree (§4.8); `sanitize` for fixtures; `make check` and the pre-commit hook from the first commit; `--history` scan before going public. If it happens anyway: first revoke the app at <https://account.microsoft.com/privacy/app-access>, which kills the refresh token, then clean the history |
 | 4 | `MenuBarExtra` focus or keyboard bugs on macOS 27 | medium | Plan B in decision 7, one file |
 | 5 | The Personal Team certificate expires after a year and the app stops launching | certain | `make install` once a year (C3); `make check-signing` guards against an embedded profile |
-| 6 | A date mapping error puts a task on the wrong day near midnight | medium | `LocalDay` everywhere, E13 fixtures, explicit `date` on the feed |
+| 6 | A date mapping error puts a task on the wrong day near midnight or after travel | medium | `LocalDay` everywhere, explicit `date` on the feed, the due-day rules of decision 31 tested on the M0 fixtures |
 | 7 | A task is created twice after an ambiguous timeout | low | duplicate check before retrying a create |
-| 8 | Exchange throttles the feed | low | serial requests, `Retry-After`, 60 s background cadence |
+| 8 | Exchange throttles requests | low | serial requests, two at a time for the due-today sweep only (decision 29), `Retry-After`, 60 s background cadence for the feed and 5 minutes for the sweep |
 | 9 | KeyboardShortcuts lags behind Swift 6.4 or macOS 27 | low | Carbon fallback in 5.1 |
 | 10 | The sandbox blocks keychain or the auth sheet | low | turn the sandbox off (decision 13) |
 | 11 | The school account gets used | none by construction | four guards in §4.3 |
+| 12 | The due-today sweep costs one request per list (34 today) and grows with the number of lists | certain, small | two at a time, every 5 minutes, last result kept in the snapshot; the "Include tasks due today" preference turns it off |
+| 13 | Recurring tasks behave unexpectedly when ticked then unticked (the server creates the next occurrence, G16) | medium | observed in step 4.2 before relying on it; the feed is read again after every write |
 
 Note on risk 1: the endpoint is unsupported. Each user reads and writes their own data with a token they consented to, through their own app registration; keep the request rate low. Publishing the source does not change that, but it makes the project visible: do not distribute built copies or a shared client ID, and keep the notice of decision 25 at the top of the README.
 
@@ -909,7 +944,9 @@ Second round, same day: `PLAN_PROMPT.md` stays local and `PLAN.md` is the only p
 
 The Apple team ID stays out of the project file, in `Config/Local.xcconfig` (decision 20 says what it is; confirmed by you). It costs the second half of step B9.
 
-No open question is left. Nothing blocks M0.
+Answered by M0 on 2026-11-15: Mode A; new tasks at the top of My Day; no `x-anchormailbox`; tasks due today through Graph, two requests at a time; titles open a search in the To Do app (decisions 26 to 33).
+
+No open question is left. Nothing blocks M1.
 
 ---
 
@@ -925,10 +962,11 @@ In rough order of value per effort:
 6. App icon for the Dock and the login-items list.
 7. Steps (checklist items) read-only under a task.
 8. Recorder for the shortcut if 5.1 fell back to Carbon.
-9. `$batch` for the fallback provider when there are many lists.
+9. (Dropped.) `$batch` for the due-today sweep and the fallback provider: measured in M0, it does not help (G15).
 10. Delta sync and a full list view. Only if the panel ever shows whole lists; it reverses decision 3.
 11. More languages: one more column in the String Catalog.
 12. Downloadable builds. They need a paid Apple Developer account for notarization and a decision about sharing a client ID; it reverses decision 25.
+13. Reorder My Day by dragging: one Substrate patch, `CommittedOrder` = midpoint of the two neighbours, as the phone does (S4).
 
 Not planned: notes, reminders and notifications, recurrence editing, list management, search. The official app does these.
 

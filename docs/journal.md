@@ -153,3 +153,34 @@ Verified: a separate throwaway script took every text value of every saved respo
 **Considered and rejected.** *Editing a fixture by hand to add a missing case.* The plan forbids it, and a hand-made response proves nothing about the API. A missing shape means another real response, or a value built inside the test.
 
 **Open points.** `graph_tasks.json` holds only recurring tasks (four titles over twenty tasks): fine for decoding and dates, poor for variety. A Graph response with importance, categories or a note body does not exist in the saved set; if a test of step 3.1 needs one, capture it then.
+
+## 2026-11-15 — Step 0.6, the gate (Claude Code, Claude Fable 5.2)
+
+**Done.** `PLAN.md` and `CLAUDE.md` corrected with the results of M0. Mode A is ticked in the decision log of §0. The owner read the corrections before the commit. M0 is complete.
+
+Where the plan changed:
+
+- §0: summary, a table of the decisions of 2026-11-15, the decision log.
+- §1: G10 to G12 answered; G13 to G17 added (completed day, list names, sweep timings, recurring tasks, ID format); S1 to S10 rewritten from what was observed; S12 added (the Mac app can be stale); M11 rewritten (deep links).
+- §2: decisions 12 and 24 updated; decisions 26 to 33 added.
+- §3: order of the rows, clickable titles, the "Include tasks due today" checkbox and its French string.
+- §4: `MyDayService.setMyDay` takes an `order`; the three provider paragraphs of §4.4; the serial rule of §4.5; `create` in §4.6; a note on recurring tasks.
+- §6: steps 3.1, 3.3, 3.4, 3.7, 4.2, 4.3 and 6.5.
+- §8 and §9: risks 1, 6 and 8 updated, risks 12 and 13 added; `$batch` dropped from the backlog; "reorder by dragging" added to it.
+- `CLAUDE.md`: the network rule (one exception), the undocumented API rule (`CommittedOrder`, no `x-anchormailbox`), and a new line: check against the phone or the web app, not the Mac app.
+
+**Choices made by the agent while writing the corrections** (each is marked "my addition" in `PLAN.md` or listed here; the owner can change any of them).
+
+- *The due-today sweep runs when the panel opens and every 5 minutes*, not every 60 s as the first plan said. It costs one request per list (34 today), and due dates change rarely. Decision 29.
+- *The due day from Graph is "the UTC day of `dueDateTime` plus 12 hours".* Graph stores local midnight converted to UTC. Converting back with the Mac's current time zone gives the wrong day after travel; adding 12 hours gives the right day for any zone between UTC−11 and UTC+12 without knowing the zone. The same rule defines the window of the sweep filter. Only Paris values were seen in M0, so the tests of step 3.1 pin the two known cases. Decision 31.
+- *The order written for a new task is "top value plus one hour"* (or now plus one hour when My Day has no ordered task). The phone uses about 70 minutes. A wide gap matters: the phone reorders by taking midpoints, and a gap of one hour leaves room for about eleven moves between two neighbours. Decision 27.
+- *Tasks without `CommittedOrder`, tasks due today included, are listed oldest first.* It fits the single case seen (a task due today shown above two tasks created a few minutes later); it is not settled, and §4.4 says so.
+- *The flagged-email list is left out of the sweep*, as the fallback provider already did. Whether the official apps show flagged emails due today is unknown.
+- *The app does not send `completedDateTime`.* The completed day is not used by the app, so the UTC quirk has no effect. Decision 33.
+
+**Considered and rejected.**
+
+- *Converting Graph due dates with the account's mailbox time zone.* It needs `GET /me/mailboxSettings`, hence one more permission and consent, and it still assumes the date was set in that zone.
+- *Showing tasks due today in their own section.* The official apps mix them into My Day, last among the open tasks; a separate section would break "same view as the phone" (decision 12).
+
+**Open points for later steps.** Step 4.2: what ticking then unticking a recurring task does. Step 4.3: `CommittedDay` and `CommittedOrder` in one `PATCH` (M0 wrote them separately). Step 1.1: the team ID and the secret scan (see the entry of step 0.2).
