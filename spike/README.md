@@ -62,7 +62,25 @@ python3 spike/todo_spike.py sanitize "<file from out/>" -o spike/fixtures/myday_
 
 - IDs, titles and list names are replaced by stable fakes (`fake-id-0001`, `Task 1`, `List A`). The same real value gets the same fake in every fixture, so a task still points to its list.
 - Dates, numbers and booleans are kept. A text value is kept only when its key is a known enum (`status`, `importance`, `wellknownListName`…).
-- Note bodies are emptied, `@odata.context` is deleted, and every other text value becomes `<removed>`.
+- The names of the two built-in lists are kept (`Tâches`, `Flagged Emails`): Microsoft chose them, not the owner.
+- A next-page link keeps its shape, with fake IDs in it.
+- Note bodies are emptied, `@odata.context` is deleted (Graph writes the account's address in it), and every other text value becomes `<removed>`.
 - With `--envelope`, the status and the header names are kept around the body; header values are removed.
 
 It prints, on the error stream, which keys were replaced, kept or removed. Read the fixture once yourself before committing it, then run `make check`.
+
+## Fixtures
+
+`fixtures/` holds real responses of 14 and 15 November 2026, sanitized. Each file is one response body, exactly as the API returned it apart from the replaced values. The same task or list has the same fake ID in every file: for instance `fake-id-0001` is the default list everywhere.
+
+| File | Request | What it shows |
+| --- | --- | --- |
+| `myday_feed.json` | `GET …/todob2/api/v1/myDayFeed/sections/tasks?date=2026-11-15` | Seven tasks in the order of the official apps: five with a `CommittedOrder` (descending), one open task without order, one completed task. Two lists. Two tasks with a reminder. |
+| `myday_feed_empty.json` | same, on a day with nothing in My Day | `{"Value": []}` |
+| `myday_feed_due_recurring.json` | same, `date=2026-11-14` | One task with a due date (`DueDate`, `DueDateTime`) and a weekly recurrence. |
+| `graph_lists.json` | `GET …/v1.0/me/todo/lists` | 35 lists: the default list first, the flagged-email list last, and the two built-in names in different languages. |
+| `graph_tasks.json` | `GET …/lists/{id}/tasks?$filter=dueDateTime/dateTime ge … and … le …&$top=20` | 20 dated tasks, open and completed, all recurring; `dueDateTime` at local midnight in UTC (`T22:00` in summer, `T23:00` in winter); `completedDateTime`; a next-page link. |
+| `graph_tasks_open.json` | `GET …/lists/{id}/tasks?$filter=status ne 'completed'&$top=5` | Five open tasks without a due date (the key is absent), two with `reminderDateTime`; a next-page link. Three of them are also in `myday_feed.json`. |
+| `graph_task_created.json` | `POST …/lists/{id}/tasks` with a title | The `201` answer. Its `id` is the completed task of `myday_feed.json`. |
+
+To regenerate one: find the raw file in `out/` and run `sanitize` on it again. The fake values do not change, because the table of replacements is kept in the state folder.
