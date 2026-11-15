@@ -85,3 +85,42 @@ Verified without the owner's account: a harness that replaces the network functi
 **Fix to step 0.2.** `check_repo.py` did not count `_` as a token character, although base64url tokens contain it. It does now.
 
 **Departures from the plan.** Options added to several commands for the experiments; `PLAN.md` step 0.3 and §4.8 list them.
+
+## 2026-11-15 — Step 0.4, the experiments (Claude Code, Claude Fable 5.2)
+
+**Done.** The fourteen experiments, in one night session with the owner at the phone and the Mac. Results, one section each: `docs/spike-results.md`. **Mode A works**, for reading and for writing, with the personal account. `PLAN.md` is not corrected yet: that is the gate, step 0.6.
+
+**What contradicts or completes the plan (to carry into step 0.6).**
+
+- `CommittedOrder` is a date-time string, not a number. My Day is sorted on it, descending; tasks without it come last. It can be written with the same `PATCH` as `CommittedDay`.
+- The feed never contains tasks that are only due today (the owner's To Do setting shows them in My Day). The app must add them from Graph, and show them last among the open tasks, as the official apps do.
+- The due date differs between the APIs: Graph gives local midnight converted to UTC, Substrate gives the calendar day in `DueDate`.
+- A Graph filter `dueDateTime/dateTime le …` also returns tasks without a due date, unless a lower bound is added.
+- Without a `date` the feed uses the UTC day; with it, strict equality. The phone empties My Day at local midnight in the same way.
+- No `x-anchormailbox` is needed: the phone shows a write at once without it. The app then never handles the account's CID.
+- Completing through Graph without a date records the UTC day as the completed day.
+- Graph names the default list in the account's language and the flagged-email list in English.
+- No link opens a given task in the Mac app. `ms-to-do://search/{text}` opens a search there; the web link opens the exact task in a signed-in browser.
+
+**Decisions taken with the owner on 2026-11-15** (to write into `PLAN.md` at step 0.6).
+
+- *A task added by the app goes to the top of My Day*, as on the phone: the app writes `CommittedOrder` above the current top. The owner's reason: the same behaviour everywhere.
+- *A clickable title opens a search for that title in the To Do Mac app* (`ms-to-do://search/{text}`). The web link opens the exact task, but the owner does not want a third place (browser) next to the panel and the Mac app.
+- *Tasks due today are fetched with one Graph request per list, as planned.* Batching was measured and rejected, see below. The owner had no preference; this is the agent's recommendation.
+
+**Considered and rejected: Graph JSON batching for "due today".** Measured on 34 lists: 7.7 s for one request per list; 3.6 s for two plain batches but more than half the answers were `429` (the mailbox accepts 4 requests at a time); 5.6 s for two chained batches. Two seconds gained do not pay for a second code path, and a chained batch blocks the queue for about 3 s where a single request blocks it for 0.2 s. Details in `docs/spike-results.md`, E12.
+
+**Choices.**
+
+- *The agent ran the read-only requests itself, and the write requests only on tasks named "test spike" that the spike had created*, after saying so. The owner checked the result of each write on the phone afterwards.
+- *Experiment E8 was not run as written.* Its purpose was to find the header that makes other devices refresh fast; without any header the phone already refreshed at once.
+- *Some reads were run on purpose between 00:00 and 01:00 local time*, the one hour when the local day and the UTC day differ, and one was scheduled just after 01:00 to rule out a UTC effect on tasks due today.
+- *Saved responses were analysed through throwaway scripts that mask titles, names and IDs.* One of them failed to mask a list of the owner's lists, which was printed in the agent's tool output; nothing of it went into the repository.
+
+**Considered and rejected.**
+
+- *Finding tasks due today through the undocumented `/tasks` endpoint* (it queries all lists at once, which Graph cannot do). Three filter forms on the due date failed (`500`, `400`, `400`), and it would have been a third undocumented call, against the rule of two. Not pursued: Graph does it officially.
+
+**Seen on the way.** The official Mac app kept showing an old order after a manual sync and was right again only after a relaunch. That is the staleness this project is meant to escape, and a reminder that the Mac app is not a reference for checks: use the phone or the web app.
+
+**Open points.** The three test tasks ("test spike" twice, "test spike 3") and the owner's own test task can be deleted: the raw responses needed for the fixtures of step 0.5 are already saved.
