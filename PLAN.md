@@ -129,7 +129,7 @@ Decision log (the M0 session fills this in):
 | P11 | The global git email on this Mac is not a GitHub `noreply` address, so commits carry a personal address. You keep it during development and rewrite it before publication (§5D D2). | 🔍 | this Mac |
 | P13 | `git filter-repo --mailmap` rewrites "author, committer, and tagger names and emails"; "commits get rewritten meaning they will have new hashes". It is a separate tool, not part of git. Its manual does not say that dates are kept: check on a copy. | ✅/❓ | [git-filter-repo manual][x-filterrepo] |
 | P14 | After a history rewrite and a force push, old commits "may still be accessible" on GitHub: in clones and forks, "directly via their SHA-1 hashes in cached views", and through pull requests. | ✅ | [GitHub, removing sensitive data][x-ghremove] |
-| P12 | API responses can carry account identifiers outside the task fields (the `@odata.context` URL in Graph, mailbox IDs in Substrate headers). | 🟡/❓ | looked for in M0 step 0.5, removed by the sanitizer either way |
+| P12 | API responses carry account identifiers outside the task fields. Graph: `@odata.context` contains the account's **email address**, written with `%40` instead of `@`. Substrate: the account's CID is in the response header `X-Target-Resource-Metadata` and in `CreatedByUser.Id` / `CompletedByUser.Id` of every task; the headers `x-ms-appId` and `Report-To` identify the app registration and part of the client's IP address. | 🔍 | M0 step 0.5; the sanitizer removes all of it, and `check_repo.py` also looks for addresses written with `%40` |
 
 ---
 
@@ -655,7 +655,7 @@ Outcome: a yes/no on Mode A, real JSON samples, and answers to the ❓ rows of �
   | E13 | A task due today: raw `dueDateTime` from Graph and `DueDateTime` from Substrate | date mapping |
   | E14 | `displayName` of the default list and of the flagged-email list from Graph: English, or your language? | whether the app translates the two built-in list names |
 
-- [ ] **0.5 Fixtures.** Produce `spike/fixtures/` from the raw responses with `sanitize`, never by copying by hand: `myday_feed.json`, `myday_feed_empty.json`, `graph_lists.json`, `graph_tasks.json`, `graph_task_created.json`.
+- [x] **0.5 Fixtures.** Produce `spike/fixtures/` from the raw responses with `sanitize`, never by copying by hand: `myday_feed.json`, `myday_feed_empty.json`, `graph_lists.json`, `graph_tasks.json`, `graph_task_created.json`. Two more were added because no single response had every shape: `myday_feed_due_recurring.json` (a due date and a recurrence in the feed) and `graph_tasks_open.json` (tasks without a due date). `spike/README.md` describes each file.
   - `sanitize` replaces titles and list names with neutral English text ("Task 1", "List A"), replaces every ID with a stable fake one (the same real ID always maps to the same fake ID, so cross-references survive), and removes `@odata.context`, note bodies, email addresses and every header value.
   - Check: search the raw responses for your address and your account ID to learn where they appear (P12), then confirm none of it is in `spike/fixtures/` or `docs/`. `make check` passes. Read the fixtures once yourself before they are committed.
 - [ ] **0.6 Gate.** Tick the decision log in §0, and correct §1.2 and §4.4 of this file where the spike contradicts them (endpoint, date format, sort key, header, tasks due today).

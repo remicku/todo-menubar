@@ -132,3 +132,24 @@ Verified without the owner's account: a harness that replaces the network functi
 **Measured.** The same sweep (34 lists) with plain requests sent a few at a time: 6.9 s one at a time, 3.9 s two at a time, 2.5 s three at a time, 3.8 s four at a time; no `429`. Chained batching took 5.6 s.
 
 **Decided with the owner.** No batching. Instead, the sweep sends **two requests at a time**: it halves the time with a few lines of structured concurrency, where batching needs an envelope format, per-item errors and a fallback when one item of a chain fails. Two, not three: a feed refresh and a write can run at the same moment as the sweep, and 2 + 2 stays within the mailbox's limit of 4. This changes the rule "requests are serial" (`CLAUDE.md`, `PLAN.md` §4.5) into "serial, except the due-today sweep, two at a time". The owner accepted. Both files are corrected at step 0.6.
+
+## 2026-11-15 — Step 0.5, fixtures (Claude Code, Claude Fable 5.2)
+
+**Done.** Seven fixtures in `spike/fixtures/`, each produced by `sanitize` from one saved response; `spike/README.md` has a table of them. The sanitizer was adjusted to what real responses contain. The owner read the fixtures before they were committed.
+
+Verified: a separate throwaway script took every text value of every saved response (265 of them, enum values aside) and found none in the fixtures; the account's CID and address are in no committed file, in any spelling; `make check` passes.
+
+**Found (fact P12, now in `PLAN.md`).** Graph writes the account's email address in `@odata.context`, with `%40` in place of `@`. The email rule of `check_repo.py` did not match that spelling: it does now, with a self-test case. Substrate puts the account's CID in a response header and in `CreatedByUser.Id` and `CompletedByUser.Id` of every task.
+
+**Choices.**
+
+- *Fixtures are response bodies only*, with no status and no headers: that is what the Swift tests decode. `sanitize --envelope` exists for the day a test needs header names.
+- *Two fixtures beyond the five of the plan*, because no single response had every shape: a feed task with a due date and a recurrence, and Graph tasks without a due date.
+- *The names of the two built-in lists are kept* ("Tâches", "Flagged Emails"). They are Microsoft's, not the owner's, and the mix of languages is a case the app must handle (E14).
+- *Next-page links keep their shape, with fake IDs*, so that paging and the host allow-list can be tested on a realistic link. An opaque `$skiptoken` would be replaced; none was seen.
+- *Dates and times are kept as they are.* They are needed for the date-mapping tests, and they do not identify anyone.
+- *Added to the keep-list after seeing real responses*: `RecurrenceType`, `ReminderType`.
+
+**Considered and rejected.** *Editing a fixture by hand to add a missing case.* The plan forbids it, and a hand-made response proves nothing about the API. A missing shape means another real response, or a value built inside the test.
+
+**Open points.** `graph_tasks.json` holds only recurring tasks (four titles over twenty tasks): fine for decoding and dates, poor for variety. A Graph response with importance, categories or a note body does not exist in the saved set; if a test of step 3.1 needs one, capture it then.
