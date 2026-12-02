@@ -176,4 +176,21 @@ struct SubstrateAPITests {
         }
         #expect(await harness.http.requests.isEmpty)
     }
+
+    // MARK: The service
+
+    @Test("SubstrateMyDayService gives the feed of the day it is asked for")
+    func service() async throws {
+        let http = FakeHTTPClient(try tokenAnswer(), try fixtureResponse("myday_feed"))
+        let tokens = AccessTokenProvider(
+            client: OAuthClient(configuration: OAuthClientTests.configuration, http: http),
+            store: TestTokenStore()
+        )
+        let service = SubstrateMyDayService(client: AuthorizedClient(http: http, tokens: tokens))
+
+        let tasks = try await service.tasks(for: day(2026, 11, 15))
+
+        #expect(tasks == (try feedTasks(fixtureData("myday_feed"), day: day(2026, 11, 15))))
+        #expect(await http.requests.last?.url.absoluteString == Self.feedURL)
+    }
 }

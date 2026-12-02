@@ -345,7 +345,7 @@ private func newSignIn() -> SignIn {
 /// Lets the tasks a test started reach the provider, by giving way to them a
 /// number of times. Not a sleep: no time passes. When a test needs certainty,
 /// it waits for a state instead (`waitForRequests`, `session`).
-private func letOtherTasksRun() async {
+func letOtherTasksRun() async {
     for _ in 0..<100 {
         await Task.yield()
     }

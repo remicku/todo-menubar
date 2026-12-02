@@ -59,7 +59,9 @@ public final class AccessCheck {
     /// OAuth error code, an HTTP status), only the code of a network error.
     /// A `URLError` describes itself with the URL it failed on, and URLs of
     /// later steps hold list and task IDs.
-    static func summary(of error: any Error) -> String {
+    // `nonisolated`: a pure function, which the providers' logs use too,
+    // away from the main actor that the rest of the class lives on.
+    nonisolated static func summary(of error: any Error) -> String {
         if let error = error as? URLError {
             return "URLError \(error.code.rawValue)"
         }
