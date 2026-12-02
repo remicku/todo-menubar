@@ -16,3 +16,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: make check
+
+  build:
+    # The app itself, compiled without a signature: signing needs an Apple
+    # account, and the client ID is only read when the app runs.
+    name: build the app
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7
+      - run: >-
+          xcodebuild -project TodoMenuBar.xcodeproj -scheme TodoMenuBar
+          -destination 'platform=macOS' -quiet CODE_SIGNING_ALLOWED=NO build
