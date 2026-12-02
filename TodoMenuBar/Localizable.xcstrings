@@ -104,6 +104,17 @@
         }
       }
     },
+    "Microsoft could not be reached. Check your connection." : {
+      "comment" : "Sign-in failed because there is no network, or Microsoft did not answer.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de joindre Microsoft. Vérifiez votre connexion."
+          }
+        }
+      }
+    },
     "My Day" : {
       "comment" : "The name of Microsoft To Do's My Day view, as the To Do apps write it in this language.",
       "localizations" : {
@@ -132,6 +143,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nouvelles tâches dans"
+          }
+        }
+      }
+    },
+    "No client ID configured. See the README." : {
+      "comment" : "Shown when the app was built without a Microsoft client ID. README is the name of a file: keep it as is.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun identifiant client configuré. Voir le README."
+          }
+        }
+      }
+    },
+    "Only a personal Microsoft account can sign in." : {
+      "comment" : "Sign-in refused: the account is a work or school account.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seul un compte Microsoft personnel peut se connecter."
           }
         }
       }
@@ -235,6 +268,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Se connecter…"
+          }
+        }
+      }
+    },
+    "Sign Out" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se déconnecter"
+          }
+        }
+      }
+    },
+    "Sign in with your personal Microsoft account." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectez-vous à votre compte Microsoft personnel."
+          }
+        }
+      }
+    },
+    "Sign-in failed. Try again." : {
+      "comment" : "Sign-in failed for any other reason.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de la connexion. Réessayez."
+          }
+        }
+      }
+    },
+    "Sign-out failed. Try again." : {
+      "comment" : "The app could not delete its sign-in from the keychain, so it is still signed in.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de la déconnexion. Réessayez."
           }
         }
       }

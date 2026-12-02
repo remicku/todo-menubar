@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TodoCore
 
 /// The settings window's content (PLAN.md §3.3): one pane, no tabs.
 ///
@@ -7,15 +8,18 @@ import SwiftUI
 /// checkboxes and pickers are bound to constants (`.constant(…)`), so a click
 /// leaves them as they are. Each control comes to life in its own step: the
 /// account in 2.4, the source picker in 6.2, the shortcut in 5.1, launch at
-/// login in 6.4, the rest in 6.3. Only Quit works already.
+/// login in 6.4, the rest in 6.3. The account and Quit work already.
 struct SettingsView: View {
+    /// `nil` when the app has no client ID (`AppEnvironment`).
+    @Environment(AccountStore.self) private var account: AccountStore?
+
     var body: some View {
         Form {
             Section("Account") {
-                // The signed-out state, which is the only one until step 2.4.
-                // Signed in, this row shows the account's address and Sign Out.
-                LabeledContent("Microsoft account") {
-                    Button("Sign In…") {}
+                if let account {
+                    AccountRows(account: account)
+                } else {
+                    NotConfiguredText()
                 }
             }
 
@@ -74,11 +78,6 @@ struct SettingsView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
-
-            #if DEBUG
-            // The hand check of step 2.2, which step 2.4 removes.
-            KeychainCheckSection()
-            #endif
         }
         .formStyle(.grouped)
         .frame(width: 460)
