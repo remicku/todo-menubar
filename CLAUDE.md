@@ -32,7 +32,7 @@ The `Makefile` starts in step 0.2 with `check` only and gets the other targets i
 ## Conventions
 
 - **Where code goes:** logic in `Packages/TodoCore` (no SwiftUI, no AppKit, fully unit-tested); the `TodoMenuBar/` app target holds only scenes, views and AppKit glue.
-- **Never hand-edit `project.pbxproj`.** New files inside `TodoMenuBar/` are picked up automatically. Any project setting, capability or package change is a `[MANUAL]` step for the owner: stop and ask.
+- **Never hand-edit the Xcode project file** (`TodoMenuBar.xcodeproj/project.xcproj`: Xcode 27 replaced `project.pbxproj` with this readable format, `PLAN.md` P15; the rule stands). New files inside `TodoMenuBar/` are picked up automatically. Any project setting, capability or package change is a `[MANUAL]` step for the owner: stop and ask.
 - **Concurrency:** Swift 6 mode. `SyncEngine` and `AccessTokenProvider` are actors; `TodayStore` is `@MainActor @Observable`. No `@unchecked Sendable`, no `nonisolated(unsafe)`, no `DispatchQueue`.
 - **Tests:** Swift Testing (`@Test`, `#expect`). No network and no real sleeps: inject `HTTPClient`, the clock and the stores. Fixtures live in `Tests/TodoCoreTests/Fixtures/`.
 - **Network:** requests are serial, with one exception: the sweep for tasks due today (one Graph request per list) sends two at a time (`PLAN.md` decision 29). Bearer tokens only go to `graph.microsoft.com`, `substrate.office.com`, `login.microsoftonline.com`.

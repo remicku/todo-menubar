@@ -2,7 +2,7 @@
 
 Planning date: 2026-11-14. Machine checked that day: macOS 27.2.1, Xcode 27.2, Swift 6.4.2, Apple Silicon.
 Planner: Claude Fable 5.2. Implementer: Claude Fable 5.2 for M0, then Claude Opus, one step per session (see `CLAUDE.md`).
-Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A.
+Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A. Corrected on 2026-12-02 in step 1.1 with how Xcode 27.2 really creates a project (P3, P15, §5B).
 
 How to use this file: read §2 (decisions), validate the mockups in §3, do the manual setup in §5, then run the milestones in §6 in order. Tick each `- [ ]` when its acceptance criteria pass. Anything marked **[MANUAL]** needs you to click in Xcode or a web portal; everything else is done by the implementing model from the command line.
 
@@ -125,7 +125,7 @@ Decision log:
 | M9 | [KeyboardShortcuts][x-ks] registers global shortcuts through Carbon hot keys: no permission prompt, sandbox-compatible, SwiftUI recorder, stores in UserDefaults. README lists version 3.1.0. | ✅ (README) | [KeyboardShortcuts][x-ks] |
 | M10 | `SMAppService.mainApp.register()` / `unregister()` / `status` manage launch at login on macOS 13+. | ✅ | [SMAppService][x-smapp] |
 | M11 | The To Do Mac app is installed here: bundle ID `com.microsoft.to-do-mac`, version 2.177, URL scheme `ms-to-do`. `ms-to-do://tasks/{id}` (with or without `/details`) opens the app but not the task. `ms-to-do://search/{text}` opens the app's search with that text. `https://to-do.live.com/tasks/id/{id}/details` opens the exact task in a browser that is already signed in. No AppleScript dictionary; Microsoft documents no deep links. | 🔍 | `Info.plist`, `strings`, M0 E10 |
-| M12 | No code-signing identity exists on this Mac yet (`security find-identity` returned 0). Xcode creates one on the first signed build. | 🔍 | this Mac |
+| M12 | No code-signing identity existed on this Mac at planning time (`security find-identity` returned 0). Xcode created an "Apple Development" certificate during the project setup of step 1.1, before any build, so `xcodebuild` signs from the command line without `-allowProvisioningUpdates`. | 🔍 | this Mac, step 1.1 |
 | M13 | The project folder is **not a git repository** yet, despite the brief. | 🔍 | this Mac |
 
 ### 1.5 Project configuration, localization, publishing
@@ -134,7 +134,7 @@ Decision log:
 | --- | --- | --- | --- |
 | P1 | A build configuration file (`.xcconfig`) is a text file of build settings, attached in Project → Info → Configurations. It can pull in another file with `#include`; `#include?` stays silent when that file is missing. `//` starts a comment, so a value cannot contain `//`. | ✅ | [build configuration files][x-xcconfig] |
 | P2 | Precedence: "Xcode applies the project settings, then the build configuration settings, then the target settings." A value typed in the target's Build Settings therefore **beats** the file. New, custom settings have no such conflict. | ✅ | [build configuration files][x-xcconfig] |
-| P3 | A new Xcode 27 app target sets at target level: `PRODUCT_NAME`, a literal `PRODUCT_BUNDLE_IDENTIFIER`, `SWIFT_VERSION = 5.0`, `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, `SWIFT_APPROACHABLE_CONCURRENCY = YES`, and the sandbox as build settings (`ENABLE_APP_SANDBOX = YES`, `ENABLE_USER_SELECTED_FILES = readonly`). The project sets `LOCALIZATION_PREFERS_STRING_CATALOGS = YES`. | 🔍 | Xcode 27.2 project templates on this Mac |
+| P3 | In Xcode 27, File → New → Project → **App** opens at once an *untitled* project in `~/Library/Developer/Xcode/UntitledProjects/`, with no name, team or location asked, from a multiplatform template (iOS, macOS, visionOS, target `MyApp`); it is named when saved. The classic assistant (product name, team, organization identifier, location, "create Git repository", which is ticked by default) is behind **Choose Template** in the same menu. The macOS App template sets at target level: `PRODUCT_NAME = $(TARGET_NAME)`, a literal `PRODUCT_BUNDLE_IDENTIFIER`, `SWIFT_VERSION = 5.0`, `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, `SWIFT_APPROACHABLE_CONCURRENCY = YES`, the sandbox as build settings (`ENABLE_APP_SANDBOX = YES`, `ENABLE_USER_SELECTED_FILES = readonly`), `ENABLE_HARDENED_RUNTIME = YES`, and `DEVELOPMENT_TEAM`, which it also writes at project level. The project sets `LOCALIZATION_PREFERS_STRING_CATALOGS = YES`. The source folder is a synchronized folder: files added to it on disk join the target. "Application is agent" is stored as the build setting `INFOPLIST_KEY_LSUIElement`; a custom key such as `MSClientID` makes Xcode create `Info.plist`. | 🔍 | Xcode 27.2 on this Mac, step 1.1; [creating a project][x-newproject] |
 | P4 | On macOS the Finder shows a bundle's file-system name unless it matches `CFBundleDisplayName`. The name people see is therefore the `.app` file name, which is `PRODUCT_NAME`. | 🟡 (archived Apple reference) | [Info.plist key reference][x-plistkeys] |
 | P5 | A String Catalog (`Localizable.xcstrings`) is updated by Xcode on each build with the strings found in code. Languages are added in the catalog editor or in Project → Info → Localizations. Plural variants are defined per language. | ✅ | [string catalogs][x-xcstrings] |
 | P6 | `xcrun xcstringstool` is installed, with subcommands `sync`, `extract`, `print`, `compile` and `generate-symbols`: a catalog can be synced and inspected from the command line. The file itself is JSON. Whether a plain `xcodebuild` build writes new strings back into the catalog is unknown. | 🔍/❓ | this Mac, step 1.5 |
@@ -146,6 +146,8 @@ Decision log:
 | P13 | `git filter-repo --mailmap` rewrites "author, committer, and tagger names and emails"; "commits get rewritten meaning they will have new hashes". It is a separate tool, not part of git. Its manual does not say that dates are kept: check on a copy. | ✅/❓ | [git-filter-repo manual][x-filterrepo] |
 | P14 | After a history rewrite and a force push, old commits "may still be accessible" on GitHub: in clones and forks, "directly via their SHA-1 hashes in cached views", and through pull requests. | ✅ | [GitHub, removing sensitive data][x-ghremove] |
 | P12 | API responses carry account identifiers outside the task fields. Graph: `@odata.context` contains the account's **email address**, written with `%40` instead of `@`. Substrate: the account's CID is in the response header `X-Target-Resource-Metadata` and in `CreatedByUser.Id` / `CompletedByUser.Id` of every task; the headers `x-ms-appId` and `Report-To` identify the app registration and part of the client's IP address. | 🔍 | M0 step 0.5; the sanitizer removes all of it, and `check_repo.py` also looks for addresses written with `%40` |
+| P15 | Xcode 27 writes the project as `TodoMenuBar.xcodeproj/project.xcproj`, a readable text file in a JSON-like syntax (trailing commas allowed), instead of `project.pbxproj`. `xcodebuild` reads it. Build-configuration files appear in it as `"configurations": [{ "name": "Debug", "file": … }]`. No shared scheme is written: Xcode and `xcodebuild` create the `TodoMenuBar` scheme by themselves, and each `xcodebuild` run logs a harmless `IDERunDestination: Supported platforms for the buildables in the current scheme is empty`. | 🔍 | Xcode 27.2 on this Mac, step 1.1 |
+| P16 | "Add Files to …" can **copy** the file into the project folder instead of referencing it. A copy of `Config/App.xcconfig` at the repository root broke `#include? "Local.xcconfig"` without any message: the include is resolved next to the including file, and `?` hides the miss. The team then resolved to nothing and Xcode fell back to "Sign to Run Locally". Xcode also stages in git the files it adds (`git add`). | 🔍 | step 1.1 |
 
 ---
 
@@ -183,7 +185,7 @@ Added on 2026-11-14 with your answers and the "public repository" requirement:
 
 18. ⚠ **English repository, UI in English and French.** This replaces the French-only UI of the first version of this plan. English is the development language, French is a translation in a String Catalog, and macOS picks the language from the system settings (any other system language gets English). `TodoCore` contains no user-visible string: it returns values (enums, dates, counts) and the app target turns them into text. Every string then sits in one catalog, and the package stays testable without a bundle.
 19. **Dates, times and counts go through system formatters only.** No hard-coded locale, no format string such as `"dd MMMM"`, no hand-made "yesterday". Locale and calendar are parameters, so tests run the same code in `en_US` and `fr_FR` (P7).
-20. **Per-developer values live in a git-ignored `Config/Local.xcconfig`**, next to a committed `Config/Local.example.xcconfig`. It holds the Entra client ID and, my addition, your Apple team ID. The team ID is a 10-character code Apple gave your Apple account when you signed in to Xcode (your "Personal Team"); Xcode uses it to sign the app, and by default writes it into the project file, which is committed. Left there, it would be published with the repository and every fork would have to edit the project file to put its own. A client ID is not a secret: it ships inside every native app. The reason to keep it out is that each clone must use its own registration, so that nobody else's requests count against yours. If Xcode keeps writing the team ID back into the project, leave it there: it is not a secret either.
+20. **Per-developer values live in a git-ignored `Config/Local.xcconfig`**, next to a committed `Config/Local.example.xcconfig`. It holds the Entra client ID and, my addition, your Apple team ID. The team ID is a 10-character code Apple gave your Apple account when you signed in to Xcode (your "Personal Team"); Xcode uses it to sign the app, and by default writes it into the project file, which is committed. Left there, it would be published with the repository and every fork would have to edit the project file to put its own. A client ID is not a secret: it ships inside every native app. The reason to keep it out is that each clone must use its own registration, so that nobody else's requests count against yours. Settled in step 1.1: once Development Team is deleted at both the project and the target level (§5B B9), Xcode leaves it out and takes it from `Local.xcconfig`. `make check` refuses it in the project file, like any value of `Local.xcconfig`; if Xcode ever writes it back, delete it again the same way.
 21. **Tokens never touch the repository.** The app keeps the refresh token in the Keychain and nowhere else. The spike keeps its token and its raw API responses in `~/Library/Application Support/`, outside the working tree, so no `.gitignore` mistake can publish them. Only sanitized fixtures are committed. A scan (`make check`, also a pre-commit hook) blocks token-shaped strings, the values of `Local.xcconfig` and email addresses (§4.8).
 22. **One name, one identifier.** The display name is the build setting `APP_DISPLAY_NAME` in `Config/App.xcconfig` and is written nowhere else: the Makefile reads it from there, the UI reads it from the bundle. The bundle identifier `com.remibrenaut.todomenubar` is the permanent technical identity; the keychain item, the logger subsystem and the OAuth redirect scheme derive from it. `TodoMenuBar` stays as the internal codename of the Xcode project, target, scheme and source folder: no user ever sees it, so it never has to change (§4.8).
 23. ⚠ **The redirect URI becomes `com.remibrenaut.todomenubar://auth`** (it was `todomenubar://auth`). It is the bundle identifier used as scheme, which is what RFC 8252 asks for (P8), and it removes a second hand-picked name. If you already created the app registration, replace the redirect URI there.
@@ -613,18 +615,18 @@ If M0 experiment E2 is refused with this audience, create a second registration 
 
 ### 5B. Xcode project (start of M1)
 
-- [ ] **B1.** Xcode → Settings → Accounts: your Apple Account is listed with a team named "(Personal Team)".
-- [ ] **B2.** File → New → Project → macOS → App.
+- [x] **B1.** Xcode → Settings → Accounts: your Apple Account is listed with a team named "(Personal Team)".
+- [x] **B2.** File → New → Project → **Choose Template** → macOS → App. Not the "App" item of that menu: in Xcode 27 it opens an untitled multiplatform project without asking any of the values below (P3).
   - Product Name `TodoMenuBar` · Team: your Personal Team · Organization Identifier `com.remibrenaut` (the bundle ID is corrected in B3)
   - Interface SwiftUI · Language Swift · Testing System None · Storage None
-  - Save into the repository folder, **uncheck** "Create Git repository". Then quit Xcode. (Step 1.1 flattens the folder Xcode creates.)
-- [ ] **B3.** Target → General → Minimum Deployments: macOS 27.0. App Category: Productivity. Bundle Identifier: type `com.remibrenaut.todomenubar` (all lowercase). It never changes afterwards.
-- [ ] **B4.** Target → Signing & Capabilities: "Automatically manage signing" on, Team = Personal Team. Under App Sandbox tick **Outgoing Connections (Client)**, set User Selected File to **None** (the template sets it to Read Only, P3), and leave the rest off. It must read **Provisioning Profile: None Required**.
-- [ ] **B5.** Target → Info → add key **Application is agent (UIElement)** = YES. Add a second key `MSClientID`, type String, value `$(MS_CLIENT_ID)`. Xcode creates `Info.plist` for it: let Xcode do it, do not create that file by hand.
-- [ ] **B6.** Target → Build Settings → Swift Language Version: Swift 6.
-- [ ] **B7.** Project → Info → Localizations: keep English as the development language and add **French**.
-- [ ] **B8.** (step 1.1, after the model has written `Config/App.xcconfig` and put your team ID in `Config/Local.xcconfig`) File → Add Files to "TodoMenuBar"… → select `Config/App.xcconfig`, no target ticked. Then Project → Info → Configurations → expand Debug and Release → on the **project** row choose `App` for both.
-- [ ] **B9.** (step 1.1) Target → Build Settings: set **Product Name** to `$(APP_DISPLAY_NAME)`. Then search "Development Team", select the row and press Delete, so that the value comes from `Local.xcconfig`; Signing & Capabilities must still show your Personal Team and "None Required". If Xcode writes the team back later, leave it (decision 20).
+  - Save into the repository folder, **uncheck** "Create Git repository" (it is ticked by default; if a `TodoMenuBar/.git` folder appears, delete it). Then quit Xcode. (Step 1.1 flattens the folder Xcode creates.)
+- [x] **B3.** Target → General → Minimum Deployments: macOS 27.0. App Category: Productivity. Bundle Identifier: type `com.remibrenaut.todomenubar` (all lowercase). It never changes afterwards.
+- [x] **B4.** Target → Signing & Capabilities: "Automatically manage signing" on, Team = Personal Team. Under App Sandbox tick **Outgoing Connections (Client)**, set User Selected File to **None** (the template sets it to Read Only, P3), and leave the rest off. It must read **Provisioning Profile: None Required**.
+- [x] **B5.** Target → Info → add key **Application is agent (UIElement)** = YES. Add a second key `MSClientID`, type String, value `$(MS_CLIENT_ID)`. Xcode creates `Info.plist` for it: let Xcode do it, do not create that file by hand.
+- [x] **B6.** Target → Build Settings → Swift Language Version: Swift 6.
+- [x] **B7.** Project → Info → Localizations: keep English as the development language and add **French**.
+- [x] **B8.** (step 1.1, after the model has written `Config/App.xcconfig` and put your team ID in `Config/Local.xcconfig`) File → Add Files to "TodoMenuBar"… → select `Config/App.xcconfig`, no target ticked, and the action that **references the file in place**: a copy at the repository root silently loses `Local.xcconfig` (P16). Then Project → Info → Configurations → expand Debug and Release → on the **project** row choose `App` for both.
+- [x] **B9.** (step 1.1) Target → Build Settings (All): set **Product Name** to `$(APP_DISPLAY_NAME)`. Then search "Development Team", select the row and press Delete, once in the **target**'s Build Settings and once in the **project**'s: Xcode writes it at both levels (P3), and either one hides the value of `Local.xcconfig`. Signing & Capabilities must still show your Personal Team, a certificate other than "Sign to Run Locally", and "None Required". If Xcode writes the team back later, delete it again (decision 20).
 - [ ] **B10.** (step 1.2) File → Add Package Dependencies → Add Local… → `Packages/TodoCore` → add library `TodoCore` to target `TodoMenuBar`.
 - [ ] **B11.** (step 5.1) File → Add Package Dependencies → `https://github.com/sindresorhus/KeyboardShortcuts` → Up to Next Major from the latest release → add to target `TodoMenuBar`.
 
@@ -699,22 +701,23 @@ Outcome: the app builds from the command line, lives in the menu bar only, and o
 
 Learning notes: `App`/`Scene`, `MenuBarExtra`, asset catalogs, activation policy.
 
-- [ ] **1.1 Project and tooling.**
+- [x] **1.1 Project and tooling.**
   - [MANUAL] §5B B1 to B7.
   - Then: flatten so `TodoMenuBar.xcodeproj` and `TodoMenuBar/` sit at the repo root (move both together, the relative path between them must not change). Write `Config/App.xcconfig` (§4.8). Read the team ID Xcode chose (`xcodebuild -showBuildSettings`) and put it in `Config/Local.xcconfig`.
   - [MANUAL] §5B B8 and B9.
   - `Makefile`: `APP_NAME` is read from `APP_DISPLAY_NAME` in `Config/App.xcconfig`; `TodoMenuBar` appears only as the project and scheme name. Targets:
     - `build`: fails with a clear message if `Config/Local.xcconfig` is missing, then `xcodebuild -project TodoMenuBar.xcodeproj -scheme TodoMenuBar -configuration Debug -destination 'platform=macOS' -derivedDataPath build -quiet build`
-    - `test`: `swift test --package-path Packages/TodoCore`
+    - `test`: `swift test --package-path Packages/TodoCore`; until step 1.2 creates the package it says "nothing to test" and succeeds
     - `run`: build, `pkill -x "$(APP_NAME)"` (ignore failure), open `build/Build/Products/Debug/$(APP_NAME).app`; `make run L=fr` adds `--args -AppleLanguages "(fr)"`
     - `check`: `scripts/check_repo.py` (from 0.2), later also `scripts/check_strings.py` (1.5)
     - `check-signing`: print the bundle name, the bundle ID and `codesign -d --entitlements -`; fail if `Contents/embedded.provisionprofile` exists or if `MSClientID` is empty in the built `Info.plist` (print "set" or "empty", never the value)
-  - Check: `make build` succeeds; `make check-signing` passes and shows `com.remibrenaut.todomenubar` with only the sandbox and network-client entitlements. Change `APP_DISPLAY_NAME` to `Renamed`, `make build`: the product is `Renamed.app`; change it back. `grep DEVELOPMENT_TEAM TodoMenuBar.xcodeproj/project.pbxproj` prints nothing (if it does, see decision 20).
+  - Check: `make build` succeeds; `make check-signing` passes and shows `com.remibrenaut.todomenubar` with only the sandbox and network-client entitlements. Change `APP_DISPLAY_NAME` to `Renamed`, `make build`: the product is `Renamed.app`; change it back. `grep DEVELOPMENT_TEAM TodoMenuBar.xcodeproj/project.xcproj` prints nothing (if it does, see decision 20). Debug builds also carry `com.apple.security.get-task-allow`, added by Xcode so that the debugger can attach; it is unrestricted.
 - [ ] **1.2 `TodoCore` package.**
   - Files: `Packages/TodoCore/Package.swift` (macOS 27 platform, Swift 6 mode), `Models/LocalDay.swift`, `Formatting/DayText.swift`, `Tests/TodoCoreTests/LocalDayTests.swift`, `Tests/TodoCoreTests/DayTextTests.swift`.
   - `LocalDay`: year/month/day, `Comparable`, `Codable`, `init(date:calendar:)`, `init?(isoPrefix:)` that reads the first 10 characters of a date string.
   - `DayText`: the header date (weekday, day, month) and the relative day (yesterday, today, tomorrow, otherwise a short date), both from system formatters with `locale` and `calendar` parameters (P7). No word of any language is written in the code.
   - [MANUAL] §5B B10.
+  - `Makefile`: `test` now always runs the package; drop the "nothing to test" branch of step 1.1.
   - Tests: Paris at 00:30 gives the local day, not the UTC day; DST change days; parsing `2026-11-14`, `2026-11-14T00:00:00Z`, garbage. `DayText` in `en_US` and `fr_FR`: the header contains that language's month name, and −1, 0, +1 days give "yesterday, today, tomorrow" and "hier, aujourd’hui, demain".
   - Check: `make test` passes; `make build` still passes with the package linked.
 - [ ] **1.3 Menu-bar icon and empty panel.**
@@ -1044,6 +1047,7 @@ Publishing:
 [x-steipete]: https://steipete.me/posts/2025/showing-settings-from-macos-menu-bar-items/
 [x-ks]: https://github.com/sindresorhus/KeyboardShortcuts
 [x-xcconfig]: https://developer.apple.com/documentation/xcode/adding-a-build-configuration-file-to-your-project
+[x-newproject]: https://developer.apple.com/documentation/xcode/creating-an-xcode-project-for-an-app
 [x-xcstrings]: https://developer.apple.com/documentation/xcode/localizing-and-varying-text-with-a-string-catalog
 [x-plistkeys]: https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 [x-ghpush]: https://docs.github.com/en/code-security/secret-scanning/introduction/about-push-protection

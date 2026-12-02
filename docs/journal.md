@@ -184,3 +184,37 @@ Where the plan changed:
 - *Showing tasks due today in their own section.* The official apps mix them into My Day, last among the open tasks; a separate section would break "same view as the phone" (decision 12).
 
 **Open points for later steps.** Step 4.2: what ticking then unticking a recurring task does. Step 4.3: `CommittedDay` and `CommittedOrder` in one `PATCH` (M0 wrote them separately). Step 1.1: the team ID and the secret scan (see the entry of step 0.2).
+
+## 2026-12-02 — Step 1.1, project and tooling (Claude Code, Claude Opus 5.5)
+
+**Done.** The owner did §5B B1 to B9 in Xcode 27.2, with the agent checking each result in the project file. The agent flattened the project to the repository root (`TodoMenuBar.xcodeproj` and `TodoMenuBar/` moved together), wrote `Config/App.xcconfig`, copied the team ID that Xcode chose into `Config/Local.xcconfig` (read with `xcodebuild -showBuildSettings`, never printed), and gave the `Makefile` the targets `build`, `test`, `run` and `check-signing`.
+
+Verified from the command line: `make build`, `make test`, `make check` and `make check-signing` pass; the app is `com.remibrenaut.todomenubar`, signed "Apple Development" with the owner's team, no provisioning profile, entitlements `app-sandbox`, `network.client` and, in Debug, `get-task-allow`; the client ID is set. With `APP_DISPLAY_NAME = Renamed` the product is `Renamed.app` (then restored). `DEVELOPMENT_TEAM` does not appear in the project file. `make run L=fr` launches the app with `-AppleLanguages (fr)`.
+
+**Where Xcode 27 differed from the plan** (`PLAN.md` P3, P15, P16, M12, §5B and decision 20 corrected):
+
+- File → New → Project → *App* opens an untitled multiplatform project at once, in `~/Library/Developer/Xcode/UntitledProjects/`; the assistant of B2 is behind *Choose Template*. The owner hit this first.
+- "Create Git repository" is ticked by default and was left ticked: Xcode made `TodoMenuBar/.git` with an "Initial Commit". The owner deleted that folder.
+- The project file is now `project.xcproj`, readable text in a JSON-like syntax, not `project.pbxproj`. `CLAUDE.md` keeps the rule "never hand-edit it", under the new name.
+- Xcode wrote `DEVELOPMENT_TEAM` at project **and** target level; B9 deleted both. After that Xcode did not write it back, so the open point of step 0.2 is settled without exempting anything from the scan.
+- B8 first **copied** `App.xcconfig` to the repository root. Its `#include? "Local.xcconfig"` then found nothing, silently: no team ("Sign to Run Locally"), no client ID. The owner deleted the copy and added `Config/App.xcconfig` by reference. Xcode had also staged the copy in git (`git add`) and unstaged it when it was deleted.
+- Xcode had already created the signing certificate during the setup, so `xcodebuild` signs without `-allowProvisioningUpdates`.
+
+**Choices.**
+
+- *`make test` says "nothing to test" and succeeds until step 1.2 creates the package*, so that the rule "build, test and check must pass" holds from this step. Step 1.2 removes that branch (written into the plan), so a missing package can never pass silently later.
+- *`make check-signing` also treats the placeholder of the example file as an empty client ID.* An all-zero ID is as useless as none.
+- *`make run` waits up to 5 s for the old copy to quit before opening the new one*, otherwise `open` can bring the dying copy forward.
+- *The app's name is read by the Makefile with `sed`, up to a `//` comment*, and the Makefile stops at once if it finds none.
+
+**Considered and rejected.**
+
+- *Fixing the copied `App.xcconfig` reference by editing `project.xcproj`*, which is now easy to read. `CLAUDE.md` makes every project change a manual step; the owner did it in Xcode.
+- *Exempting `DEVELOPMENT_TEAM` from the scan* (the other branch of the step 0.2 open point): not needed.
+
+**Open points.**
+
+- Each `xcodebuild` run logs `IDERunDestination: Supported platforms for the buildables in the current scheme is empty`. The build and the destination (`My Mac`) are fine; it comes with the scheme that Xcode creates by itself (no shared scheme is committed). Harmless so far.
+- Xcode stages in git the files it adds: look at `git status` before a commit.
+- Template leftovers stay until step 1.3: `ContentView.swift`, `AccentColor`, `AppIcon`.
+- The readable `project.xcproj` might one day justify letting the agent edit it; that is the owner's call, not taken.
