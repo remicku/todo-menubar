@@ -12,7 +12,7 @@ struct AccessCheckTests {
         let http = FakeHTTPClient(answers: answers)
         let client = OAuthClient(configuration: OAuthClientTests.configuration, http: http)
         let tokens = AccessTokenProvider(client: client, store: TestTokenStore())
-        return (http, AccessCheck(graph: GraphAPI(http: http, tokens: tokens), tokens: tokens))
+        return (http, AccessCheck(graph: GraphAPI(client: AuthorizedClient(http: http, tokens: tokens)), tokens: tokens))
     }
 
     @Test("Both tokens work: the lists are counted, and a Substrate token is minted")
@@ -65,6 +65,6 @@ struct AccessCheckTests {
         let error = URLError(.notConnectedToInternet, userInfo: [NSURLErrorFailingURLErrorKey: url])
         #expect(AccessCheck.summary(of: error) == "URLError -1009")
         #expect(AccessCheck.summary(of: OAuthError.reauthenticationRequired) == "reauthenticationRequired")
-        #expect(AccessCheck.summary(of: GraphError.status(503)) == "status(503)")
+        #expect(AccessCheck.summary(of: APIError.status(503)) == "status(503, retryAfter: nil)")
     }
 }

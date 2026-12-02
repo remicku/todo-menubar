@@ -38,6 +38,19 @@ public struct HTTPResponse: Sendable, Equatable {
     }
 }
 
+extension HTTPResponse {
+    /// The value of the header `name`, in whatever case the server wrote it.
+    ///
+    /// Header names ignore case (RFC 9110 §5.1), and `headers` does not:
+    /// URLSession keeps each name as the server sent it, and HTTP/2 sends
+    /// every name in lower case, so `Retry-After` can arrive as `retry-after`
+    /// (PLAN.md P21).
+    func value(forHeader name: String) -> String? {
+        let name = name.lowercased()
+        return headers.first { $0.key.lowercased() == name }?.value
+    }
+}
+
 /// Sends HTTP requests. The app uses `URLSessionHTTPClient`; tests use a fake
 /// that answers what the test prepared, so no test touches the network.
 public protocol HTTPClient: Sendable {

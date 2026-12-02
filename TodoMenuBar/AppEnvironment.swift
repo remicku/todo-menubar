@@ -30,7 +30,10 @@ final class AppEnvironment {
         let tokens = AccessTokenProvider(client: client, store: store)
         let account = AccountStore(client: client, tokens: tokens, store: store)
         self.account = account
-        accessCheck = AccessCheck(graph: GraphAPI(http: http, tokens: tokens), tokens: tokens)
+        // Every request to Graph and Substrate goes through it: the bearer
+        // token, the host check, the retry after a 401.
+        let api = AuthorizedClient(http: http, tokens: tokens)
+        accessCheck = AccessCheck(graph: GraphAPI(client: api), tokens: tokens)
         // Checks the Keychain in the background; until then the account
         // shows what the last launch left.
         Task { await account.loadSavedAccount() }

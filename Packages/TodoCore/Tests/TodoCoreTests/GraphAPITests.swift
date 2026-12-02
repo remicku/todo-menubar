@@ -13,7 +13,8 @@ struct GraphAPITests {
         init(_ answers: [HTTPResponse], store: TestTokenStore = TestTokenStore()) {
             http = FakeHTTPClient(answers: answers)
             let client = OAuthClient(configuration: OAuthClientTests.configuration, http: http)
-            graph = GraphAPI(http: http, tokens: AccessTokenProvider(client: client, store: store))
+            let tokens = AccessTokenProvider(client: client, store: store)
+            graph = GraphAPI(client: AuthorizedClient(http: http, tokens: tokens))
         }
 
         /// The requests sent to Graph, without the token endpoint's.
@@ -79,18 +80,18 @@ struct GraphAPITests {
             try .json(200, ["value": [list(1)], "@odata.nextLink": next]),
         ])
 
-        await #expect(throws: GraphError.untrustedHost(URL(string: next)?.host())) {
+        await #expect(throws: APIError.untrustedHost(URL(string: next)?.host())) {
             try await harness.graph.lists()
         }
         #expect(await harness.graphRequests().count == 1)
     }
 
     @Test("An error status and an unreadable answer are reported", arguments: [
-        (HTTPResponse.text(503, "Service Unavailable"), GraphError.status(503)),
+        (HTTPResponse.text(503, "Service Unavailable"), APIError.status(503)),
         (.text(200, "not JSON"), .invalidResponse),
         (.text(200, #"{"items":[]}"#), .invalidResponse),
     ])
-    func failures(answer: HTTPResponse, expected: GraphError) async throws {
+    func failures(answer: HTTPResponse, expected: APIError) async throws {
         let harness = Harness([try tokenAnswer(), answer])
         await #expect(throws: expected) { try await harness.graph.lists() }
     }
