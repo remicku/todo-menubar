@@ -74,6 +74,11 @@ struct SettingsView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
+
+            #if DEBUG
+            // The hand check of step 2.2, which step 2.4 removes.
+            KeychainCheckSection()
+            #endif
         }
         .formStyle(.grouped)
         .frame(width: 460)

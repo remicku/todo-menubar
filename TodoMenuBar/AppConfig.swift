@@ -1,10 +1,10 @@
 import Foundation
+import TodoCore
 
 /// Values the app reads from its own bundle (PLAN.md §4.8).
 ///
 /// The build writes them into `Info.plist` from `Config/App.xcconfig` and
-/// `Config/Local.xcconfig`, so no Swift file repeats them. Step 2.2 adds the
-/// client ID and the redirect URI here.
+/// `Config/Local.xcconfig`, so no Swift file repeats them.
 enum AppConfig {
     /// The app's name as people see it, for strings such as "Quit %@".
     ///
@@ -19,4 +19,27 @@ enum AppConfig {
         ?? Bundle.main.object(forInfoDictionaryKey: kCFBundleNameKey as String) as? String
         // Never reached in the built app, which always has a bundle name.
         ?? ProcessInfo.processInfo.processName
+
+    /// `com.remibrenaut.todomenubar`, the app's permanent identity (decision 22).
+    /// The keychain item's service and the sign-in redirect's scheme are this
+    /// value, read from the bundle rather than written again.
+    static let bundleIdentifier: String = {
+        guard let identifier = Bundle.main.bundleIdentifier else {
+            preconditionFailure("The app has no bundle identifier")
+        }
+        return identifier
+    }()
+
+    /// What the app tells Microsoft's sign-in server, or `nil` when no usable
+    /// client ID is configured: the app then shows "No client ID configured"
+    /// and sends nothing (step 2.4).
+    ///
+    /// The client ID travels `Config/Local.xcconfig` (`MS_CLIENT_ID`) →
+    /// `Info.plist` (`MSClientID = $(MS_CLIENT_ID)`, PLAN.md §5B B5) → here.
+    /// `OAuthConfiguration` decides what counts as usable and builds the
+    /// redirect URI `<bundle identifier>://auth` (decision 23).
+    static let oauth: OAuthConfiguration? = OAuthConfiguration(
+        configuredClientID: Bundle.main.object(forInfoDictionaryKey: "MSClientID") as? String,
+        redirectScheme: bundleIdentifier
+    )
 }
