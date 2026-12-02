@@ -604,3 +604,32 @@ Verified: `make build`, `make test`, `make check`, with no compiler warnings (cl
 - Step 3.6: the backoff sequence (2, 5, 15, 60 s, then 5 minutes) can join `RetryPolicy`; `.transient(retryAfter:)` gives the wait that wins.
 - Step 4.4: `URLError.timedOut` on a create is the ambiguous case of §4.6 (look before retrying), and a 404 on complete is dropped silently, though they classify as transient and structural.
 - Step 6.2: `classify` puts a consent error under `.auth`, while §4.4 counts a consent error of the feed as structural when Graph still works. The fallback policy has to tell them apart: an auth failure of Substrate alone.
+
+## 2026-12-02 — Step 3.3, Substrate client (Claude Code, Claude Opus 5.5)
+
+**Done.** In `TodoCore`: `Substrate/SubstrateAPI.swift` (`myDayFeed(day:)`, every page read), a next-page link in `SubstrateCollection` (`Substrate/SubstrateDTO.swift`), and Microsoft's error code in `APIError.status` (`Net/AuthorizedClient.swift`, for both APIs; `Net/RetryPolicy.swift` follows). Tests: `SubstrateAPITests.swift` (9 tests), one more in `AuthorizedClientTests.swift`, and `AccessCheckTests` follows the new case; 150 tests in all. Nothing uses the client yet (step 3.4 wraps it), the app target is untouched, and the catalog does not change. The step has no hand checks, and no request went to Microsoft; the owner approved the change and the commits.
+
+Verified: `make build`, `make test`, `make check`, with no compiler warnings (clean build of a scratch copy of the package). Nine bugs were put in one at a time, in that copy, and each made at least one test fail: no `date` in the query; an `x-anchormailbox` header; the Graph token for the feed; the next-page link ignored; its name compared with case; only `@odata.nextLink` read; the error code not read; a `DecodingError` passed through; the tasks mapped for another day than the one asked for.
+
+**Where reality differed from the plan** (`PLAN.md` S9 completed, step 3.3 corrected). The error bodies of Substrate were read again in the spike's saved answers, outside the repository (status, keys and code; messages printed with long values masked; nothing copied): `{"error": {"code", "message"}}`, plus `innerError` on a 500; codes `invalidRequest` (400) and `generalException` (500). The message can quote the request's path: "Endpoint not supported: v1/myDayFeed".
+
+**Choices.**
+
+- *The error code joins `APIError.status`* (open point of step 3.2), as a third value with a default, so `APIError.status(503)` still compiles. `AuthorizedClient` reads it: it builds the error, it is the only one to see the body, and Graph sends the same shape (G15's `activityLimitReached`). Nothing decides on the code, `RetryPolicy` still looks at the status only: the code is for the log, where "400 invalidRequest" says more than "400". The access-check log now reads `status(503, retryAfter: nil, code: nil)`.
+- *The message is not kept*, although the plan said to decode it: it is English for developers, which the app never shows (decision 18), and it can quote the request's path, which holds list and task IDs once step 4.3 writes. An error that may reach a log must not carry them. A body of another shape (a proxy's text, an empty body, the token endpoint's `{"error": "invalid_grant"}`) gives no code, not a failure.
+- *`SubstrateAPI` is internal and returns `TodoTask`*, mapped for the day asked for: Substrate's shapes stay in their folder (§4.2), and the compiler, not a convention, keeps other modules out. Its tests use `@testable import`.
+- *The next-page link is any key that ends in `nextlink`, whatever its case.* None was ever seen; OData writes `@odata.nextLink`, the plan said `NextLink`, and this API changes the case of its keys (S9). A relative link has no host: `AuthorizedClient` refuses it before asking for a token.
+- *Every decoding failure becomes `APIError.invalidResponse`*, as in `GraphAPI`: structural either way (§4.4).
+- *The test of the explicit date builds the day from 00:30 in Paris*, when the UTC day, the server's default (S5), is still the day before.
+
+**Considered and rejected.**
+
+- *Keeping the message, or the whole body, in the error*: see above.
+- *Deciding from the code* (`invalidRequest` structural whatever the status): the status already says it, and only two codes are known.
+- *A cap on pages, or a guard against a link that repeats*: code for a shape nobody has seen, as Graph's cap in step 2.5.
+- *One JSON `get` shared by `GraphAPI` and `SubstrateAPI`*: ten lines in each for now; step 4 adds PATCH and POST to both, a better time to see what they share.
+
+**Open points.**
+
+- Step 3.4: `SubstrateMyDayService` wraps `myDayFeed(day:)`, and `AppEnvironment` builds it from the one `AuthorizedClient`.
+- Step 6.6: log the code with the status when a request fails.
