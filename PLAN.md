@@ -2,7 +2,7 @@
 
 Planning date: 2026-11-14. Machine checked that day: macOS 27.2.1, Xcode 27.2, Swift 6.4.2, Apple Silicon.
 Planner: Claude Fable 5.2. Implementer: Claude Fable 5.2 for M0, then Claude Opus, one step per session (see `CLAUDE.md`).
-Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A. Corrected on 2026-12-02 in step 1.1 with how Xcode 27.2 really creates a project (P3, P15, §5B), in step 1.2 with how it links a local package (P17, B10), in step 1.3 with the icon's SVG (§3.4, M14) and what the panel does (M6, M15), in step 1.4 with how the settings window behaves and looks (M16, §3.3), in step 1.5 with what `xcodebuild` does to the string catalog (P6, P18, §4.8), in step 2.1 with Microsoft's rules for token requests (A8 to A10) and a compiler crash (P19), in step 2.2 with how the keychain treats the app (M17, C1), in step 2.4 with SwiftUI's sign-in sheet (§4.3), and in step 3.1 with how Foundation reads Microsoft's dates (P20) and the fields of `TodoTask`. The icon was redrawn after step 1.3 on the To Do logo's proportions (§3.4).
+Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A. Corrected on 2026-12-02 in step 1.1 with how Xcode 27.2 really creates a project (P3, P15, §5B), in step 1.2 with how it links a local package (P17, B10), in step 1.3 with the icon's SVG (§3.4, M14) and what the panel does (M6, M15), in step 1.4 with how the settings window behaves and looks (M16, §3.3), in step 1.5 with what `xcodebuild` does to the string catalog (P6, P18, §4.8), in step 2.1 with Microsoft's rules for token requests (A8 to A10) and a compiler crash (P19), in step 2.2 with how the keychain treats the app (M17, C1), in step 2.4 with SwiftUI's sign-in sheet (§4.3), in step 3.1 with how Foundation reads Microsoft's dates (P20) and the fields of `TodoTask`, and in step 3.2 with how it reads HTTP dates and header names (P21) and who waits after a `Retry-After` (§4.5). The icon was redrawn after step 1.3 on the To Do logo's proportions (§3.4).
 
 How to use this file: read §2 (decisions), validate the mockups in §3, do the manual setup in §5, then run the milestones in §6 in order. Tick each `- [ ]` when its acceptance criteria pass. Anything marked **[MANUAL]** needs you to click in Xcode or a web portal; everything else is done by the implementing model from the command line.
 
@@ -159,6 +159,7 @@ Decision log:
 | P18 | The catalog compiles to `fr.lproj/Localizable.strings`, plus `Localizable.stringsdict` for the plurals, and to an `en.lproj` that holds only the key entered by hand. French plural categories are `one` (0 and 1: "0 restante", "1 restante"), `many` (1 000 000) and `other`. With `STRING_CATALOG_GENERATE_SYMBOLS = YES`, set by the template, each key entered by hand also becomes a Swift symbol: `"%lld remaining"` gives `LocalizedStringResource.remaining(_:)`. The built app switches language with `-AppleLanguages (fr)`: its status item is named "Ma journée". SwiftUI controls (`Button`, `Toggle`, `Picker`, `Section`, `LabeledContent`) take a translator comment only through a `Text` label: their string forms have no `comment:` parameter, and their `LocalizedStringResource` forms, which can carry one, are marked `@_disfavoredOverload`, so a literal never picks them. | 🔍 | step 1.5 |
 | P19 | Swift 6.4.2 crashes (in SILGen, `emitNativeToForeignThunk`) while compiling an `async` Objective-C delegate method, such as `URLSessionTaskDelegate`'s `urlSession(_:task:willPerformHTTPRedirection:newRequest:) async`, when the upcoming feature `NonisolatedNonsendingByDefault` is on. It is part of approachable concurrency, which `TodoCore` and the app target both enable. The same method compiles without the feature, with `@concurrent`, or in its completion-handler form. | 🔍 | step 2.1, reduced in a scratch package |
 | P20 | `Date.ISO8601FormatStyle()` reads Microsoft's date-times with a `Z` or an offset and with 0, 6 or 7 fractional digits (`.807298`, `.8330981`), and refuses a time without a zone. A style built **without** a time-zone component (`.year().month().day().dateTimeSeparator(.standard).time(includingFractionalSeconds: true)`) reads a time without a zone in the style's `timeZone`, and **ignores whatever follows the seconds** without failing: `Z`, `+05:00`, even `junk`. Both give the same instant to the last digit as `Date(_:strategy: .iso8601)`. `TimeZone(identifier:)` knows `UTC`, not `utc` nor Windows names such as `Romance Standard Time`. | 🔍 | this Mac, step 3.1 |
+| P21 | `Date.HTTPFormatStyle` reads an HTTP date in its usual form (`Fri, 15 Jan 2027 08:00:30 GMT`) and refuses the two obsolete forms that RFC 9110 also asks a recipient to accept (`Friday, 15-Jan-27 08:00:30 GMT`, `Fri Jan 15 08:00:30 2027`), as well as a one-digit day, an offset instead of `GMT`, lower case, and spaces around the value. Like the style of P20, it **ignores whatever follows the zone** (`… GMT junk`), and it does not check the weekday. URLSession keeps each response header name in the case the server sent it: from a local HTTP/1.1 server, `allHeaderFields` held `retry-after` and `X-Mixed-CASE`. HTTP/2 sends every name in lower case, so a lookup in a Swift dictionary of headers must ignore case. `URL` keeps the case of its scheme and host (`HTTPS`, `Graph.Microsoft.COM`). | 🔍 | this Mac, step 3.2 |
 
 ---
 
@@ -425,7 +426,7 @@ The French addresses the user as "vous" (your choice), and uses the infinitive f
 │   │   ├── Models/                 TodoTask, TaskList, LocalDay, TodaySnapshot, SyncStatus
 │   │   ├── Formatting/             DayText: system formatters with an injected locale; InterfaceLocale
 │   │   ├── Auth/                   PKCE, OAuthClient, OAuthModels, TokenStore, AccessTokenProvider
-│   │   ├── Net/                    HTTPClient, RetryPolicy, GraphAPI, GraphDTO, WireValues
+│   │   ├── Net/                    HTTPClient, AuthorizedClient, RetryPolicy, GraphAPI, GraphDTO, WireValues
 │   │   ├── Substrate/              SubstrateAPI, SubstrateDTO   ← all undocumented code
 │   │   ├── Today/                  MyDayService, TodayProvider and its two implementations
 │   │   ├── Sync/                   SyncEngine, PendingOperation, Outbox, SnapshotStore
@@ -456,7 +457,9 @@ Local only, git-ignored: PLAN_PROMPT.md (the private brief), Config/Local.xcconf
    ├─ SnapshotStore (snapshot.json)   Outbox (outbox.json)
    └─ AccessTokenProvider (actor) ─► OAuthClient ─► TokenStore (Keychain)
         ▼
- HTTPClient: URLSession, timeouts, RetryPolicy, host allow-list
+ AuthorizedClient: bearer per API, host allow-list, one retry on 401 ─► RetryPolicy (classify, Retry-After)
+        ▼
+ HTTPClient: URLSession, 15 s timeout, no redirects
 ```
 
 The undocumented surface is exactly two calls, both behind this protocol:
@@ -503,7 +506,7 @@ If Microsoft breaks it, either write another `MyDayService` or let the app fall 
 - `SyncEngine.refresh(reason:)` coalesces: a second call while one is running joins it.
 - Triggers: launch, panel appears, timer (15 s visible, 60 s hidden), `NSWorkspace.didWakeNotification`, `NWPathMonitor` becoming satisfied, `NSCalendarDayChanged`, and 1.5 s after any successful write.
 - Every request has a 15 s timeout. Requests are serial, with one exception: the due-today sweep sends two at a time (decision 29). Even with a refresh and a write running at the same moment, that is 4 at most, the mailbox limit (G9, G15).
-- Backoff on failure: 2 s, 5 s, 15 s, 60 s, then every 5 minutes; `Retry-After` wins when present.
+- Backoff on failure: 2 s, 5 s, 15 s, 60 s, then every 5 minutes; `Retry-After` wins when present. `AuthorizedClient` reads it on 429 and 503, caps it at 60 s and hands it on with the error; it does not wait itself (step 3.2).
 - Watchdog: if the machine is online and the last success is older than 10 minutes, the indicator turns orange. With no persistent sync state there is nothing to repair: the next successful request is a full resync.
 - Launch: `snapshot.json` is loaded synchronously so the panel has content on first open, then a refresh starts. A snapshot from another day is shown greyed until the first refresh.
 
@@ -535,7 +538,7 @@ If Microsoft breaks it, either write another `MyDayService` or let the app fall 
 | `@Observable` store, not `ObservableObject` | Current Observation model; views re-render only for properties they read. |
 | Swift Testing (`@Test`, `#expect`) | Current default, runs with `swift test`. |
 | `os.Logger`, titles and tokens marked private | Readable in Console.app without leaking task content. |
-| Host allow-list in `HTTPClient` (`graph.microsoft.com`, `substrate.office.com`, `login.microsoftonline.com`) | A bearer token is never attached to a URL taken from a response (`NextLink`) unless the host matches. |
+| Host allow-list in `AuthorizedClient`: each API's token goes to that API's host only, over HTTPS (`graph.microsoft.com`, `substrate.office.com`); `login.microsoftonline.com` is a fixed URL of `OAuthClient` | A bearer token is never attached to a URL taken from a response (`NextLink`) unless the host matches. |
 | Client ID in git-ignored `Config/Local.xcconfig` | Not a secret, but yours: each clone uses its own registration (decision 20). |
 | String Catalog, English base + French | One file for every string, plural rules per language, language chosen by the system (decision 18). |
 | System formatters with an injected locale | Correct text in any locale, and testable in two (decision 19, P7). |
@@ -793,9 +796,9 @@ Learning notes: `Codable` with messy JSON, `@Observable`, `List`, structured con
   - Files: `Models/TodoTask.swift`, `Models/TaskList.swift`, `Models/TodaySnapshot.swift`, `Substrate/SubstrateDTO.swift`, `Net/GraphDTO.swift`, `Net/WireValues.swift` (the date and enum rules both APIs share), tests with the M0 fixtures (copied from `spike/fixtures/` into `Tests/TodoCoreTests/Fixtures/`, where step 2.5 put `graph_lists.json`; `spike/README.md` describes each one).
   - `TodoTask`: id, listID, title, isCompleted, importance, dueDay, reminder (date and on/off), createdAt (for the "oldest first" of §4.4), myDayOrder (a date read from `CommittedOrder`, nil when absent), isRecurring, and `isInMyDay` (in My Day, or only due today). No completed date: Microsoft records only a UTC day (G12, G13), and the app does not use it (decision 33). DTOs tolerate S9: `value`/`Value`/bare array, date as object/string/null, unknown enum strings. The ID, the list and the title are required: a task without them makes the whole answer a decoding failure, which counts toward the fallback (§4.4). Due day: decision 31; a date-time with an offset is read with the zone it carries (P20). `TaskList` keeps `wellknownListName` as `wellKnown`; the app target shows its own localized name for the two built-in lists (decision 32). `TodaySnapshot`: day, tasks, source, fetchedAt.
   - Tests: every fixture decodes; Graph due dates ending in `T22:00:00` and `T23:00:00` map to the next calendar day, and a Substrate `DueDate` maps as is; an unknown status does not crash; a missing optional field is fine (`graph_tasks_open.json` has no `dueDateTime`); `myday_feed.json` gives seven tasks, one completed, two without order. Also: a task read from both APIs gives the same values, My Day aside; a due date outside the years `LocalDay` covers gives no day instead of a crash; the three collection shapes and the three date shapes of S9.
-- [ ] **3.2 HTTP rules.**
-  - Files: `Net/RetryPolicy.swift`, `Net/AuthorizedClient.swift`, tests.
-  - Adds the bearer for the right resource, refuses hosts outside the allow-list (the 15 s timeout and the refusal of redirects already belong to `URLSessionHTTPClient`, step 2.1), one retry after `forceRefresh` on 401, honours `Retry-After` (seconds or HTTP date, capped at 60 s) on 429 and 503, classifies errors as transient, structural or auth.
+- [x] **3.2 HTTP rules.**
+  - Files: `Net/RetryPolicy.swift`, `Net/AuthorizedClient.swift`, `Net/HTTPClient.swift` (header names without case), `Net/GraphAPI.swift` (goes through `AuthorizedClient`; `GraphError` becomes `APIError`, shared with Substrate from step 3.3), `AppEnvironment.swift`, tests.
+  - `AuthorizedClient.send(_:to:)` adds the bearer for the right resource and sends each API's token to that API's host only, over HTTPS, checked before a token is even asked for (the 15 s timeout and the refusal of redirects already belong to `URLSessionHTTPClient`, step 2.1); one retry after `forceRefresh` on 401; any other status than 2xx is thrown as `APIError.status`. On 429 and 503 it reads `Retry-After` (seconds or HTTP date, capped at 60 s; P21) into that error, and does not wait itself: the sync engine (3.6) and the outbox (4.4) wait, `Retry-After` winning over their backoff (§4.5). `RetryPolicy.classify` sorts any error as transient, structural or auth, or as cancelled: a sign-out during a refresh or a cancelled task, dropped without a word.
   - Tests: each status code lands in the right class; `Retry-After` parsing; a `NextLink` to another host is rejected; 401 then 200 succeeds with one refresh.
 - [ ] **3.3 Substrate client.** (Mode A)
   - Files: `Substrate/SubstrateAPI.swift`, tests.

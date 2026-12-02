@@ -567,3 +567,40 @@ Verified: `make build`, `make test`, `make check`, with no compiler warnings (a 
 - Step 3.4: the snapshot needs the list names, so that the cache shows them at launch; a task whose `createdAt` is `nil` needs a place in the "oldest first" order.
 - Step 3.5: the models need `Codable`.
 - Step 3.7: SwiftUI previews need a public initializer for `TodoTask`. A reminder can be on with a date long past: both tasks with a reminder in `myday_feed.json` ring months before the feed's day (in September and in February). What the second line shows then is to decide there.
+
+## 2026-12-02 — Step 3.2, HTTP rules (Claude Code, Claude Opus 5.5)
+
+**Done.** In `TodoCore`: `Net/AuthorizedClient.swift` (`AuthorizedClient`, `APIError`, the host of each `APIResource`), `Net/RetryPolicy.swift` (`RetryPolicy.classify`, `RetryPolicy.FailureKind`, the reading of `Retry-After`), and a header lookup on `HTTPResponse` that ignores case. `GraphAPI` now goes through `AuthorizedClient`: the bearer and the host check of step 2.5 moved there, and `GraphError` became `APIError`, which `SubstrateAPI` will share (step 3.3). `AppEnvironment` builds one `AuthorizedClient`. Tests: `AuthorizedClientTests.swift` (11 tests) and `RetryPolicyTests.swift` (9); `GraphAPITests` and `AccessCheckTests` follow the rename. 140 tests in all. No new string, so the catalog does not change. The step has no hand checks, and no request went to Microsoft; the owner approved the change and the commits.
+
+Verified: `make build`, `make test`, `make check`, with no compiler warnings (clean build of a scratch copy of the package). Sixteen bugs were put in one at a time, in that copy, and each made at least one test fail: no retry after a 401; a retry after any error status; the host compared with case; the scheme not checked; the port not checked; the host checked only after the token was asked for; the Graph token for every API; `Retry-After` read on any status; its name compared with case; no cap; a past date not floored at zero; 401 transient; 404 transient; `URLError.cancelled` transient; a refused token request taken for a sign-in problem; a decoding failure transient.
+
+**Where reality differed from the plan** (`PLAN.md` P21 added; step 3.2, §4.1, §4.2, §4.5 and §4.7 corrected):
+
+- *Foundation reads HTTP dates in one form only.* `Date.HTTPFormatStyle` reads `Fri, 15 Jan 2027 08:00:30 GMT` and refuses the two obsolete forms that RFC 9110 also asks a recipient to accept; like the style of P20, it ignores what follows the zone. Graph's throttling sends seconds (G9), and a value the app cannot read only means that its own backoff applies, so no hand-written parser.
+- *Header names keep the server's case.* A local server's `retry-after` reached `allHeaderFields` in lower case, and HTTP/2 writes every name that way: `headers["Retry-After"]` would miss it. `HTTPResponse.value(forHeader:)` ignores case.
+
+**Choices.**
+
+- *The client reads `Retry-After` but does not wait.* The plan said the client "honours" it; it now says how. The wait, capped at a minute, travels in `APIError.status(_:retryAfter:)`, and the sync engine (step 3.6) and the outbox (step 4.4) wait, `Retry-After` winning over their backoff as §4.5 already said. Waiting inside the client would hold a refresh on "Syncing…" for up to a minute where the indicator should say "Error · retrying in 30 sec.", and the engine would then retry a second time on top of it.
+- *Each API's token goes to its own host only*, not to any host of the allow-list. The caller names the API (`send(_:to:)`), and a Substrate link to Graph's host is refused like any other. Scheme and host are compared without case (`URL` keeps the case it was given, P21); the port must be the default one. The check comes before the token is asked for, so a bad link costs no refresh.
+- *One retry after a 401, then the status.* A second 401 with a fresh token is not about the token's age: it is `.auth` ("Sign-in required", §4.6). A `POST` goes out twice only in that case, when the API refused its token and so did not act on it.
+- *Cancellation is a fourth kind* (`.cancelled`), the open point of step 2.3: a sign-out during a refresh, or a cancelled task, is dropped without a word, neither retried nor shown.
+- *What is not an HTTP status.* Every `URLError` but `.cancelled` is transient: no answer came. `OAuthError.reauthenticationRequired` and `.notSignedIn` are auth. `.temporarilyUnavailable` and `.invalidResponse` are transient: the sign-in server serves both APIs, so its hiccup says nothing about the API. `.rejected` is structural (A9: the request or the registration needs a fix). `DecodingError`, `APIError.invalidResponse` and `.untrustedHost` are structural. An error the app does not know, such as a Keychain that cannot be read, is transient: structural could drop a write or switch to the fallback for a local hiccup.
+- *My addition: 408 is transient*, with 429 and 5xx: it is the server's own timeout. A 3xx is structural: the app follows no redirect, and Microsoft's APIs send none.
+- *`GraphError` is renamed `APIError`* rather than kept next to a second type: the host check now belongs to both APIs, and Substrate fails in the same three ways. `APIError.status(503)` still compiles, the wait defaulting to `nil`; the log of step 2.5 now reads `status(503, retryAfter: nil)`.
+- *`Duration` for the wait*, not `TimeInterval`: it is what `Clock.sleep(for:)` takes, which the engine of step 3.6 will call with an injected clock.
+
+**Considered and rejected.**
+
+- *Waiting inside the client for a short `Retry-After`*: see above.
+- *Inferring the API from the URL's host*, which makes a mismatch impossible: a link of one API to the other API's host would then be followed with the other token.
+- *Parsing the two obsolete HTTP date forms by hand*: two parsers for forms nobody has seen from Microsoft.
+- *Decoding the error body (`{"error": {"code", "message"}}`) here*: step 3.3 asks for it, for Substrate.
+
+**Open points.**
+
+- Step 3.3: `SubstrateAPI` sends through `AuthorizedClient` with `.substrate`, so a `NextLink` gets the same check. Decide there whether the error code joins `APIError.status`.
+- Step 3.4: a 429 on one list fails the whole due-today sweep; the last result stays (§4.4) and the engine tries again.
+- Step 3.6: the backoff sequence (2, 5, 15, 60 s, then 5 minutes) can join `RetryPolicy`; `.transient(retryAfter:)` gives the wait that wins.
+- Step 4.4: `URLError.timedOut` on a create is the ambiguous case of §4.6 (look before retrying), and a 404 on complete is dropped silently, though they classify as transient and structural.
+- Step 6.2: `classify` puts a consent error under `.auth`, while §4.4 counts a consent error of the feed as structural when Graph still works. The fallback policy has to tell them apart: an auth failure of Substrate alone.
