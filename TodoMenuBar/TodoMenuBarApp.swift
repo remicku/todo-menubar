@@ -19,7 +19,8 @@ struct TodoMenuBarApp: App {
             // template, so macOS tints it for light, dark and highlighted bars.
             Image(.menuBarIcon)
                 // Without a label, VoiceOver reads the asset's name, "MenuBarIcon".
-                .accessibilityLabel(Text("My Day"))
+                // Same text and comment as the panel's title.
+                .accessibilityLabel(Text("My Day", comment: "The name of Microsoft To Do's My Day view, as the To Do apps write it in this language."))
         }
         // `.window` shows the content in a panel instead of a menu. On macOS 27
         // AppKit runs that panel as an "expanded interface session" and handles

@@ -36,7 +36,10 @@ struct PanelView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("My Day")
+            // `comment:` is shown to translators next to the string in the
+            // catalog (`Localizable.xcstrings`). The same text is used for the
+            // menu-bar icon's VoiceOver label, with the same comment.
+            Text("My Day", comment: "The name of Microsoft To Do's My Day view, as the To Do apps write it in this language.")
                 .font(.title2.bold())
             // The day is read again each time SwiftUI draws the panel. Following
             // midnight while the panel stays open comes with the sync engine
@@ -52,8 +55,16 @@ struct PanelView: View {
 
     private var bottomBar: some View {
         HStack {
-            Button("Open To Do", systemImage: "arrow.up.forward.app") {
+            Button {
                 // Opens the To Do app from step 3.7.
+            } label: {
+                // The long form of `Button("Open To Do", systemImage: …)`,
+                // because only `Text` takes a comment for translators.
+                Label {
+                    Text("Open To Do", comment: "Button that opens the Microsoft To Do app. \"To Do\" is the app's name: keep it as is.")
+                } icon: {
+                    Image(systemName: "arrow.up.forward.app")
+                }
             }
             Spacer()
             Button("Settings", systemImage: "gearshape") {
