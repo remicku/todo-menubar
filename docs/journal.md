@@ -328,3 +328,36 @@ Verified from the command line: `make build`, `make test`, `make check`, `make c
 **Open points.**
 
 - Step 1.5: the strings added here are "Settings" (window title, already used by the gear), "Account", "Microsoft account", "Sign In…", "Display", "Today's tasks", "My Day (To Do)", "Due today and overdue", "New tasks go to", "Tasks", "Include tasks due today", "Show completed tasks", "Show the remaining count in the menu bar", "Shortcut", "Quick add", "General", "Open at login", "Last sync: %@", "Refresh", "Quit %@".
+
+## 2026-12-02 — Step 1.5, localization: English base, French (Claude Code, Claude Opus 5.5)
+
+**Done.** `TodoMenuBar/Localizable.xcstrings` (source language English; French for the 22 strings the code uses, and for "%lld remaining", entered by hand with its plural variants), `scripts/check_strings.py` with a `--self-test`, `make check` running both, and `make build` syncing the catalog with the code after the build. Translator comments on the strings whose meaning is not obvious, in `PanelView.swift`, `SettingsView.swift` and `TodoMenuBarApp.swift`. No change to `TodoCore` (24 tests). The owner confirmed the step's hand checks and approved the commits.
+
+Verified from the command line: `make build`, `make test`, `make check`; the built app holds `en.lproj` and `fr.lproj`; formatted from the built tables, "%lld remaining" gives "0 restante, 1 restante, 2 restantes, 1 000 000 restantes" and "0 remaining … 1,000,000 remaining"; the running app's status item is named "Ma journée" with `make run L=fr` and with plain `make run` (this Mac is in French), "My Day" with `make run L=en`; a copy of the catalog with one French translation removed, one `needs_review` state and one wrong placeholder fails the check with exactly those three lines. A scratch Swift file with a new string, built then deleted: the string appeared in the catalog, then left it with the file's `.stringsdata`.
+
+**Where reality differed from the plan** (`PLAN.md` P6 answered, P18 added, §3.5, §4.8 and step 1.5 corrected):
+
+- *`xcodebuild` does not add new strings to the catalog.* A catalog written without "Refresh" came out of `make build` byte for byte the same. Xcode does it in the IDE after each build, from the `.stringsdata` files the compiler writes; `xcrun xcstringstool sync` does the same from the command line (P6 lists what it does).
+- *No `make strings`: `make build` runs the sync itself.* The sync needs the `.stringsdata` of a fresh build, so a separate target would only ever run right after a build. Inside it, the catalog ends up the same whether one builds in Xcode or with `make`, and "build, test, check" catches a new untranslated string without a third command to remember. The tool leaves the file untouched when nothing changed, so the catalog is not recompiled at every build.
+- *SwiftUI controls take no `comment:`.* Only `Text` does; the `LocalizedStringResource` forms of `Button`, `Toggle`… are disfavoured, so a literal never reaches them. The strings that need a comment use the label form (`Button { … } label: { Text(…, comment: …) }`, `Section { … } header: { … }`).
+
+**Choices.**
+
+- *"%lld remaining" is a manual entry* (`"extractionState": "manual"`): no code uses it before step 3.7, and the sync would mark an extracted key stale. Because of `STRING_CATALOG_GENERATE_SYMBOLS` (a template default), the build generates `LocalizedStringResource.remaining(_:)` for it. The symbol's `defaultValue` holds only the number; the text comes from the tables, which always have it, English included.
+- *French plural variants `one`, `many` and `other`*, the three categories of French. `many` (1 000 000) has the same text as `other`; it is filled so that no category looks untranslated in Xcode's editor. English has no variants: "remaining" does not change.
+- *Comments on nine strings*: the two names that must match Microsoft's own French ("My Day", "Tasks"), the app's name inside "Open To Do", the two placeholders ("Last sync: %@", "Quit %@"), and labels that are ambiguous out of context ("Display", "Quick add", the two sources of today's tasks). Both uses of "My Day" carry the same comment.
+- *A no-break space before ":" in the French* ("Dernière synchro : %@", "Échéances : …"), so that a wrapped line never starts with a colon. Now a rule in `PLAN.md` §3.5 and `CLAUDE.md`, because it looks like a plain space in the file and in Xcode's editor.
+- *My addition: `check_strings.py` also compares placeholders* by type and length, not by position. A `%@` translated as `%lld` shows garbage or crashes the app. A plural variant may leave its number out ("one task"); a plain string must keep every placeholder.
+- *The required languages are one tuple in `check_strings.py`* (`fr`): another UI language (`PLAN.md` §9, item 11) is one more entry.
+- *The catalog is in the tool's own format* (keys sorted, `" : "`, no final newline): the file was last written by `xcstringstool sync`, and "Refresh" was then translated in the same layout, so a later sync by Xcode or `make build` makes no spurious diff.
+
+**Considered and rejected.**
+
+- *Comments written only in the catalog.* The sync keeps them when the code has none, which would spare the long control forms; but the comment would live away from the code that uses the string. Apple's usual place is the `comment:` in the code.
+- *`Button(LocalizedStringResource("…", comment: "…"), systemImage: …)`*, shorter than a label closure: two string types side by side, for no gain.
+- *Turning `STRING_CATALOG_GENERATE_SYMBOLS` off*: a project change (a manual step in Xcode) to avoid one harmless generated function that step 3.7 may even use.
+
+**Open points.**
+
+- Step 3.7: when the panel shows the count, `Text("\(count) remaining")` extracts the same key as the manual entry. See what the sync then does to `"manual"` and to the generated symbol, or use the symbol (`Text(.remaining(count))`).
+- The sync reads the Debug build's `.stringsdata` only. `make install` (step 6.4) builds Release and has no need to sync: any Debug build keeps the catalog current.

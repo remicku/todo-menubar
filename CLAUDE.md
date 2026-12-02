@@ -18,11 +18,11 @@ A macOS menu-bar app (SwiftUI, Swift 6, macOS 27 only, personal use) that mirror
 ## Commands
 
 ```sh
-make build          # xcodebuild, Debug, output in ./build
+make build          # xcodebuild, Debug, output in ./build; then syncs the string catalog with the code
 make test           # swift test --package-path Packages/TodoCore
 make run            # build, quit any running copy, launch the Debug app
 make run L=fr       # same, forced to French (L=en for English)
-make check          # secret and personal-data scan, plus missing French translations (from step 1.5)
+make check          # secret and personal-data scan, plus the French translations of the string catalog
 make check-signing  # bundle ID, entitlements, client ID present; fails if a provisioning profile is embedded
 make install        # Release build into /Applications (from step 6.4)
 ```
@@ -40,7 +40,7 @@ The `Makefile` starts in step 0.2 with `check` only and gets the other targets i
 - **Checking against To Do:** compare with the phone or the web app. The official Mac app can show stale data (`PLAN.md` S12).
 - **Auth:** authority `/consumers` only. No MSAL. No restricted entitlements (no Keychain Sharing, no data-protection keychain): they would require a provisioning profile that expires after 7 days on the free Apple account.
 - **Secrets and privacy:** tokens live in the Keychain (app) or in `~/Library/Application Support/com.remibrenaut.todomenubar.spike/` (spike), never in the working tree, never in a log. The client ID and team ID live in git-ignored `Config/Local.xcconfig`. Never commit real task titles, list names, IDs or email addresses: fixtures and docs hold sanitized data. Task titles are logged as private. Run `make check` before any commit.
-- **Text:** code, comments, docs and commit messages are English. Every user-visible string goes through `TodoMenuBar/Localizable.xcstrings` with an English key and a French translation that says "vous", never "tu" (`PLAN.md` §3.5); `TodoCore` contains no user-visible string. Dates, times and counts use system formatters with an injected locale: no hard-coded locale, no format strings, plural variants in the catalog.
+- **Text:** code, comments, docs and commit messages are English. Every user-visible string goes through `TodoMenuBar/Localizable.xcstrings` with an English key and a French translation that says "vous", never "tu" (`PLAN.md` §3.5); `TodoCore` contains no user-visible string. Dates, times and counts use system formatters with an injected locale: no hard-coded locale, no format strings, plural variants in the catalog. `make build` adds new strings to the catalog (`xcodebuild` alone does not, `PLAN.md` P6): give each one its French, and delete the keys it marks stale, or `make check` fails. A translator `comment:` goes through a `Text` label (`Button { … } label: { Text("…", comment: "…") }`). The French puts a no-break space (U+00A0) before `:`, `!` and `?`.
 - **Naming:** the app's name is `APP_DISPLAY_NAME` in `Config/App.xcconfig` and is written nowhere else. No string literal contains it: read it from the bundle (`AppConfig.displayName`) or, in the Makefile, from that file. The bundle ID `com.remibrenaut.todomenubar` never changes; derive the keychain service, logger subsystem and redirect URI from it.
 - **Scripts:** Python 3.9, standard library only.
 - **Dependencies:** KeyboardShortcuts is the only third-party package. Ask before adding another.
