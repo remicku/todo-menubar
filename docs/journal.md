@@ -218,3 +218,31 @@ Verified from the command line: `make build`, `make test`, `make check` and `mak
 - Xcode stages in git the files it adds: look at `git status` before a commit.
 - Template leftovers stay until step 1.3: `ContentView.swift`, `AccentColor`, `AppIcon`.
 - The readable `project.xcproj` might one day justify letting the agent edit it; that is the owner's call, not taken.
+
+## 2026-12-02 — Step 1.2, `TodoCore` package (Claude Code, Claude Opus 5.5)
+
+**Done.** `Packages/TodoCore` (macOS 27, Swift 6 language mode, no dependency) with `Models/LocalDay.swift`, `Formatting/DayText.swift` and 19 Swift Testing tests in two suites. `make test` now always runs the package and fails when it is missing (checked by moving the folder away). The owner linked the package to the app in Xcode (§5B B10). Verified from the command line: `make build` from an empty `build/` (`TodoCore` linked once, statically, so nothing is embedded in the app), `make test`, `make check`, `make check-signing` (same entitlements as step 1.1).
+
+**B10 in practice** (`PLAN.md` P17, B10 corrected). The owner added the package, thought the first try had gone wrong, added it again and answered "Replace package". The project file then held two `TodoCore` entries in the target, while the General tab showed one row. The build linked it once and printed no warning. Removing the row and adding it again with **+** left one entry, plus an empty `Frameworks` group that Xcode creates on the way. This time Xcode staged nothing in git. Its new per-user files (`xcuserdata/`, including in `Packages/TodoCore/.swiftpm/`) are already git-ignored.
+
+**Choices.**
+
+- *The package enables approachable concurrency, like the app target, but keeps the default isolation* (`nonisolated`). The app target runs everything on the main actor by default; `TodoCore` holds actors and background logic, so each type states its own isolation (`CLAUDE.md`: `SyncEngine` and `AccessTokenProvider` are actors, `TodayStore` is `@MainActor`). The settings are the ones the 6.4 package template writes, plus an explicit `swiftLanguageModes: [.v6]`.
+- *`LocalDay` is always a Gregorian day.* `init(date:calendar:)` uses only the calendar's time zone. With the Japanese calendar, which a user can choose in System Settings, the year component of 2026 is 8 (checked on this Mac). The APIs exchange Gregorian `YYYY-MM-DD`.
+- *`LocalDay` adds `init?(year:month:day:)`, `isoString`, `Strideable` and string coding to what the plan lists.* The init refuses impossible dates (February 30, years outside 1 to 9999). `isoString` is the wire form that step 3.3 needs for `date=`. `Strideable` gives `advanced(by:)` and `distance(to:)`, computed in UTC where every day is 24 hours long, and brings `Comparable`. `Codable` writes the string `"2026-11-14"` instead of three numbers, so the cache stays readable and decoding rejects invalid dates.
+- *`init?(isoPrefix:)` is strict:* ASCII digits only, and after the ten characters either nothing or `T`. `2026-11-145` and `2026-11-14 00:00` are refused. It does not convert time zones, which is right for Substrate's `DueDate` and `CommittedDay` and wrong for Graph's `dueDateTime` (decision 31). The doc comment says so.
+- *`DayText` turns a day into a `Date` at noon in the calendar's time zone*, never midnight: in a few time zones a summer-time change skips or repeats midnight. The header uses capitalization context `.standalone` ("Samedi 14 novembre"); `relative(_:today:)` uses `.middleOfSentence` because it fills "Due %@".
+- *Only −1, 0 and +1 get a word; the app decides that from `LocalDay.distance`, not the formatter.* Left alone, the formatter says "avant-hier" and "après-demain" in French, but "2 days ago" in English. Every other day is a short date ("Fri, Nov 20", "ven. 20 nov.").
+- *My addition: the short date shows the year when it is not today's year*, as counted by the user's calendar. Otherwise an overdue task from last December would read like a date in the coming year.
+- *Tests check that the header contains the weekday, the day and the month, and compare the three named days exactly.* An OS update can change the punctuation of a full date; the words "hier, aujourd’hui, demain" are what the plan asks for. Tests run in Paris and in the two time zones furthest from UTC (Kiritimati, UTC+14; Pago Pago, UTC−11), and on both summer-time change days in Paris.
+
+**Considered and rejected.**
+
+- *`RelativeDateTimeFormatter.localizedString(from: DateComponents(day:))`.* It formats a day offset directly and gives the same words, but it is the older `Formatter` API. `Date.AnchoredRelativeFormatStyle` is the current one; its inverted anchor is explained in a comment and in `PLAN.md` P7.
+- *`String(format: "%04d-…")` for `isoString`.* Correct, but `CLAUDE.md` bans format strings for dates; a reader should not have to work out that this one is not shown to anyone. Zero padding by hand is three lines.
+- *Hand-editing `project.xcproj` to remove the duplicate.* Proposed as a fallback only; the owner fixed it in Xcode.
+
+**Open points.**
+
+- Steps 1.3 and 1.5: the locale given to `DayText` must be the app's UI language (from `Bundle.main.preferredLocalizations`), not `Locale.current`. With a system language the app does not have, German for instance, the UI falls back to English but `Locale.current` is German, and a due line would read "Due gestern".
+- `LocalDay(date:calendar:)` traps (`preconditionFailure`) for a date outside years 1 to 9999. "Now" never is; step 3.1 must range-check dates parsed from Graph before turning them into days.
