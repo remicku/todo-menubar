@@ -1,0 +1,95 @@
+import Foundation
+
+// What the undocumented To Do endpoint sends (PLAN.md S5, S9), and the
+// `TodoTask` made from it. Everything in this folder is internal: the rest of
+// the app sees only `TodoTask`, never Substrate's shapes (§4.2).
+
+/// A collection of the undocumented API. M0 saw `{"Value": [...]}`; third
+/// parties also saw `{"value": [...]}` and a bare array (S9). All three are read.
+///
+/// One item that cannot be read makes the whole answer unreadable, on purpose:
+/// a skipped task would leave the panel without a trace, while a decoding
+/// failure is a structural failure that counts toward the fallback (§4.4).
+struct SubstrateCollection<Item: Decodable>: Decodable {
+    let items: [Item]
+
+    init(from decoder: any Decoder) throws {
+        if (try? decoder.unkeyedContainer()) != nil {
+            items = try decoder.singleValueContainer().decode([Item].self)
+            return
+        }
+        let object = try decoder.container(keyedBy: CodingKeys.self)
+        items = try object.decodeIfPresent([Item].self, forKey: .capitalValue)
+            ?? object.decode([Item].self, forKey: .value)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case value
+        case capitalValue = "Value"
+    }
+}
+
+/// A task of the My Day feed (S5). Only the fields the app reads; the whole
+/// shape is in `spike/fixtures/myday_feed.json`.
+///
+/// The ID, the list and the title are required. Every other field is
+/// optional, so that a field Microsoft drops or nulls one day costs only
+/// that detail, and an enum value it adds is read as the default (S9).
+struct SubstrateTask: Decodable {
+    let id: String
+    let listID: String
+    let subject: String
+    let status: String?
+    let importance: String?
+    let committedDay: DateTimeTimeZone?
+    let committedOrder: DateTimeTimeZone?
+    let dueDate: DateTimeTimeZone?
+    let isReminderOn: Bool?
+    let reminderDateTime: DateTimeTimeZone?
+    let createdDateTime: DateTimeTimeZone?
+    let recurrence: NonNull?
+
+    enum CodingKeys: String, CodingKey {
+        case id = "Id"
+        case listID = "ParentFolderId"
+        case subject = "Subject"
+        case status = "Status"
+        case importance = "Importance"
+        case committedDay = "CommittedDay"
+        case committedOrder = "CommittedOrder"
+        case dueDate = "DueDate"
+        case isReminderOn = "IsReminderOn"
+        case reminderDateTime = "ReminderDateTime"
+        case createdDateTime = "CreatedDateTime"
+        case recurrence = "Recurrence"
+    }
+}
+
+extension TodoTask {
+    /// A task of the feed asked for `feedDay`.
+    ///
+    /// The feed returns the tasks whose `CommittedDay` is that day (S5). The
+    /// day is compared anyway, so that a task committed to another day is
+    /// never taken for one of today's My Day.
+    init(substrate task: SubstrateTask, feedDay: LocalDay) {
+        self.init(
+            id: task.id,
+            listID: task.listID,
+            title: task.subject,
+            isCompleted: Self.isCompleted(status: task.status),
+            importance: Importance(wireValue: task.importance),
+            // Substrate writes the calendar day itself (G12): read as is,
+            // where Graph needs the rule of decision 31.
+            dueDay: task.dueDate?.dayAsWritten,
+            reminderDate: task.reminderDateTime?.date,
+            isReminderOn: task.isReminderOn ?? false,
+            createdAt: task.createdDateTime?.date,
+            // An order that cannot be read is no order: the task goes with
+            // the unordered ones, after the others (§4.4).
+            myDayOrder: task.committedOrder?.date,
+            isRecurring: task.recurrence != nil,
+            // `CommittedDay` is UTC midnight of the calendar day (S4).
+            isInMyDay: task.committedDay?.dayAsWritten == feedDay
+        )
+    }
+}

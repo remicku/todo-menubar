@@ -1,0 +1,52 @@
+{
+  "Value": [
+    {
+      "Body": {
+        "Content": "",
+        "ContentType": "Text"
+      },
+      "BodyLastModifiedTime": null,
+      "DueDate": "2023-06-25",
+      "StartDateTime": null,
+      "ChangeKey": "fake-etag-0043",
+      "CommittedDay": "2026-11-14T00:00:00Z",
+      "CommittedOrder": "2026-11-15T00:10:46Z",
+      "CompletedDateTime": null,
+      "CreatedDateTime": "2022-09-28T21:08:22.3567914Z",
+      "CreatedWithLocalId": "fake-id-0046",
+      "DueDateTime": {
+        "DateTime": "2023-06-25T00:00:00.0000000",
+        "TimeZone": "UTC"
+      },
+      "Id": "fake-id-0047",
+      "UncommittedDue": false,
+      "IsIgnored": false,
+      "IsImported": false,
+      "IsReminderOn": false,
+      "LastModifiedDateTime": "2026-11-14T22:58:37.5191253Z",
+      "OrderDateTime": "2021-02-22T17:42:51.9565663Z",
+      "ParentFolderId": "fake-id-0001",
+      "PostponedDay": null,
+      "Recurrence": {
+        "RecurrenceType": "Weekly",
+        "CompletingWillTriggerAnotherRecurrence": true
+      },
+      "ReminderDateTime": null,
+      "Status": "NotStarted",
+      "Subject": "Task 7",
+      "Source": null,
+      "CreatedByRequestId": "fake-id-0048",
+      "AllExtensions": null,
+      "Importance": "Normal",
+      "CreatedByUser": {
+        "Id": "fake-id-0037",
+        "PrincipalName": null,
+        "DisplayName": null,
+        "SmtpAddress": null
+      },
+      "CompletedByUser": null,
+      "Categories": [],
+      "Sensitivity": "Normal"
+    }
+  ]
+}

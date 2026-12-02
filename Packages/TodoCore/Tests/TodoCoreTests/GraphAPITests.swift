@@ -111,9 +111,14 @@ private func list(_ number: Int) -> [String: Any] {
     return ["id": id, "displayName": "List \(number)", "wellknownListName": "none"]
 }
 
-/// A 200 answer whose body is a fixture of `Fixtures/`: a sanitized response
-/// saved by the M0 spike (`spike/README.md` describes each one).
+/// A 200 answer whose body is a fixture of `Fixtures/`.
 func fixtureResponse(_ name: String) throws -> HTTPResponse {
+    HTTPResponse(status: 200, headers: ["Content-Type": "application/json"], body: try fixtureData(name))
+}
+
+/// A fixture of `Fixtures/`: a sanitized response saved by the M0 spike
+/// (`spike/README.md` describes each one).
+func fixtureData(_ name: String) throws -> Data {
     let url = try #require(Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Fixtures"))
-    return HTTPResponse(status: 200, headers: ["Content-Type": "application/json"], body: try Data(contentsOf: url))
+    return try Data(contentsOf: url)
 }
