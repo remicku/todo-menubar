@@ -1,0 +1,15 @@
+// Config/App.xcconfig (committed). Attached to the project, for Debug and
+// Release (PLAN.md §5B B8), so the target sees every setting below.
+// Do not put a URL in a value: "//" starts a comment in this file format.
+
+// The app's display name, shown in the Finder, the Dock, ⌘Tab, Login Items and
+// "Quit …". This is the only place it is written (PLAN.md decision 22): the
+// target's Product Name is $(APP_DISPLAY_NAME), the Makefile reads it from here.
+APP_DISPLAY_NAME = TodoMenuBar
+
+// Per-developer values: empty here, filled in by Local.xcconfig (git-ignored,
+// template in Local.example.xcconfig). "#include?" stays silent when the file
+// is missing; `make build` checks for it and says what to do.
+MS_CLIENT_ID =
+DEVELOPMENT_TEAM =
+#include? "Local.xcconfig"
