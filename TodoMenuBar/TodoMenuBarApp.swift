@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// The app: an icon in the menu bar that opens the panel (PLAN.md §3.1).
+/// The app: an icon in the menu bar that opens the panel (PLAN.md §3.1), and a
+/// settings window (§3.3).
 ///
 /// There is no Dock icon and no main window. "Application is agent"
 /// (`LSUIElement`, set in the target's Info tab) keeps the app out of the Dock
-/// and ⌘Tab, and this scene is the only one.
+/// and ⌘Tab, except while the settings window is open
+/// (`SettingsWindowBehavior`).
 @main
 struct TodoMenuBarApp: App {
     var body: some Scene {
@@ -23,5 +25,18 @@ struct TodoMenuBarApp: App {
         // AppKit runs that panel as an "expanded interface session" and handles
         // its focus and its closing (PLAN.md M5, decision 7).
         .menuBarExtraStyle(.window)
+
+        // A plain window, opened from the panel's gear (PLAN.md decision 9).
+        Window("Settings", id: SettingsWindowBehavior.windowID) {
+            SettingsView()
+                // The view leaves the screen when its window closes.
+                .onDisappear(perform: SettingsWindowBehavior.didClose)
+        }
+        // SwiftUI would show the window at launch: the app shows only its icon.
+        .defaultLaunchBehavior(.suppressed)
+        // Nor does it reopen the window at launch because it was open at quit.
+        .restorationBehavior(.disabled)
+        // The window's size is the view's size, so it cannot be resized.
+        .windowResizability(.contentSize)
     }
 }

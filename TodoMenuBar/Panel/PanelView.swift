@@ -3,10 +3,10 @@ import TodoCore
 
 /// The panel that opens from the menu-bar icon (PLAN.md §3.1).
 ///
-/// Step 1.3 builds its frame only: the header with today's date, an empty area
-/// where the tasks will go, and the bottom bar, whose buttons do nothing yet.
-/// The tasks, the "remaining" count, the add field and the sync indicator come
-/// with M3 and M4.
+/// Steps 1.3 and 1.4 build its frame only: the header with today's date, an
+/// empty area where the tasks will go, and the bottom bar, where the gear opens
+/// the settings window and "Open To Do" does nothing yet. The tasks, the
+/// "remaining" count, the add field and the sync indicator come with M3 and M4.
 struct PanelView: View {
     /// Dates are written in the UI language, which macOS picked among the app's
     /// translations, and which can differ from the system language: on a German
@@ -17,6 +17,9 @@ struct PanelView: View {
         } ?? .current,
         calendar: .current
     )
+
+    /// Opens a window of one of the app's scenes by its identifier.
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(spacing: 0) {
@@ -54,7 +57,7 @@ struct PanelView: View {
             }
             Spacer()
             Button("Settings", systemImage: "gearshape") {
-                // Opens the settings window from step 1.4.
+                SettingsWindowBehavior.open(with: openWindow)
             }
             // The gear alone, as in the mockup; the title stays for VoiceOver
             // and appears as a tooltip.
