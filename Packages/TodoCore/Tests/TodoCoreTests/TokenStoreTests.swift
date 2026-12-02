@@ -4,8 +4,7 @@ import Testing
 // `@testable` reaches `KeychainTokenStore.itemQuery`, which is internal.
 @testable import TodoCore
 
-/// The stores are used through the protocol, as `AccessTokenProvider` will
-/// use them (step 2.3).
+/// The stores are used through the protocol, as `AccessTokenProvider` uses them.
 @Suite("Token store")
 struct TokenStoreTests {
     @Test("An empty store has no refresh token")
