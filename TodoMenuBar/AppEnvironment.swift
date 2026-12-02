@@ -11,10 +11,13 @@ import TodoCore
 final class AppEnvironment {
     /// Who is signed in. `nil` when no client ID is configured.
     let account: AccountStore?
+    /// Proves that both tokens work (step 2.5). `nil` with `account`.
+    let accessCheck: AccessCheck?
 
     init() {
         guard let configuration = AppConfig.oauth else {
             account = nil
+            accessCheck = nil
             return
         }
         // One of each for the whole app: the HTTP client owns its URLSession,
@@ -27,6 +30,7 @@ final class AppEnvironment {
         let tokens = AccessTokenProvider(client: client, store: store)
         let account = AccountStore(client: client, tokens: tokens, store: store)
         self.account = account
+        accessCheck = AccessCheck(graph: GraphAPI(http: http, tokens: tokens), tokens: tokens)
         // Checks the Keychain in the background; until then the account
         // shows what the last launch left.
         Task { await account.loadSavedAccount() }

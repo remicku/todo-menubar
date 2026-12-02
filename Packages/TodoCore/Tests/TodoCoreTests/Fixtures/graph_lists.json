@@ -1,0 +1,284 @@
+{
+  "value": [
+    {
+      "@odata.etag": "fake-etag-0001",
+      "displayName": "Tâches",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "defaultList",
+      "id": "fake-id-0001"
+    },
+    {
+      "@odata.etag": "fake-etag-0002",
+      "displayName": "List A",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0002"
+    },
+    {
+      "@odata.etag": "fake-etag-0003",
+      "displayName": "List B",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0003"
+    },
+    {
+      "@odata.etag": "fake-etag-0004",
+      "displayName": "List C",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0004"
+    },
+    {
+      "@odata.etag": "fake-etag-0005",
+      "displayName": "List D",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0005"
+    },
+    {
+      "@odata.etag": "fake-etag-0006",
+      "displayName": "List E",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0006"
+    },
+    {
+      "@odata.etag": "fake-etag-0007",
+      "displayName": "List F",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0007"
+    },
+    {
+      "@odata.etag": "fake-etag-0008",
+      "displayName": "List G",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0008"
+    },
+    {
+      "@odata.etag": "fake-etag-0009",
+      "displayName": "List H",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0009"
+    },
+    {
+      "@odata.etag": "fake-etag-0010",
+      "displayName": "List I",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0010"
+    },
+    {
+      "@odata.etag": "fake-etag-0011",
+      "displayName": "List J",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0011"
+    },
+    {
+      "@odata.etag": "fake-etag-0012",
+      "displayName": "List K",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0012"
+    },
+    {
+      "@odata.etag": "fake-etag-0013",
+      "displayName": "List L",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0013"
+    },
+    {
+      "@odata.etag": "fake-etag-0014",
+      "displayName": "List M",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0014"
+    },
+    {
+      "@odata.etag": "fake-etag-0015",
+      "displayName": "List N",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0015"
+    },
+    {
+      "@odata.etag": "fake-etag-0016",
+      "displayName": "List O",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0016"
+    },
+    {
+      "@odata.etag": "fake-etag-0017",
+      "displayName": "List P",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0017"
+    },
+    {
+      "@odata.etag": "fake-etag-0018",
+      "displayName": "List Q",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0018"
+    },
+    {
+      "@odata.etag": "fake-etag-0019",
+      "displayName": "List R",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0019"
+    },
+    {
+      "@odata.etag": "fake-etag-0020",
+      "displayName": "List S",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0020"
+    },
+    {
+      "@odata.etag": "fake-etag-0021",
+      "displayName": "List T",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0021"
+    },
+    {
+      "@odata.etag": "fake-etag-0022",
+      "displayName": "List U",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0022"
+    },
+    {
+      "@odata.etag": "fake-etag-0023",
+      "displayName": "List V",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0023"
+    },
+    {
+      "@odata.etag": "fake-etag-0024",
+      "displayName": "List W",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0024"
+    },
+    {
+      "@odata.etag": "fake-etag-0025",
+      "displayName": "List X",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0025"
+    },
+    {
+      "@odata.etag": "fake-etag-0026",
+      "displayName": "List Y",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0026"
+    },
+    {
+      "@odata.etag": "fake-etag-0027",
+      "displayName": "List Z",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0027"
+    },
+    {
+      "@odata.etag": "fake-etag-0028",
+      "displayName": "List AA",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0028"
+    },
+    {
+      "@odata.etag": "fake-etag-0029",
+      "displayName": "List AB",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0029"
+    },
+    {
+      "@odata.etag": "fake-etag-0030",
+      "displayName": "List AC",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0030"
+    },
+    {
+      "@odata.etag": "fake-etag-0031",
+      "displayName": "List AD",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0031"
+    },
+    {
+      "@odata.etag": "fake-etag-0032",
+      "displayName": "List AE",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0032"
+    },
+    {
+      "@odata.etag": "fake-etag-0033",
+      "displayName": "List AF",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0033"
+    },
+    {
+      "@odata.etag": "fake-etag-0034",
+      "displayName": "List AG",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "none",
+      "id": "fake-id-0034"
+    },
+    {
+      "@odata.etag": "fake-etag-0035",
+      "displayName": "Flagged Emails",
+      "isOwner": true,
+      "isShared": false,
+      "wellknownListName": "flaggedEmails",
+      "id": "fake-id-0035"
+    }
+  ]
+}

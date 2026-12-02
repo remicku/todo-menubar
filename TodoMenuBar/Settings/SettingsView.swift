@@ -12,12 +12,13 @@ import TodoCore
 struct SettingsView: View {
     /// `nil` when the app has no client ID (`AppEnvironment`).
     @Environment(AccountStore.self) private var account: AccountStore?
+    @Environment(AccessCheck.self) private var accessCheck: AccessCheck?
 
     var body: some View {
         Form {
             Section("Account") {
                 if let account {
-                    AccountRows(account: account)
+                    AccountRows(account: account, check: accessCheck)
                 } else {
                     NotConfiguredText()
                 }

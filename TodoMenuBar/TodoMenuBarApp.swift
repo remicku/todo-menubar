@@ -37,6 +37,7 @@ struct TodoMenuBarApp: App {
         Window("Settings", id: SettingsWindowBehavior.windowID) {
             SettingsView()
                 .environment(environment.account)
+                .environment(environment.accessCheck)
                 // The view leaves the screen when its window closes.
                 .onDisappear(perform: SettingsWindowBehavior.didClose)
         }
