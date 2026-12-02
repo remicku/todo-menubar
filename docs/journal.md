@@ -246,3 +246,35 @@ Verified from the command line: `make build`, `make test`, `make check` and `mak
 
 - Steps 1.3 and 1.5: the locale given to `DayText` must be the app's UI language (from `Bundle.main.preferredLocalizations`), not `Locale.current`. With a system language the app does not have, German for instance, the UI falls back to English but `Locale.current` is German, and a due line would read "Due gestern".
 - `LocalDay(date:calendar:)` traps (`preconditionFailure`) for a date outside years 1 to 9999. "Now" never is; step 3.1 must range-check dates parsed from Graph before turning them into days.
+
+## 2026-12-02 — Step 1.3, menu-bar icon and empty panel (Claude Code, Claude Opus 5.5)
+
+**Done.** The `MenuBarIcon` image set (the SVG of `PLAN.md` §3.4, template, vector data kept), `TodoMenuBarApp.swift` with one `MenuBarExtra` scene in `.window` style, and `Panel/PanelView.swift`: "My Day", today's date, an empty area, and a bottom bar whose two buttons do nothing yet. The template's `ContentView.swift` is deleted. `TodoCore` gains `Formatting/InterfaceLocale.swift` and five tests (24 tests in all). The owner checked by hand: no Dock icon, nothing in ⌘Tab, two shades in light and dark bars and when highlighted, a click opens the panel, a click outside and Esc close it.
+
+Verified from the command line: `make build`, `make test`, `make check`, `make check-signing` (entitlements unchanged); `assetutil` shows the image set compiled as a template, with 18 and 36 px rasters and the vector; the icon, drawn from the built app on a light, a dark and an accent background, has two shades; the status item's accessibility name is "My Day".
+
+**Where reality differed from the plan** (`PLAN.md` §3.4, M6, M14, M15 corrected or added):
+
+- *The SVG of §3.4 gave one shade only.* CoreSVG, which the asset compiler uses, ignores `stroke-opacity` when the stroke colour is inherited from `<svg>`, with no warning. Five spellings were drawn side by side: `opacity` on the path works, and so does `stroke-opacity` next to the path's own `stroke`. The icon uses `opacity="0.5"`.
+- *Without a label, VoiceOver reads the asset's name* ("MenuBarIcon"). The image now has the accessibility label "My Day", a string already in §3.5.
+- *Esc closes the panel with no code*, so the `.onExitCommand` fallback of the plan was not needed.
+- *The panel cannot be opened from a script.* `AXPress` on the status item returns success and opens nothing (M6), and the app owns no window that `CGWindowList` can see. The agent did not post a synthetic mouse click on the owner's screen; the panel checks were done by hand.
+
+**Choices.**
+
+- *The open point of step 1.2 about the date's locale is settled here, in `TodoCore`.* `Locale(interfaceLanguage:regionalSettings:)` takes the UI language (`Bundle.main.preferredLocalizations.first`) and the user's locale. When they speak the same language, the user's locale is returned unchanged. Otherwise the language and script are replaced and the rest is kept: region, clock, calendar, first weekday. An English UI in France then writes "13:00" and "Wednesday 2 December". The region lives in `Locale.Components.languageComponents`; replacing the whole `languageComponents` lost it (seen in a scratch test before writing the code).
+- *Until step 1.5 the panel is in English even on a French Mac, date included*: the bundle has no `.lproj` folder yet, so `preferredLocalizations` is `["en"]`. That is the intended behaviour: the date follows the UI.
+- *`Image(.menuBarIcon)` instead of `Image("MenuBarIcon")`.* Xcode generates the symbol from the asset catalog (`ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS`), so a typo is a compile error.
+- *The dead buttons are enabled, with empty actions*, so the owner sees them as they will look; disabled buttons would be greyed. The gear has the title "Settings", shown as a tooltip and read by VoiceOver.
+- *The header reads the day each time SwiftUI draws the panel.* Following midnight while the panel stays open is the sync engine's job (step 3.6, `NSCalendarDayChanged`).
+
+**Considered and rejected.**
+
+- *`Locale(identifier: preferredLocalizations.first)`*: two lines, but it drops the region, so an English UI in France would write "1:00 PM".
+- *Removing `AccentColor` and `AppIcon`* (template leftovers, journal of step 1.1). The target's build settings name both, so removing them means a project change in Xcode for no gain; an app icon is `PLAN.md` §9, item 6.
+- *A synthetic mouse click to open the panel and test Esc from the command line.* It takes over the owner's pointer and could click something else if the menu bar moved.
+
+**Open points.**
+
+- Step 1.4 creates `AppConfig.swift`; the computation of the date's locale, now in `PanelView`, can move next to it once a second view needs it.
+- Step 1.5: "My Day", "Open To Do" and "Settings" are the strings used so far (the first one twice: header and accessibility label).

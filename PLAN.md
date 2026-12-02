@@ -2,7 +2,7 @@
 
 Planning date: 2026-11-14. Machine checked that day: macOS 27.2.1, Xcode 27.2, Swift 6.4.2, Apple Silicon.
 Planner: Claude Fable 5.2. Implementer: Claude Fable 5.2 for M0, then Claude Opus, one step per session (see `CLAUDE.md`).
-Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A. Corrected on 2026-12-02 in step 1.1 with how Xcode 27.2 really creates a project (P3, P15, §5B), and in step 1.2 with how it links a local package (P17, B10).
+Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A. Corrected on 2026-12-02 in step 1.1 with how Xcode 27.2 really creates a project (P3, P15, §5B), in step 1.2 with how it links a local package (P17, B10), and in step 1.3 with the icon's SVG (§3.4, M14) and what the panel does (M6, M15).
 
 How to use this file: read §2 (decisions), validate the mockups in §3, do the manual setup in §5, then run the milestones in §6 in order. Tick each `- [ ]` when its acceptance criteria pass. Anything marked **[MANUAL]** needs you to click in Xcode or a web portal; everything else is done by the implementing model from the command line.
 
@@ -119,7 +119,7 @@ Decision log:
 | M3 | Without a profile, the only thing that expires is the Personal Team signing certificate (about 1 year). A forum case shows an app crashing with `Code Signature Invalid` at that point; a rebuild fixes it. Gatekeeper only applies to code moved between machines. | 🟡 (Apple DTS engineer) | [forum 705932][x-forum-free] |
 | M4 | `MenuBarExtra` with `.menuBarExtraStyle(.window)` shows a popover-like window; `LSUIElement` hides the Dock icon. There is no API for a right-click menu or for opening it from code. | ✅ | [MenuBarExtra][x-mbe] |
 | M5 | macOS 27 adds `NSStatusItem.expandedInterfaceDelegate` / `expandedInterfaceSession`. AppKit, not the app, decides when a status item's custom window opens, and it handles keyboard focus. "SwiftUI menu bar extras do a lot of this work for you." Dismiss with `expandedInterfaceSession?.cancel()`; the session also ends by itself when focus moves away. | ✅ | [WWDC26 session 289][x-wwdc289] |
-| M6 | On macOS 27 a `.window` MenuBarExtra can no longer be opened by simulating a click; there is no public API to begin a session. | 🟡 | [SimpleSimulatorManager PR 127][x-ssm] |
+| M6 | On macOS 27 a `.window` MenuBarExtra can no longer be opened by simulating a click; there is no public API to begin a session. Seen in step 1.3: the accessibility action `AXPress` on the status item returns success and opens nothing. | 🟡/🔍 | [SimpleSimulatorManager PR 127][x-ssm]; step 1.3 |
 | M7 | macOS 27 still has open `NSStatusItem` bugs (programmatic highlight, occlusion state). They affect hand-rolled status items more than `MenuBarExtra`. | 🟡 | [forum 836113][x-forum-27] |
 | M8 | `SettingsLink` / `openSettings` are unreliable from a menu-bar-only app, and reported broken on macOS 26. The working pattern is: switch to `.regular`, activate, show the window, switch back to `.accessory` on close. | 🟡 | [steipete, 2025][x-steipete] |
 | M9 | [KeyboardShortcuts][x-ks] registers global shortcuts through Carbon hot keys: no permission prompt, sandbox-compatible, SwiftUI recorder, stores in UserDefaults. README lists version 3.1.0. | ✅ (README) | [KeyboardShortcuts][x-ks] |
@@ -127,6 +127,8 @@ Decision log:
 | M11 | The To Do Mac app is installed here: bundle ID `com.microsoft.to-do-mac`, version 2.177, URL scheme `ms-to-do`. `ms-to-do://tasks/{id}` (with or without `/details`) opens the app but not the task. `ms-to-do://search/{text}` opens the app's search with that text. `https://to-do.live.com/tasks/id/{id}/details` opens the exact task in a browser that is already signed in. No AppleScript dictionary; Microsoft documents no deep links. | 🔍 | `Info.plist`, `strings`, M0 E10 |
 | M12 | No code-signing identity existed on this Mac at planning time (`security find-identity` returned 0). Xcode created an "Apple Development" certificate during the project setup of step 1.1, before any build, so `xcodebuild` signs from the command line without `-allowProvisioningUpdates`. | 🔍 | this Mac, step 1.1 |
 | M13 | The project folder is **not a git repository** yet, despite the brief. | 🔍 | this Mac |
+| M14 | Asset catalogs draw SVG with CoreSVG, which **ignores `stroke-opacity` when the stroke colour is inherited** from the `<svg>` element: the stroke comes out opaque, without any warning. `opacity` on the path works, and so does `stroke-opacity` next to the path's own `stroke`. An image set with "preserve vector data" and the template intent compiles to 18 and 36 px grey rasters plus the vector. | 🔍 | step 1.3 |
+| M15 | The `.window` panel of `MenuBarExtra` closes on Esc and on a click outside with no code in the app. The status item's accessibility name is the image's asset name ("MenuBarIcon") unless the label sets one. | 🔍 | step 1.3 |
 
 ### 1.5 Project configuration, localization, publishing
 
@@ -308,17 +310,17 @@ One pane, no tabs. Not resizable. The Quit button shows the app's name, read fro
 
 ### 3.4 Menu-bar icon
 
-Two round-capped strokes, no background, template image. Draft source (18 × 18 pt, tune by eye in step 1.3):
+Two round-capped strokes, no background, template image. Source as shipped in step 1.3 (18 × 18 pt), in `TodoMenuBar/Assets.xcassets/MenuBarIcon.imageset/`:
 
 ```svg
 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18"
      fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round">
-  <path d="M3.4 9.8 L6.9 13.3" stroke-opacity="0.5"/>
+  <path d="M3.4 9.8 L6.9 13.3" opacity="0.5"/>
   <path d="M6.9 13.3 L14.8 4.9"/>
 </svg>
 ```
 
-A template image keeps only the alpha channel, so the two opacities become two shades in light, dark and highlighted menu bars. The optional count is a `Text` next to the image.
+A template image keeps only the alpha channel, so the two opacities become two shades in light, dark and highlighted menu bars. The short stroke uses `opacity`, not `stroke-opacity`, which the asset compiler ignores here (M14). The optional count is a `Text` next to the image.
 
 ### 3.5 Strings (English base → French)
 
@@ -408,7 +410,7 @@ The French addresses the user as "vous" (your choice), and uses the infinitive f
 ├── Packages/TodoCore/              pure logic: no SwiftUI, no AppKit, no user-visible string
 │   ├── Sources/TodoCore/
 │   │   ├── Models/                 TodoTask, TaskList, LocalDay, TodaySnapshot, SyncStatus
-│   │   ├── Formatting/             DayText: system formatters with an injected locale
+│   │   ├── Formatting/             DayText: system formatters with an injected locale; InterfaceLocale
 │   │   ├── Auth/                   PKCE, OAuthClient, TokenStore, AccessTokenProvider
 │   │   ├── Net/                    HTTPClient, RetryPolicy, GraphAPI, GraphDTO
 │   │   ├── Substrate/              SubstrateAPI, SubstrateDTO   ← all undocumented code
@@ -567,6 +569,7 @@ Rules: no string literal contains the app's name. UI strings that need it use `%
 
 - One catalog, `TodoMenuBar/Localizable.xcstrings`: source language English, plus French. The key is the English text. `Text("…")` literals are localized by SwiftUI; elsewhere use `String(localized:)`. Add a `comment:` when the meaning is not obvious from the text.
 - Counts use plural variants in the catalog (`%lld remaining`), never `count == 1 ? … : …` in code.
+- Dates are formatted in the UI language, not the system language: `Locale(interfaceLanguage:regionalSettings:)` (in `TodoCore`), given `Bundle.main.preferredLocalizations.first` and `.current`, keeps the user's region and preferences. On a system language the app has no translation for, the UI falls back to English and `Locale.current` would write "Due gestern".
 - `scripts/check_strings.py` (run by `make check`) fails when a key has no French translation or is marked new, stale or needs-review.
 - Xcode updates the catalog on build (P5). From the command line, step 1.5 finds out whether `xcodebuild` does too; if not, `make strings` runs `xcrun xcstringstool sync` on the `.stringsdata` files of the build (P6).
 - To see a language without changing the system: `make run L=fr` or `make run L=en` (passes `-AppleLanguages`).
@@ -721,10 +724,10 @@ Learning notes: `App`/`Scene`, `MenuBarExtra`, asset catalogs, activation policy
   - `Makefile`: `test` now always runs the package; drop the "nothing to test" branch of step 1.1.
   - Tests: Paris at 00:30 gives the local day, not the UTC day; DST change days; parsing `2026-11-14`, `2026-11-14T00:00:00Z`, garbage. `DayText` in `en_US` and `fr_FR`: the header contains that language's month name, and −1, 0, +1 days give "yesterday, today, tomorrow" and "hier, aujourd’hui, demain".
   - Check: `make test` passes; `make build` still passes with the package linked.
-- [ ] **1.3 Menu-bar icon and empty panel.**
-  - Files: `Assets.xcassets/MenuBarIcon.imageset/` (SVG from §3.4, template, preserve vector data), `TodoMenuBarApp.swift`, `Panel/PanelView.swift`.
-  - `MenuBarExtra { PanelView() } label: { Image("MenuBarIcon") }` with `.menuBarExtraStyle(.window)`. `PanelView` shows the header with today's date and the bottom bar with dead buttons.
-  - Check: no Dock icon, no app in ⌘Tab; the icon shows two shades in a light and a dark menu bar and when highlighted; a click opens the panel; a click outside and Esc both close it. If Esc does not close it, try `@Environment(\.dismiss)` on `.onExitCommand`; if that fails too, note it for 6.1.
+- [x] **1.3 Menu-bar icon and empty panel.**
+  - Files: `Assets.xcassets/MenuBarIcon.imageset/` (SVG from §3.4, template, preserve vector data), `TodoMenuBarApp.swift`, `Panel/PanelView.swift`; `ContentView.swift` of the template deleted. Added: `TodoCore/Formatting/InterfaceLocale.swift` and its tests, for the locale of the header date (§4.8).
+  - `MenuBarExtra { PanelView() } label: { Image(.menuBarIcon) }` (asset symbol generated by Xcode) with an accessibility label (M15) and `.menuBarExtraStyle(.window)`. `PanelView` shows the header with today's date and the bottom bar with dead buttons.
+  - Check: no Dock icon, no app in ⌘Tab; the icon shows two shades in a light and a dark menu bar and when highlighted; a click opens the panel; a click outside and Esc both close it. Esc closes it with no extra code (M15); the panel cannot be opened from a script (M6), so these checks are by hand.
 - [ ] **1.4 Settings window and Dock behaviour.**
   - Files: `Settings/SettingsView.swift`, `Settings/SettingsWindowBehavior.swift`, `AppConfig.swift` (`displayName`, read from the bundle), `TodoMenuBarApp.swift`.
   - `Window("Settings", id: "settings")` with `.defaultLaunchBehavior(.suppressed)`, `.restorationBehavior(.disabled)`, `.windowResizability(.contentSize)`. The gear button sets `.regular`, activates the app, calls `openWindow(id:)`. On window close, back to `.accessory`. Layout of §3.3 with inert controls; the Quit button works and shows the app's name through `AppConfig.displayName`.
