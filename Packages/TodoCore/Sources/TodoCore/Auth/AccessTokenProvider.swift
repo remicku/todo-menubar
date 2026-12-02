@@ -19,8 +19,9 @@ import Foundation
 ///   both send the same token, and whichever finished last would decide which
 ///   new token stays in the store. In a row, the second reads what the first
 ///   saved.
-/// - **Signing out waits its turn too**, so a refresh that was already out can
-///   never write its new refresh token after the item was deleted.
+/// - **Signing in and out wait their turn too**, so a refresh that was
+///   already out can never write its new refresh token after the item was
+///   deleted, or over the token of a new sign-in.
 ///
 /// Errors pass through as they come: `OAuthError` from the token endpoint,
 /// `URLError` when there is no network (the app is offline, not signed out),
@@ -42,13 +43,13 @@ public actor AccessTokenProvider {
     /// wants the same API joins it.
     private var refreshes: [APIResource: Task<AccessToken, any Error>] = [:]
     /// Waits until the last operation on the store has finished. Each new
-    /// operation (a refresh, a sign-out) starts by calling it, so they run in
-    /// the order they were asked for, one at a time. See `enqueue`.
+    /// operation (a refresh, a sign-in, a sign-out) starts by calling it, so
+    /// they run in the order they were asked for, one at a time. See `enqueue`.
     private var waitForQueue: (@Sendable () async -> Void)?
-    /// Goes up by one at each sign-out. A refresh remembers the number it
-    /// started with: if it has changed when the answer comes back, the answer
-    /// belongs to an account that is gone, and it is dropped. Not private, so
-    /// that a test can wait for a sign-out to have begun.
+    /// Goes up by one at each sign-in and sign-out. A refresh remembers the
+    /// number it started with: if it has changed when the answer comes back,
+    /// the answer belongs to a session that is over, and it is dropped. Not
+    /// private, so that a test can wait for a sign-out to have begun.
     private(set) var session = 0
 
     /// - Parameters:
@@ -85,6 +86,29 @@ public actor AccessTokenProvider {
     /// - Throws: the same errors as `token(for:)`.
     public func forceRefresh(_ resource: APIResource) async throws -> AccessToken {
         try await refresh(resource)
+    }
+
+    /// Starts a new session with the tokens of a sign-in: stores its refresh
+    /// token, and keeps its access token.
+    ///
+    /// The tokens of the previous session are forgotten at once: they may
+    /// belong to another account. The refresh token is stored through the
+    /// queue, after any refresh still under way, so that such a refresh can
+    /// never write the previous session's token over this one: the provider
+    /// is the only writer of the store.
+    ///
+    /// - Throws: the store's error if the refresh token could not be stored;
+    ///   `CancellationError` if the account signed out meanwhile.
+    public func signIn(with signIn: SignIn) async throws {
+        session += 1
+        cache = [:]
+        refreshes = [:]
+        let session = self.session
+        try await enqueue { try await self.store.save(signIn.refreshToken) }.value
+        guard session == self.session else { throw CancellationError() }
+        // Kept only once the refresh token is stored: the app is not signed
+        // in until then.
+        cache[signIn.accessToken.resource] = signIn.accessToken
     }
 
     /// Forgets every access token and deletes the refresh token from the store.

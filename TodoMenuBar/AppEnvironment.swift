@@ -1,0 +1,34 @@
+import Foundation
+import TodoCore
+
+/// Builds the app's long-lived objects from `TodoCore` once, at launch, and
+/// wires them together (PLAN.md §4.1, §4.2).
+///
+/// Without a usable client ID (`AppConfig.oauth` is `nil`) nothing that talks
+/// to Microsoft is built: the app shows "No client ID configured" and has no
+/// way to send a request (§4.3).
+@MainActor
+final class AppEnvironment {
+    /// Who is signed in. `nil` when no client ID is configured.
+    let account: AccountStore?
+
+    init() {
+        guard let configuration = AppConfig.oauth else {
+            account = nil
+            return
+        }
+        // One of each for the whole app: the HTTP client owns its URLSession,
+        // and the token provider must be the only one that writes the
+        // Keychain item.
+        let http = URLSessionHTTPClient()
+        let client = OAuthClient(configuration: configuration, http: http)
+        // The item's service is the bundle identifier (decision 22).
+        let store = KeychainTokenStore(service: AppConfig.bundleIdentifier)
+        let tokens = AccessTokenProvider(client: client, store: store)
+        let account = AccountStore(client: client, tokens: tokens, store: store)
+        self.account = account
+        // Checks the Keychain in the background; until then the account
+        // shows what the last launch left.
+        Task { await account.loadSavedAccount() }
+    }
+}

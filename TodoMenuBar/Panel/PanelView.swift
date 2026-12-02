@@ -3,10 +3,11 @@ import TodoCore
 
 /// The panel that opens from the menu-bar icon (PLAN.md §3.1).
 ///
-/// Steps 1.3 and 1.4 build its frame only: the header with today's date, an
-/// empty area where the tasks will go, and the bottom bar, where the gear opens
-/// the settings window and "Open To Do" does nothing yet. The tasks, the
-/// "remaining" count, the add field and the sync indicator come with M3 and M4.
+/// Steps 1.3 and 1.4 build its frame: the header with today's date, the area
+/// where the tasks will go, and the bottom bar, where the gear opens the
+/// settings window and "Open To Do" does nothing yet. Step 2.4 fills the area
+/// when nobody is signed in. The tasks, the "remaining" count, the add field
+/// and the sync indicator come with M3 and M4.
 struct PanelView: View {
     /// Dates are written in the UI language, which macOS picked among the app's
     /// translations, and which can differ from the system language: on a German
@@ -21,17 +22,45 @@ struct PanelView: View {
     /// Opens a window of one of the app's scenes by its identifier.
     @Environment(\.openWindow) private var openWindow
 
+    /// `nil` when the app has no client ID (`AppEnvironment`).
+    @Environment(AccountStore.self) private var account: AccountStore?
+
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
-            // The task list goes here (step 3.7).
-            Color.clear
+            content
+                .frame(maxWidth: .infinity)
                 .frame(height: 160)
             Divider()
             bottomBar
         }
         .frame(width: 340)
+    }
+
+    /// The list area: the tasks once signed in, otherwise what to do first
+    /// (PLAN.md §3.1, "Signed out").
+    @ViewBuilder
+    private var content: some View {
+        switch account?.state {
+        case .signedIn:
+            // The task list goes here (step 3.7).
+            Color.clear
+        case .signedOut, .signingIn:
+            VStack(spacing: 12) {
+                Text("Sign in with your personal Microsoft account.")
+                    .multilineTextAlignment(.center)
+                // Signing in happens in the settings window, where the sign-in
+                // sheet has a window to open over.
+                Button("Sign In…") {
+                    SettingsWindowBehavior.open(with: openWindow)
+                }
+            }
+            .padding(.horizontal, 24)
+        case nil:
+            NotConfiguredText()
+                .padding(.horizontal, 24)
+        }
     }
 
     private var header: some View {
