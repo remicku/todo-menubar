@@ -27,3 +27,12 @@ jobs:
       - run: >-
           xcodebuild -project TodoMenuBar.xcodeproj -scheme TodoMenuBar
           -destination 'platform=macOS' -quiet CODE_SIGNING_ALLOWED=NO build
+
+  test:
+    # The logic tests of the TodoCore package (make test), on GitHub's
+    # macOS runner with Xcode 27.
+    name: make test
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7
+      - run: make test
