@@ -1,0 +1,130 @@
+import Foundation
+
+/// What a failed request to Graph or Substrate means for what comes next
+/// (PLAN.md §4.4, §4.5, §4.6): the rules every caller shares, as pure functions.
+///
+/// Nothing here waits or sends anything. `AuthorizedClient` reads the
+/// server's `Retry-After` into the error it throws; the sync engine (step 3.6)
+/// and the outbox (step 4.4) decide when to try again, from the kind of the
+/// failure and that wait.
+public enum RetryPolicy {
+    /// The longest wait the app takes from `Retry-After`. A server may ask for
+    /// more; the app tries again after a minute anyway, so that a wrong value
+    /// can never stop it for long (PLAN.md step 3.2).
+    public static let maximumRetryAfter: Duration = .seconds(60)
+
+    /// The three kinds of failure of PLAN.md §4.4 and §4.6, and cancellation,
+    /// which is not a failure.
+    public enum FailureKind: Sendable, Equatable {
+        /// Try again later: the network, a timeout, Microsoft busy or down
+        /// (408, 429, 5xx). `retryAfter` is the wait the server asked for, if
+        /// it asked; otherwise the caller's own backoff applies (§4.5). Never
+        /// counts toward the fallback of §4.4, and never drops a write.
+        case transient(retryAfter: Duration?)
+        /// A retry will not help: the API refused the request (4xx), or
+        /// answered something the app cannot read. Three of these in a row
+        /// on the My Day feed switch to the fallback (§4.4); a write is
+        /// dropped and its row shows the error (§4.6).
+        case structural
+        /// Only a sign-in helps: the API refused a fresh token, Microsoft no
+        /// longer accepts the refresh token, or nobody is signed in. The app
+        /// shows "Sign-in required" and keeps queued writes (§4.3, §4.6).
+        case auth
+        /// Not a failure: the work was abandoned. The task was cancelled, or
+        /// the account signed out while a token was being refreshed. Drop it
+        /// without a word.
+        case cancelled
+    }
+
+    /// The kind of failure behind `error`, whatever threw it: an API client
+    /// (`APIError`, `DecodingError`), the token provider (`OAuthError`,
+    /// `CancellationError`), or the network (`URLError`).
+    ///
+    /// An error the app does not know (a Keychain that cannot be read, for
+    /// instance) counts as transient: retrying costs one request a few
+    /// minutes later, while calling it structural could drop a write or
+    /// switch the panel to the fallback for a local hiccup.
+    public static func classify(_ error: any Error) -> FailureKind {
+        switch error {
+        case let error as APIError:
+            switch error {
+            case .status(let status, let retryAfter):
+                return classify(status: status, retryAfter: retryAfter)
+            case .invalidResponse, .untrustedHost:
+                return .structural
+            }
+        case is DecodingError:
+            // An answer of the wrong shape: the API changed (§4.4).
+            return .structural
+        case let error as OAuthError:
+            switch error {
+            case .reauthenticationRequired, .notSignedIn:
+                return .auth
+            // Only a sign-in throws these, never a refresh; a sign-in is
+            // what they ask for anyway.
+            case .accessDenied, .stateMismatch, .notPersonalAccount:
+                return .auth
+            case .temporarilyUnavailable:
+                return .transient(retryAfter: nil)
+            // The sign-in server answered 200 with something unreadable. It
+            // serves both APIs, so this says nothing about the API itself.
+            case .invalidResponse:
+                return .transient(retryAfter: nil)
+            // `invalid_scope`, `invalid_client`…: the request or the app
+            // registration needs a fix, which a retry does not bring (A9).
+            case .rejected:
+                return .structural
+            }
+        case let error as URLError:
+            // URLSession cancels its request when the task that awaits it is
+            // cancelled. Every other `URLError` means that no answer came:
+            // offline, a timeout, a TLS failure.
+            return error.code == .cancelled ? .cancelled : .transient(retryAfter: nil)
+        case is CancellationError:
+            return .cancelled
+        default:
+            return .transient(retryAfter: nil)
+        }
+    }
+
+    /// The kind of an HTTP error status. A 401 reaches this point only after
+    /// `AuthorizedClient` has retried with a new token.
+    static func classify(status: Int, retryAfter: Duration?) -> FailureKind {
+        switch status {
+        case 401:
+            .auth
+        // 408 is a server tired of waiting for the request; 429 is
+        // throttling (G9); 5xx is the server's own fault.
+        case 408, 429, 500...599:
+            .transient(retryAfter: retryAfter)
+        // 400, 403, 404, 410 and the other 4xx; also a 3xx, since the app
+        // follows no redirect (step 2.1) and Microsoft's APIs send none.
+        default:
+            .structural
+        }
+    }
+
+    /// Reads a `Retry-After` value (RFC 9110 §10.2.3): a number of seconds,
+    /// or an HTTP date.
+    ///
+    /// The date is read with Foundation's `Date.HTTPFormatStyle`, which takes
+    /// the usual form only (`Fri, 15 Jan 2027 08:00:30 GMT`), not the two
+    /// obsolete ones the RFC also lists (PLAN.md P21). An unread value means
+    /// no wait was asked for: the caller's own backoff then applies, which is
+    /// safe.
+    ///
+    /// - Returns: the wait from `now`, between zero (a date already past) and
+    ///   `maximumRetryAfter`; `nil` when the value is neither form.
+    static func retryAfter(_ value: String, now: Date) -> Duration? {
+        let value = value.trimmingCharacters(in: .whitespaces)
+        if !value.isEmpty, value.allSatisfy({ ("0"..."9").contains($0) }) {
+            // More digits than an `Int` holds is still a number of seconds:
+            // a very long wait, which the cap cuts to a minute.
+            guard let seconds = Int(value) else { return maximumRetryAfter }
+            return min(.seconds(seconds), maximumRetryAfter)
+        }
+        guard let date = try? Date(value, strategy: Date.HTTPFormatStyle()) else { return nil }
+        let wait = Duration.seconds(date.timeIntervalSince(now))
+        return min(max(wait, .zero), maximumRetryAfter)
+    }
+}
