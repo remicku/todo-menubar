@@ -1,8 +1,8 @@
 import Foundation
 
 /// Sends requests to Graph and Substrate with the access token of that API
-/// (PLAN.md §4.2, §4.7). The API clients (`GraphAPI`, and `SubstrateAPI`
-/// from step 3.3) reach the network through it and through nothing else.
+/// (PLAN.md §4.2, §4.7). The API clients, `GraphAPI` and `SubstrateAPI`,
+/// reach the network through it and through nothing else.
 ///
 /// - **The token goes to its own API's host only, over HTTPS**:
 ///   `graph.microsoft.com` for Graph, `substrate.office.com` for Substrate.
@@ -12,9 +12,9 @@ import Foundation
 ///   token good, and the API refused it: revoked, or minted before a change of
 ///   consent. A second 401 is not about the token's age, and is reported.
 /// - **Any status other than 2xx is thrown as `APIError.status`**, with the
-///   wait that `Retry-After` asks for on a 429 or a 503. The client does not
-///   wait itself: the caller's schedule does (step 3.6), and a request never
-///   holds its caller for a minute.
+///   wait that `Retry-After` asks for on a 429 or a 503, and Microsoft's error
+///   code. The client does not wait itself: the caller's schedule does (step
+///   3.6), and a request never holds its caller for a minute.
 /// - Errors of the network (`URLError`) and of the token provider
 ///   (`OAuthError`, `CancellationError`) pass through as they are.
 ///   `RetryPolicy.classify` sorts all of them.
@@ -55,7 +55,7 @@ public struct AuthorizedClient: Sendable {
             response = try await send(request, with: tokens.forceRefresh(resource))
         }
         guard (200..<300).contains(response.status) else {
-            throw APIError.status(response.status, retryAfter: retryAfter(in: response))
+            throw APIError.status(response.status, retryAfter: retryAfter(in: response), code: errorCode(in: response))
         }
         return response
     }
@@ -83,6 +83,30 @@ public struct AuthorizedClient: Sendable {
         else { return nil }
         return RetryPolicy.retryAfter(value, now: now())
     }
+
+    /// Microsoft's code for the error, read from the body both APIs send with
+    /// an error status: `{"error": {"code": "invalidRequest", "message": "…"}}`
+    /// (PLAN.md S9). `nil` when the body is not that, such as the plain text
+    /// of a proxy.
+    ///
+    /// The message is not kept. It is English text for developers, which the
+    /// app never shows (decision 18), and Substrate's can quote the path of
+    /// the request ("Endpoint not supported: v1/myDayFeed"), which holds list
+    /// and task IDs in the write of step 4.3 (S9).
+    private func errorCode(in response: HTTPResponse) -> String? {
+        try? JSONDecoder().decode(ErrorBody.self, from: response.body).error.code
+    }
+}
+
+/// The error body of Graph and Substrate, reduced to the code. The token
+/// endpoint writes another shape (`{"error": "invalid_grant"}`, A9), which
+/// `OAuthClient` reads; here it gives no code.
+private struct ErrorBody: Decodable {
+    struct Detail: Decodable {
+        let code: String?
+    }
+
+    let error: Detail
 }
 
 extension APIResource {
@@ -103,8 +127,11 @@ public enum APIError: Error, Equatable, Sendable {
     /// The API answered with this status, which is not 2xx. A 401 comes here
     /// only after the retry with a new token. `retryAfter` is the wait that a
     /// 429 or a 503 asked for with `Retry-After`, at most a minute; `nil`
-    /// without one.
-    case status(Int, retryAfter: Duration? = nil)
+    /// without one. `code` is Microsoft's name for the error, such as
+    /// `invalidRequest` or `activityLimitReached` (G15, S9), when the body
+    /// gives one: it says more in a log than the status alone. What the app
+    /// does next depends on the status only (`RetryPolicy`).
+    case status(Int, retryAfter: Duration? = nil, code: String? = nil)
     /// The answer is not the JSON the app expects.
     case invalidResponse
     /// The URL is not HTTPS on the API's own host: the request was not sent,

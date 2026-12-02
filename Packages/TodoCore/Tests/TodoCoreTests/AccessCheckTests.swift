@@ -65,6 +65,11 @@ struct AccessCheckTests {
         let error = URLError(.notConnectedToInternet, userInfo: [NSURLErrorFailingURLErrorKey: url])
         #expect(AccessCheck.summary(of: error) == "URLError -1009")
         #expect(AccessCheck.summary(of: OAuthError.reauthenticationRequired) == "reauthenticationRequired")
-        #expect(AccessCheck.summary(of: APIError.status(503)) == "status(503, retryAfter: nil)")
+        #expect(AccessCheck.summary(of: APIError.status(503)) == "status(503, retryAfter: nil, code: nil)")
+        // Microsoft's error code is an identifier, not the message (S9).
+        #expect(
+            AccessCheck.summary(of: APIError.status(429, code: "activityLimitReached"))
+                == #"status(429, retryAfter: nil, code: Optional("activityLimitReached"))"#
+        )
     }
 }
