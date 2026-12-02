@@ -24,6 +24,9 @@ let package = Package(
         .testTarget(
             name: "TodoCoreTests",
             dependencies: ["TodoCore"],
+            // Sanitized API answers from the M0 spike (spike/fixtures/),
+            // read with `Bundle.module`.
+            resources: [.copy("Fixtures")],
             swiftSettings: [
                 .enableUpcomingFeature("ApproachableConcurrency"),
             ]

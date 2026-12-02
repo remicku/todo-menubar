@@ -3,12 +3,14 @@ import SwiftUI
 import TodoCore
 
 /// The rows of the settings' Account section (PLAN.md §3.3): the address of
-/// the signed-in account and Sign Out, or Sign In… when signed out, and what
-/// went wrong with the last attempt.
+/// the signed-in account, how many lists it has, and Sign Out; or Sign In…
+/// when signed out; and what went wrong with the last attempt.
 struct AccountRows: View {
     /// `@Observable`: reading `state` and `problem` in `body` is enough for
     /// SwiftUI to redraw the rows when they change.
     let account: AccountStore
+    /// Counts the lists once signed in, as proof that the tokens work (step 2.5).
+    let check: AccessCheck?
 
     /// Opens the sign-in sheet over this view's window.
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
@@ -17,11 +19,24 @@ struct AccountRows: View {
         switch account.state {
         case .signedIn(let username):
             LabeledContent("Microsoft account") {
-                // An address is data, not text to translate.
-                if let username {
-                    Text(verbatim: username)
-                        .textSelection(.enabled)
+                VStack(alignment: .trailing, spacing: 2) {
+                    // An address is data, not text to translate.
+                    if let username {
+                        Text(verbatim: username)
+                            .textSelection(.enabled)
+                    }
+                    if let listCount = check?.listCount {
+                        // An `Int` in the text gives the key "%lld lists", whose
+                        // plural forms are in the string catalog.
+                        Text("\(listCount) lists", comment: "How many lists the Microsoft To Do account has, built-in ones included.")
+                            .foregroundStyle(.secondary)
+                    }
                 }
+            }
+            // Runs when the row appears: when the settings open signed in, and
+            // right after a sign-in. SwiftUI cancels it if the row goes away.
+            .task {
+                await check?.run()
             }
             Button("Sign Out") {
                 Task { await account.signOut() }
