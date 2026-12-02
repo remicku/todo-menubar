@@ -296,3 +296,35 @@ Verified from the command line: `make build`, `make test`, `make check`, `make c
 - *The logo's shadow* on the short bar along the long one: invisible at 18 pt and impossible in a template image.
 
 **Open points.** The icon now reproduces the shape of Microsoft's logo in one colour. Fine for personal use; if the repository goes public (§5D), decide whether to keep it, given the "unofficial, not affiliated" notice of decision 25.
+
+## 2026-12-02 — Step 1.4, settings window and Dock behaviour (Claude Code, Claude Opus 5.5)
+
+**Done.** `AppConfig.swift` (`displayName`, read from the bundle), `Settings/SettingsWindowBehavior.swift` (opens the window, switches the activation policy), `Settings/SettingsView.swift` (the layout of `PLAN.md` §3.3 with inert controls; Quit works and reads "Quit <app name>"), a `Window` scene in `TodoMenuBarApp.swift`, and the panel's gear wired to it. No change to `TodoCore` (24 tests). The owner checked by hand: the gear opens the window in front of the other apps and the panel closes; the Dock icon and the ⌘Tab entry are there while it is open and leave when it closes; a second click on the gear keeps one window; nothing opens at launch; Quit quits.
+
+Verified from the command line: `make build`, `make test`, `make check`, `make check-signing` (entitlements unchanged). The real build launches as an agent with no window. A scratch copy of the project (in the session's scratch folder, deleted afterwards), whose label opened the settings at launch twice, showed: one window after two opens; the app `Foreground` while it is open and `UIElement` again once it is closed through its close button (Accessibility `AXPress`, aimed at the app's own window only); a second open after the close brings it back; zoom disabled, size not settable (`PLAN.md` M16). The layout was drawn off-screen (an `NSHostingView` in a window that is never shown, `cacheDisplay` to a PNG), in light and dark, and once with the longest French strings of §3.5 to check that they fit in 460 pt.
+
+**Where reality differed from the plan** (`PLAN.md` M16 added, §3.3 completed):
+
+- *`NSApp.activate()` does not bring the app forward when no user action is behind it.* From the scratch copy's launch timer, the other app stayed in front while the window appeared. From the gear, the click is the user's own, which is the case cooperative activation is meant to allow, and the owner's check confirmed that the window comes to the front. Only a check by hand could tell, because the panel cannot be opened from a script (M6).
+- *A grouped form draws toggles as switches* and puts the two radio buttons of "Today's tasks" side by side when they fit, one above the other, under their label, when they do not (the French ones do not). The sketch of §3.3 shows checkboxes and a stacked pair; the platform's default is kept.
+
+**Choices.**
+
+- *A grouped form*, the look of System Settings, rather than the classic two-column form (`.formStyle(.columns)`). Drawn side by side, the column form needs hand-made section titles and separators to be readable; the grouped one has them.
+- *Inert means bound to a constant* (`.constant(true)`): a click leaves the control as it is, so nothing pretends to work. The values shown are the future defaults: "Include tasks due today" on (decision 24), "Show completed tasks" on, the count off, "Open at login" off (the app is not registered).
+- *The account row shows the signed-out state*, a "Sign In…" button: it is the app's real state until step 2.4. The sketch's address would be made up.
+- *The shortcut is shown as text*, `⌃⌥T` with `Text(verbatim:)` so that key symbols stay out of the string catalog; the recorder comes in step 5.1. "Last sync" shows a dash until step 6.3, also verbatim.
+- *The window comes back to `.accessory` from `onDisappear`* on its content, not from `NSWindow.willCloseNotification`: one modifier, no AppKit window to find, and the scratch copy showed that it runs on close.
+- *No delays and no hidden helper window*, unlike the article behind M8. Its workarounds are for the `Settings` scene and `openSettings`, which need a SwiftUI tree; the gear is inside the panel's tree and opens a plain `Window` with `openWindow`.
+- *`AppConfig.displayName` reads `CFBundleDisplayName`, then `CFBundleName`*: the second is the product name, `$(APP_DISPLAY_NAME)`; the first would win in the Finder if it were ever set (P4). Rendered in the off-screen harness, the Quit button showed the harness's own name, so the value really comes from the bundle.
+- *The date's locale stays in `PanelView`* (open point of step 1.3): the settings window shows no date yet.
+
+**Considered and rejected.**
+
+- *`NSApp.activate(ignoringOtherApps: true)`*, deprecated since macOS 14, or calling `orderFrontRegardless()` on the window. Not needed: the window comes to the front from the gear. If a later macOS changes that, `PLAN.md` step 1.4 names the next fallback (an `NSWindow` owned by `SettingsWindowBehavior`).
+- *A launch argument that opens the settings at launch*, to test from the command line. A debug-only feature in the app for one check; the scratch copy did the same without touching the repository.
+- *Closing the panel explicitly (`dismiss`) when the gear is pressed.* The panel ends its session when focus leaves it (M5, M15), and the owner saw it close by itself.
+
+**Open points.**
+
+- Step 1.5: the strings added here are "Settings" (window title, already used by the gear), "Account", "Microsoft account", "Sign In…", "Display", "Today's tasks", "My Day (To Do)", "Due today and overdue", "New tasks go to", "Tasks", "Include tasks due today", "Show completed tasks", "Show the remaining count in the menu bar", "Shortcut", "Quick add", "General", "Open at login", "Last sync: %@", "Refresh", "Quit %@".
