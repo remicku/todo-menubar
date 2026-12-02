@@ -174,6 +174,10 @@ public enum OAuthError: Error, Equatable, Sendable {
     /// the person back on its page for consent or another sign-in step. Token
     /// errors `invalid_grant`, `interaction_required`, `consent_required` (A9).
     case reauthenticationRequired
+    /// No refresh token is stored: nobody has signed in yet, or the account
+    /// signed out. Like `reauthenticationRequired`, only a sign-in helps, but
+    /// nothing failed. `AccessTokenProvider` throws it without asking Microsoft.
+    case notSignedIn
     /// The person declined on Microsoft's page (`access_denied`). Not a fault:
     /// the app just stays signed out.
     case accessDenied

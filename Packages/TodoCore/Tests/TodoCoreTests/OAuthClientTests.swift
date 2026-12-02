@@ -266,13 +266,17 @@ struct IDTokenClaimsTests {
 // MARK: - Helpers
 
 /// A successful answer of the token endpoint, with fake values.
-func tokenAnswer(refreshToken: String? = "fake-refresh-token-2", idToken: String? = nil) throws -> HTTPResponse {
+func tokenAnswer(
+    accessToken: String = "fake-access-token",
+    refreshToken: String? = "fake-refresh-token-2",
+    idToken: String? = nil
+) throws -> HTTPResponse {
     var fields: [String: Any] = [
         "token_type": "Bearer",
         "scope": "https://graph.microsoft.com/Tasks.ReadWrite",
         "expires_in": 3599,
         "ext_expires_in": 3599,
-        "access_token": "fake-access-token",
+        "access_token": accessToken,
     ]
     fields["refresh_token"] = refreshToken
     fields["id_token"] = idToken
