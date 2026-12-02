@@ -27,14 +27,10 @@ build:
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Debug \
 	  -destination 'platform=macOS' -derivedDataPath build -quiet build
 
-# Logic tests of the TodoCore package. The package is created in step 1.2;
-# until then there is nothing to test, and that is not a failure.
+# Logic tests of the TodoCore package (PLAN.md §7): no network, no Xcode.
+# A missing package is an error, not "nothing to test".
 test:
-	@if [ -f Packages/TodoCore/Package.swift ]; then \
-	  swift test --package-path Packages/TodoCore; \
-	else \
-	  echo "No TodoCore package yet (PLAN.md step 1.2): nothing to test."; \
-	fi
+	swift test --package-path Packages/TodoCore
 
 # Build, quit the running copy if there is one, launch the new build.
 # `make run L=fr` (or L=en) forces the UI language without touching the system

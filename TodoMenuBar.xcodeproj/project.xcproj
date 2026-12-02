@@ -11,6 +11,12 @@
       "fr",
     ],
   },
+  "packages": [
+    {
+      "kind": "local",
+      "path": "Packages/TodoCore",
+    },
+  ],
   "files": [
     { "path": "Config/App.xcconfig" },
     {
@@ -27,7 +33,9 @@
           ],
         },
       ],
-    }, {
+    },
+    { "kind": "group", "name": "Frameworks" },
+    {
       "kind": "group",
       "name": "Products",
       "children": [
@@ -45,6 +53,13 @@
         "compile-sources",
         "frameworks",
         "resources",
+      ],
+      "package-product-members": [
+        {
+          "package": "TodoCore",
+          "product-name": "TodoCore",
+          "build-phase": { "build-phase": "frameworks" },
+        },
       ],
       "build-settings": {
         "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
