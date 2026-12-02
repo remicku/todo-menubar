@@ -84,3 +84,5 @@ It prints, on the error stream, which keys were replaced, kept or removed. Read 
 | `graph_task_created.json` | `POST …/lists/{id}/tasks` with a title | The `201` answer. Its `id` is the completed task of `myday_feed.json`. |
 
 To regenerate one: find the raw file in `out/` and run `sanitize` on it again. The fake values do not change, because the table of replacements is kept in the state folder.
+
+The Swift tests read identical copies of these files from `Packages/TodoCore/Tests/TodoCoreTests/Fixtures/` (steps 2.5 and 3.1). A regenerated fixture is copied there too.

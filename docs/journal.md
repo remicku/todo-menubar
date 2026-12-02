@@ -527,3 +527,43 @@ The owner signed in again: the settings show **35 lists**, as the M0 fixture has
 **Open points.**
 
 - The count and the check stay in the settings until a later step has a use for them; §3.3 does not show a count.
+
+## 2026-12-02 — Step 3.1, models and mapping (Claude Code, Claude Opus 5.5)
+
+**Done.** In `TodoCore`: `Models/TodoTask.swift`, `Models/TaskList.swift`, `Models/TodaySnapshot.swift`, `Substrate/SubstrateDTO.swift` (the first file of that folder), the Graph task and the two mappings in `Net/GraphDTO.swift`, and `Net/WireValues.swift`, the date and enum rules both APIs share. The six other M0 fixtures are copied, byte for byte, next to `graph_lists.json` in `Tests/TodoCoreTests/Fixtures/`; `spike/README.md` says that a regenerated fixture goes there too. Tests: `TaskMappingTests.swift` (suites "Tasks from the My Day feed", "Tasks from Graph", "Lists from Graph") and `WireValuesTests.swift`; 120 tests in all, 30 of them new. The app target is untouched, so the catalog does not change. The step has no hand checks, and no request went to Microsoft; the owner approved the change and the commits.
+
+Verified: `make build`, `make test`, `make check`, with no compiler warnings (a clean build of a scratch copy of the package). Eight bugs were put in one at a time, in that scratch copy, and each made at least one test fail: Graph's due day read from the first ten characters, the zone-less date style tried first, no era check, "in My Day" whenever `CommittedDay` is set, only `Value` read, a case-sensitive status, only Graph's lower-case date keys, recurrence ignored.
+
+**Where reality differed from the plan** (`PLAN.md` P20 added, step 3.1 and §4.1 corrected):
+
+- *Foundation's ISO 8601 style has a trap.* The full style reads every date-time Microsoft writes with a zone (`Z`, 0, 6 or 7 fractional digits) and refuses one without a zone. Built without a zone component, the style reads a zone-less time in the zone it is given, but also accepts `…Z`, `…+05:00` and even `…junk`, ignoring what follows the seconds. `DateTimeTimeZone.date` tries the full style first, so a zone written in the text is never dropped.
+- *No `completedAt`.* The plan listed it, but Microsoft records only a day at UTC midnight (G12), the UTC day of the completion (G13), and decision 33 already says the app does not use it: the "Completed" section is what the feed returns.
+
+**Choices.**
+
+- *My addition: `createdAt`.* §4.4 lists the tasks without `CommittedOrder` "oldest first", which needs a creation date, and the snapshot cache of step 3.5 must keep it. Optional: a date the app cannot read costs the order, not the task.
+- *One date type for both APIs*, `DateTimeTimeZone` (Graph's name for the object). It reads Graph's object, Substrate's capitalized one and a bare string, because S9 says Substrate's fields switch between them. It keeps the text, and offers three readings: the instant; the day as written, for Substrate's `DueDate` and `CommittedDay` (S4); the day of a midnight converted to UTC, for Graph's due date (decision 31). A bare string without a zone is read in UTC, the zone of every bare string seen.
+- *The open point of step 1.2 is settled here*: `dayOfMidnight` builds the day through `LocalDay(year:month:day:)`, which refuses year 10000, after an era check (a date before year 1 has era 0 and would read as a year after it). A due date the app cannot place gives no due day, never a crash.
+- *`isInMyDay` compares `CommittedDay` with the day the feed was asked for*, rather than testing that it is set: a task of another day is then never taken for one of today's My Day.
+- *Required: the ID, the list and the title*; every other field is optional and an unknown enum value is the default (an open task, normal importance; compared without case, since Graph writes `completed` and Substrate `Completed`). A task without them makes the whole answer a `DecodingError`. Skipping it would hide it from the panel without a trace; a decoding failure is a structural failure, and three of them switch to the fallback (§4.4).
+- *Recurrence is read for its presence only*, through `NonNull`, a type that decodes any value and keeps nothing: the app needs "is it recurring", and the content of the object does not have to stay stable for that.
+- *DTOs and mappings are internal, each mapping next to its DTO* (`TodoTask(substrate:feedDay:)` in `Substrate/`, `TodoTask(graph:listID:)` in `Net/`), so that Substrate's shapes stay in their folder (§4.2). The models are public, with `let` properties and the memberwise initializer, which is internal: only `TodoCore` builds them so far. Tests use `@testable import`.
+- *Shapes no fixture has are built inside the test*: the fixture is read as plain JSON, one field is changed, and the result is decoded. The fixtures on disk stay as `sanitize` made them (journal, step 0.5).
+- *A cross-API test*: the three tasks that are in both `myday_feed.json` and `graph_tasks_open.json` give the same title, list, dates and flags from both mappings, and the recurring task of `myday_feed_due_recurring.json` has the same due day as in `graph_tasks.json`. Decision 31 is checked on real data, not only on values written in the test.
+
+**Considered and rejected.**
+
+- *A hand-written date parser*, like `LocalDay(isoPrefix:)`. Foundation's style reads every shape seen; the trap is avoided by trying the full style first.
+- *Falling back from Substrate's `DueDate` to `DueDateTime`.* Decision 31 names `DueDate`; a second source would guess at a drift nobody has seen.
+- *Lossy decoding of the feed* (skip the tasks that cannot be read): see "Required" above.
+- *List names in `TodaySnapshot` now.* How names reach the panel is step 3.4's "attach list names"; the snapshot keeps the four fields of §4.4 until then.
+- *`Codable` on the models now*: step 3.5 writes the cache and tests its round trip. `LocalDay` already is.
+
+*For the next agent:* in this toolchain, `#expect(tasks.allSatisfy(\.isInMyDay))` does not compile ("call can throw, but it is not marked with 'try'"): the macro passes the key path to a `rethrows` function as a closure that can throw. Write `tasks.allSatisfy { $0.isInMyDay }`.
+
+**Open points.**
+
+- Step 3.3: decoding the feed is `SubstrateCollection<SubstrateTask>` then `TodoTask(substrate:feedDay:)`. No next-page link is read yet; none was seen (S5).
+- Step 3.4: the snapshot needs the list names, so that the cache shows them at launch; a task whose `createdAt` is `nil` needs a place in the "oldest first" order.
+- Step 3.5: the models need `Codable`.
+- Step 3.7: SwiftUI previews need a public initializer for `TodoTask`. A reminder can be on with a date long past: both tasks with a reminder in `myday_feed.json` ring months before the feed's day (in September and in February). What the second line shows then is to decide there.
