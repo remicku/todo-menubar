@@ -499,3 +499,31 @@ The owner checked by hand, and everything passed: sign-in with the personal acco
 - "Sign Out deletes local caches": there are none yet. `snapshot.json` (step 3.5) and `outbox.json` (step 4.4) must be cleared from `AccountStore.signOut()`; whether queued writes are dropped at sign-out is step 4.4's call.
 - The "Sign-in required" state (§3.1, step 4.5) will be another state of `AccountStore`, entered when the provider throws `reauthenticationRequired`.
 - No logging yet (step 6.6).
+
+## 2026-12-02 — Step 2.5, prove both tokens work (Claude Code, Claude Opus 5.5)
+
+**Done.** In `TodoCore`: `Net/GraphAPI.swift` (`lists()`, all pages), `Net/GraphDTO.swift` (`GraphPage`, `GraphTaskList`) and `Store/AccessCheck.swift`. In the app: `AppEnvironment` builds the check, and the account row of the settings shows "%lld lists" under the address, a new string with plural forms in English ("1 list") and French ("1 liste", "2 listes"). `graph_lists.json` is copied into `Tests/TodoCoreTests/Fixtures/`, declared as a resource of the test target in `Package.swift`. Tests: `GraphAPITests.swift` and `AccessCheckTests.swift`; 90 tests in all.
+
+Verified: `make build`, `make test`, `make check`, `make check-signing`, with no warnings. The built app's tables give "%lld list" / "%lld lists" in English and "%lld liste" / "%lld listes" in French. The Debug app launches and stays up; the owner had signed out at the end of step 2.4, so it sent nothing.
+
+The owner signed in again: the settings show **35 lists**, as the M0 fixture has. The owner counted 37 in To Do's sidebar, My Day, Important, Planned and Tasks included. My Day, Important and Planned are views, not lists, which leaves 34; Graph also returns the flagged-email list, which the sidebar does not show here, hence 35. The owner could not find the lines in Console.app, so the agent read the log from the terminal: `graph lists ok` and `substrate token ok` (Mode A), once at sign-in and once when the settings were reopened. A scan of the 1,242 lines the app's process wrote since launch, at every level, macOS's own included, found no JWT, no `Bearer` value, no `…_token` field, no Microsoft ticket and no `code=`; the only string of 100 characters or more was a Swift class name in a FrontBoard message.
+
+*For the next agent:* in zsh, `log` is a shell builtin, and `log show …` fails with "too many arguments", or prints nothing once its output is filtered. Call `/usr/bin/log show --predicate 'subsystem == "com.remibrenaut.todomenubar"'`.
+
+**Choices.**
+
+- *The check is a `TodoCore` type*, not code in the view: the app target holds only views (`CLAUDE.md`), and it is tested. It reads the lists, then asks for a Substrate token; each half fails on its own. It runs from `.task` on the account row, so when the settings open while signed in and right after a sign-in, and SwiftUI cancels it when the row goes away.
+- *The count is every list Graph returns*, the two built-in ones included ("Tasks" and "Flagged email"): 35 in the fixture, where the sweep of M0 counted 34 because it leaves out the flagged-email list.
+- *The log*: subsystem = `Bundle.main.bundleIdentifier`, so `com.remibrenaut.todomenubar` in the app (decision 22); category `AccessCheck`; level `notice` for success, so that Console.app shows it without "Include Info Messages". A failure logs the error's case (`reauthenticationRequired`, `status(503)`), or only the code of a `URLError`, whose description holds the URL it failed on: later URLs hold list and task IDs.
+- *`GraphAPI` checks the host of every page before it sends the token*, `https` and exactly `graph.microsoft.com`. Step 3.2 moves the bearer and this check into `AuthorizedClient`; doing it now keeps the `CLAUDE.md` rule true from the first Graph call. `GraphError` (status, unreadable answer, untrusted host) is minimal; step 3.2 classifies.
+- *`GraphTaskList` keeps `wellknownListName` as text*, so that a value Microsoft adds one day still decodes. The model `TaskList` comes in step 3.1.
+- *Fixtures load through `Bundle.module`*, SwiftPM's resource bundle, rather than a path built from `#filePath`.
+
+**Considered and rejected.**
+
+- *Showing the Substrate result in the settings too*: the plan asks for the log only, and it would be two more strings for a check that matters once.
+- *A cap on the number of pages*: Graph's links end; a cap would be speculative code.
+
+**Open points.**
+
+- The count and the check stay in the settings until a later step has a use for them; §3.3 does not show a count.
