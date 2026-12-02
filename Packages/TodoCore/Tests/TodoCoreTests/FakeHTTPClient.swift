@@ -2,15 +2,20 @@ import Foundation
 import TodoCore
 
 /// An `HTTPClient` that never touches the network: it answers with the
-/// responses the test prepared, in order, and records every request it gets.
+/// responses the test prepared, in order, or with a function of each request,
+/// and records every request it gets.
 ///
 /// A test can also hold the requests back (`hold()`), to see what other
-/// callers do while a request is out, then let them through (`release()`).
+/// callers do while a request is out, then let them through (`release()`), or
+/// one at a time (`releaseOne()`).
 ///
 /// An actor, because the code under test may call it from any task: the
 /// actor keeps its lists safe without a lock.
 actor FakeHTTPClient: HTTPClient {
     private var answers: [HTTPResponse]
+    /// Answers by request instead of in order, for callers whose requests
+    /// arrive in no set order (the due-today sweep).
+    private let responder: (@Sendable (HTTPRequest) throws -> HTTPResponse)?
     private(set) var requests: [HTTPRequest] = []
 
     private var isHolding = false
@@ -21,10 +26,19 @@ actor FakeHTTPClient: HTTPClient {
 
     init(_ answers: HTTPResponse...) {
         self.answers = answers
+        responder = nil
     }
 
     init(answers: [HTTPResponse]) {
         self.answers = answers
+        responder = nil
+    }
+
+    /// Answers each request with `responder(request)`; a throw is a request
+    /// that got no answer, like `URLError` from the network.
+    init(responder: @escaping @Sendable (HTTPRequest) throws -> HTTPResponse) {
+        answers = []
+        self.responder = responder
     }
 
     func send(_ request: HTTPRequest) async throws -> HTTPResponse {
@@ -35,6 +49,9 @@ actor FakeHTTPClient: HTTPClient {
 
         if isHolding {
             await withCheckedContinuation { held.append($0) }
+        }
+        if let responder {
+            return try responder(request)
         }
         // Out of answers: behave like a Mac with no network.
         guard !answers.isEmpty else { throw URLError(.notConnectedToInternet) }
@@ -52,6 +69,18 @@ actor FakeHTTPClient: HTTPClient {
         let released = held
         held = []
         released.forEach { $0.resume() }
+    }
+
+    /// Lets one held request through, the oldest or the newest, and keeps
+    /// holding the others and the next ones. Does nothing when none is held.
+    func releaseOne(newest: Bool = false) {
+        guard !held.isEmpty else { return }
+        (newest ? held.removeLast() : held.removeFirst()).resume()
+    }
+
+    /// How many requests are held right now.
+    var heldCount: Int {
+        held.count
     }
 
     /// Returns once `count` requests have arrived, held or not.

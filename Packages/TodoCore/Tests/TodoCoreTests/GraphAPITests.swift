@@ -102,6 +102,51 @@ struct GraphAPITests {
         await #expect(throws: OAuthError.notSignedIn) { try await harness.graph.lists() }
         #expect(await harness.http.requests.isEmpty)
     }
+
+    // MARK: Open tasks due in a window
+
+    @Test("Open tasks: the list's ID percent-encoded in the path, and the filter M0 checked")
+    func openTasksRequest() async throws {
+        let harness = Harness([try tokenAnswer(), try .json(200, ["value": []])])
+
+        // Real IDs end with `=` (G17).
+        let tasks = try await harness.graph.openTasks(
+            listID: "fake-id-0001==",
+            dueFrom: try instant("2026-11-14T12:00:00Z"),
+            dueTo: try instant("2026-11-15T11:59:59Z")
+        )
+
+        #expect(tasks.isEmpty)
+        let request = try #require(await harness.graphRequests().first)
+        #expect(request.method == .get)
+        #expect(request.url.host() == "graph.microsoft.com")
+        #expect(request.url.path(percentEncoded: true) == "/v1.0/me/todo/lists/fake-id-0001%3D%3D/tasks")
+        let query = URLComponents(url: request.url, resolvingAgainstBaseURL: false)?.queryItems
+        #expect(query == [URLQueryItem(
+            name: "$filter",
+            value: "status ne 'completed' and dueDateTime/dateTime ge '2026-11-14T12:00:00Z'"
+                + " and dueDateTime/dateTime le '2026-11-15T11:59:59Z'"
+        )])
+        #expect(request.headers["Authorization"] == "Bearer fake-access-token")
+    }
+
+    @Test("Open tasks: every page is read, and each task belongs to the list asked for")
+    func openTasksPages() async throws {
+        // A page of M0 with its next-page link (`spike/README.md`).
+        let next = try #require(fixtureJSON("graph_tasks")["@odata.nextLink"] as? String)
+        let harness = Harness([try tokenAnswer(), try fixtureResponse("graph_tasks"), try .json(200, ["value": []])])
+
+        let tasks = try await harness.graph.openTasks(
+            listID: "fake-id-0001",
+            dueFrom: try instant("2000-01-01T00:00:00Z"),
+            dueTo: try instant("2026-11-15T11:59:59Z")
+        )
+
+        // Graph filters; the client returns what it got, completed ones included.
+        #expect(tasks.count == 20)
+        #expect(tasks.allSatisfy { $0.listID == "fake-id-0001" && !$0.isInMyDay })
+        #expect(await harness.graphRequests().map(\.url.absoluteString).last == next)
+    }
 }
 
 // MARK: - Helpers

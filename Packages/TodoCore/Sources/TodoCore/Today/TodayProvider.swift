@@ -1,0 +1,32 @@
+import Foundation
+
+/// Where today's tasks come from (PLAN.md §4.4): My Day through the
+/// undocumented feed (`MyDayFeedProvider`, Mode A), or the official fallback
+/// of tasks due today and overdue (`DueDateProvider`, step 6.2).
+///
+/// The sync engine (step 3.6) holds one and asks it for a refresh; it never
+/// learns which API answered.
+public protocol TodayProvider: Sendable {
+    /// Reads the tasks of `day`, and gives a snapshot as soon as it has one.
+    ///
+    /// A provider may have a slow part. Mode A reads My Day in one request,
+    /// then sometimes sweeps every list for the tasks due today, which takes
+    /// seconds (G15). The first snapshot then comes right after the fast
+    /// part, with the last known result of the slow one, and a second
+    /// snapshot follows once the slow part is done. Read the sequence to its
+    /// end, and show each snapshot as it comes: the last one is the fullest.
+    ///
+    /// Run one refresh at a time (the engine's rule, §4.2).
+    ///
+    /// - Parameters:
+    ///   - day: the local day (`LocalDay(date:calendar:)`), never the UTC one.
+    ///   - panelOpened: `true` when the refresh runs because the panel just
+    ///     opened. Someone is looking, so a slow part is read again sooner
+    ///     (§4.4).
+    /// - Returns: one snapshot, or two. The sequence throws only before the
+    ///   first one, when the part that defines the day failed; the caller
+    ///   then keeps the snapshot it has, and `RetryPolicy` says what the
+    ///   error means. A failure of the slow part is not reported: its last
+    ///   result stays, and a later refresh tries again.
+    func snapshots(for day: LocalDay, panelOpened: Bool) -> AsyncThrowingStream<TodaySnapshot, any Error>
+}

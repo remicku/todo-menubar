@@ -154,11 +154,35 @@ enum FormEncoding {
         charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
     )
 
-    private static func escape(_ text: String) -> String {
+    /// `text` with every character but the unreserved ones written `%XX`. The
+    /// same rule serves for an ID in a URL path (`URL.appending(idSegment:)`).
+    static func escape(_ text: String) -> String {
         // `nil` only for text that is not valid Unicode, which a Swift String cannot be.
         guard let escaped = text.addingPercentEncoding(withAllowedCharacters: unreserved) else {
             preconditionFailure("Percent-encoding failed on a valid string")
         }
         return escaped
+    }
+}
+
+extension URL {
+    /// This URL with `id` added as one more path segment, every character but
+    /// the unreserved ones percent-encoded: list and task IDs end with `=`
+    /// (PLAN.md G17), and the spike always sent them as `%3D`.
+    ///
+    /// `appending(path:)` and `appending(component:)` would leave `=` as it
+    /// is, and given `%3D` they would encode the `%` a second time (`%253D`).
+    /// `URLComponents.percentEncodedPath` takes the text as already encoded.
+    func appending(idSegment id: String) -> URL {
+        guard var components = URLComponents(url: self, resolvingAgainstBaseURL: false) else {
+            preconditionFailure("A URL that URLComponents cannot read: \(self)")
+        }
+        if !components.percentEncodedPath.hasSuffix("/") {
+            components.percentEncodedPath += "/"
+        }
+        components.percentEncodedPath += FormEncoding.escape(id)
+        // Only unreserved characters and `%XX` were added: always a valid URL.
+        guard let url = components.url else { preconditionFailure("No URL after adding a path segment") }
+        return url
     }
 }

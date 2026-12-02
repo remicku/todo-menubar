@@ -2,8 +2,8 @@ import Foundation
 
 /// The official Microsoft Graph v1.0 API, for To Do (PLAN.md §1.1, §4.2).
 ///
-/// Step 2.5 reads the lists, to prove that the Graph token works. Tasks come
-/// in step 3.4, writes in M4. The bearer token, the host check and the retry
+/// It reads the lists (step 2.5) and the open tasks due in a window (step
+/// 3.4); writes come in M4. The bearer token, the host check and the retry
 /// after a 401 belong to `AuthorizedClient` (step 3.2).
 public struct GraphAPI: Sendable {
     /// The force unwrap is on fixed text that is a valid URL.
@@ -18,6 +18,39 @@ public struct GraphAPI: Sendable {
     /// Every To Do list of the account, all pages read.
     public func lists() async throws -> [GraphTaskList] {
         try await collection(at: Self.baseURL.appending(path: "me/todo/lists"))
+    }
+
+    /// The open tasks of the list `listID` whose due date falls between
+    /// `dueFrom` and `dueTo`, both included, all pages read (PLAN.md §4.4).
+    ///
+    /// Graph has no query across lists (G4): the due-today sweep asks each
+    /// list in turn (`DueTaskSweep`). The filter is the one M0 checked (G10,
+    /// G11). Its lower bound matters even when any early date would do:
+    /// without it, Graph also returns the tasks that have no due date.
+    ///
+    /// - Parameters:
+    ///   - dueFrom: the earliest `dueDateTime` wanted. Graph writes a due date
+    ///     as local midnight converted to UTC (G12), so the window of a day is
+    ///     not that day's UTC midnights: see `DueTaskSweep.window(dueOn:)`.
+    ///   - dueTo: the latest `dueDateTime` wanted.
+    public func openTasks(listID: String, dueFrom: Date, dueTo: Date) async throws -> [TodoTask] {
+        let filter = "status ne 'completed'"
+            + " and dueDateTime/dateTime ge '\(Self.filterText(dueFrom))'"
+            + " and dueDateTime/dateTime le '\(Self.filterText(dueTo))'"
+        let url = Self.baseURL
+            .appending(path: "me/todo/lists")
+            .appending(idSegment: listID)
+            .appending(path: "tasks")
+            .appending(queryItems: [URLQueryItem(name: "$filter", value: filter)])
+        let tasks: [GraphTask] = try await collection(at: url)
+        // Graph's tasks do not name their list: the request does.
+        return tasks.map { TodoTask(graph: $0, listID: listID) }
+    }
+
+    /// An instant as the filters of M0 wrote it: `2026-11-14T12:00:00Z`, in
+    /// UTC, to the second.
+    private static func filterText(_ date: Date) -> String {
+        date.formatted(Date.ISO8601FormatStyle())
     }
 
     // MARK: Requests

@@ -8,11 +8,17 @@ public struct TodaySnapshot: Hashable, Sendable {
     /// The day the tasks were asked for. A snapshot of a day other than today
     /// is stale (§4.5).
     public let day: LocalDay
-    /// Open and completed tasks, in the order the provider gives them (§4.4).
+    /// The open tasks in the order of My Day, then the completed ones (§4.4).
     public let tasks: [TodoTask]
+    /// The lists that `tasks` belong to, as far as the app knows them: a row
+    /// shows its list's name (§3.1), and the cache keeps them so that the
+    /// names are there at launch (step 3.5). A task whose list the app does
+    /// not know has none here.
+    public let lists: [TaskList]
     /// Where the tasks came from.
     public let source: Source
-    /// When the answer arrived.
+    /// When the answer arrived. With the tasks due today added later, still
+    /// the time of the answer that defines the day: the feed's in Mode A.
     public let fetchedAt: Date
 
     public enum Source: Hashable, Sendable {
@@ -22,5 +28,10 @@ public struct TodaySnapshot: Hashable, Sendable {
         /// The official fallback: the open tasks due today or earlier, from
         /// Graph (Mode B).
         case dueDate
+    }
+
+    /// The list `task` belongs to, if the snapshot knows it.
+    public func list(of task: TodoTask) -> TaskList? {
+        lists.first { $0.id == task.listID }
     }
 }

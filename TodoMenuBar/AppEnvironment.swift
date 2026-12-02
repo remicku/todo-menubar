@@ -13,11 +13,15 @@ final class AppEnvironment {
     let account: AccountStore?
     /// Proves that both tokens work (step 2.5). `nil` with `account`.
     let accessCheck: AccessCheck?
+    /// Reads today's tasks: My Day, plus the tasks due today (§4.4). `nil`
+    /// with `account`. Nothing asks it yet: the sync engine will (step 3.6).
+    let today: MyDayFeedProvider?
 
     init() {
         guard let configuration = AppConfig.oauth else {
             account = nil
             accessCheck = nil
+            today = nil
             return
         }
         // One of each for the whole app: the HTTP client owns its URLSession,
@@ -33,7 +37,10 @@ final class AppEnvironment {
         // Every request to Graph and Substrate goes through it: the bearer
         // token, the host check, the retry after a 401.
         let api = AuthorizedClient(http: http, tokens: tokens)
-        accessCheck = AccessCheck(graph: GraphAPI(client: api), tokens: tokens)
+        let graph = GraphAPI(client: api)
+        accessCheck = AccessCheck(graph: graph, tokens: tokens)
+        // The only place the app names the undocumented endpoint (§4.2).
+        today = MyDayFeedProvider(myDay: SubstrateMyDayService(client: api), graph: graph)
         // Checks the Keychain in the background; until then the account
         // shows what the last launch left.
         Task { await account.loadSavedAccount() }
