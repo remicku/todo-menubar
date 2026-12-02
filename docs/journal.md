@@ -278,3 +278,21 @@ Verified from the command line: `make build`, `make test`, `make check`, `make c
 
 - Step 1.4 creates `AppConfig.swift`; the computation of the date's locale, now in `PanelView`, can move next to it once a second view needs it.
 - Step 1.5: "My Day", "Open To Do" and "Settings" are the strings used so far (the first one twice: header and accessibility label).
+
+## 2026-12-02 — Menu-bar icon redrawn on the To Do logo (Claude Code, Claude Opus 5.5)
+
+**Context.** After step 1.3 the owner found the icon too thin and too rounded next to the To Do logo, and asked for the same shape.
+
+**Done.** The icon's proportions were measured on the To Do app's own icon (`AppIcon-Release.icns`, converted to a 1024 px PNG in a scratch folder, nothing copied into the repository), with throwaway scripts that keep only the solid colours of each bar and measure along the two 45° axes. Result: both bars have the same thickness t (189 px), the long one is 3t long, the visible part of the short one is a t × t square (so the short bar is 2t long), their outer sides are aligned and meet at the bottom corner, and the corners are rounded by about 0.18t (34 to 35 px). The new SVG draws exactly that in an 18 pt square, t = 4.4 pt; `PLAN.md` §3.4 is rewritten. Checked: CoreSVG honours the group's rotation, the `rx` of the rectangles and `opacity`; drawn next to the logo at the same size, the outline matches; drawn from the built app, two shades on a light, a dark and an accent background.
+
+**Choices.**
+
+- *Rectangles in a rotated group*, not computed paths: the SVG then reads as the measurements (`4.4`, `8.8 = 2t`, `13.2 = 3t`).
+- *The short bar stays the lighter one*, the reverse of the logo on white. A template image has one colour: the long bar has to be opaque to hide the end of the short one; a semi-transparent long bar would let the short one show through.
+
+**Considered and rejected.**
+
+- *Matching the logo's shades as well* (short bar opaque, long bar lighter), with the short bar cut down to its visible square so that nothing overlaps. In a dark menu bar the main bar would then be the dim one, and the cut needs a hand-made path around the long bar's rounded corner.
+- *The logo's shadow* on the short bar along the long one: invisible at 18 pt and impossible in a template image.
+
+**Open points.** The icon now reproduces the shape of Microsoft's logo in one colour. Fine for personal use; if the repository goes public (§5D), decide whether to keep it, given the "unofficial, not affiliated" notice of decision 25.

@@ -2,7 +2,7 @@
 
 Planning date: 2026-11-14. Machine checked that day: macOS 27.2.1, Xcode 27.2, Swift 6.4.2, Apple Silicon.
 Planner: Claude Fable 5.2. Implementer: Claude Fable 5.2 for M0, then Claude Opus, one step per session (see `CLAUDE.md`).
-Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A. Corrected on 2026-12-02 in step 1.1 with how Xcode 27.2 really creates a project (P3, P15, §5B), in step 1.2 with how it links a local package (P17, B10), and in step 1.3 with the icon's SVG (§3.4, M14) and what the panel does (M6, M15).
+Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A. Corrected on 2026-12-02 in step 1.1 with how Xcode 27.2 really creates a project (P3, P15, §5B), in step 1.2 with how it links a local package (P17, B10), and in step 1.3 with the icon's SVG (§3.4, M14) and what the panel does (M6, M15). The icon was redrawn after step 1.3 on the To Do logo's proportions (§3.4).
 
 How to use this file: read §2 (decisions), validate the mockups in §3, do the manual setup in §5, then run the milestones in §6 in order. Tick each `- [ ]` when its acceptance criteria pass. Anything marked **[MANUAL]** needs you to click in Xcode or a web portal; everything else is done by the implementing model from the command line.
 
@@ -310,17 +310,18 @@ One pane, no tabs. Not resizable. The Quit button shows the app's name, read fro
 
 ### 3.4 Menu-bar icon
 
-Two round-capped strokes, no background, template image. Source as shipped in step 1.3 (18 × 18 pt), in `TodoMenuBar/Assets.xcassets/MenuBarIcon.imageset/`:
+The check of the To Do logo, in one colour: two bars with nearly square corners, no background, template image. Its proportions were measured on the To Do app's icon after step 1.3, at your request: both bars have the same thickness t, the short one is 2t long, the long one 3t, their outer sides meet at the bottom corner, and the corners are rounded by 0.18t. The long bar is drawn over the end of the short one. Source (18 × 18 pt, t = 4.4 pt), in `TodoMenuBar/Assets.xcassets/MenuBarIcon.imageset/`:
 
 ```svg
-<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18"
-     fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round">
-  <path d="M3.4 9.8 L6.9 13.3" opacity="0.5"/>
-  <path d="M6.9 13.3 L14.8 4.9"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" fill="#000">
+  <g transform="translate(7.44 15.22) rotate(-45)">
+    <rect x="0" y="-8.8" width="4.4" height="8.8" rx="0.8" opacity="0.5"/>
+    <rect x="0" y="-4.4" width="13.2" height="4.4" rx="0.8"/>
+  </g>
 </svg>
 ```
 
-A template image keeps only the alpha channel, so the two opacities become two shades in light, dark and highlighted menu bars. The short stroke uses `opacity`, not `stroke-opacity`, which the asset compiler ignores here (M14). The optional count is a `Text` next to the image.
+A template image keeps only the alpha channel, so the two opacities become two shades in light, dark and highlighted menu bars. The short bar is the lighter one, the reverse of the logo on a white background, where it is the darker blue: in one colour, the long bar must stay fully opaque to cover the end of the short one; a lighter long bar would let the short one show through where they overlap. Opacity is set with `opacity`, which the asset compiler honours (M14). The optional count is a `Text` next to the image.
 
 ### 3.5 Strings (English base → French)
 
