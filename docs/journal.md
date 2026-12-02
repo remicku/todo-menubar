@@ -434,3 +434,32 @@ The owner checked by hand, in the Debug build: the client ID is set and the redi
 - A prompt may come back once the certificate changes (renewal, C3), or with `make install` if Release is ever signed differently from Debug: step 6.4 checks it (C2).
 - Step 2.4: the account's address (`preferred_username`) is not stored, since only the refresh token is (§4.3). After a relaunch the settings need it to show who is signed in: from the ID token of a refresh that asks `openid`, or stored next to the token. To decide there.
 - Step 2.4 deletes `KeychainCheckSection.swift` (written into the plan).
+
+## 2026-12-02 — Step 2.3, `AccessTokenProvider` (Claude Code, Claude Opus 5.5)
+
+**Done.** In `TodoCore`: `Auth/AccessTokenProvider.swift` and a new case `OAuthError.notSignedIn`. Tests: `AccessTokenProviderTests.swift` (13 tests); `FakeHTTPClient` can now hold requests back and say when they arrived, and `tokenAnswer` takes the access token's value. 66 tests in all. The app target is untouched, so there are no new strings. The step has no hand checks, and no request went to Microsoft.
+
+Verified: `make build`, `make test`, `make check`, with no compiler warnings. Seven bugs were put in one at a time, and each made at least one test fail: callers that do not share a refresh, no queue, no session check at the start of a refresh, none after its answer, the refused token kept, the five-minute margin ignored, the rotated token not saved. The provider's tests ran 30 times in a row without a failure.
+
+**Choices.**
+
+- *One queue for every operation on the store*, a chain of tasks in which each waits for the one before: the refreshes of both APIs, and the sign-out. A queue per API was not enough: a Graph and a Substrate refresh at the same moment would send the same refresh token and race to save the new one.
+- *Callers of the same API share the refresh under way*, `forceRefresh` included: that refresh's token is newer than the one the API refused.
+- *A session number guards the sign-out.* `signOut()` forgets the access tokens and moves the number at once; a refresh checks it after each `await` and, if it moved, saves nothing, keeps nothing and throws `CancellationError`, the usual "this work was abandoned", which a caller can ignore. The deletion itself waits its turn in the queue: on two background threads, a save and a deletion could otherwise land in either order and leave a token after a sign-out.
+- *"Keeps nothing stale", read as*: the access token of the API is dropped when its refresh starts, so a refused or expiring token can never come back, and a failure is not remembered, so the next call asks Microsoft again. The refresh token stays in the store (`PLAN.md` §4.3 now says so).
+- *`OAuthError.notSignedIn`* when the store is empty: no request is sent, and the caller can tell "never signed in, or signed out" from "Microsoft refused the token".
+- *A refresh token that cannot be saved fails the call*, with the store's own error, and the access token is not kept: the plan says the rotated token is saved before returning. The old refresh token stays in the store for the next try.
+- *No retry, no logging.* Retries and backoff belong to steps 3.2 and 3.6. `TodoCore` has no logger yet (its subsystem comes from the bundle identifier): step 2.5 logs the Substrate result, step 6.6 is the logging pass.
+- *The concurrency tests never sleep.* They wait for a state where one can be seen (`waitForRequests`, the session number, internal and read through `@testable`) and otherwise give way 100 times with `Task.yield()`. With correct code they cannot fail; the bugs above showed that they catch broken code. The test clock keeps its date in a `Mutex` (module `Synchronization`), not in an `@unchecked Sendable` class.
+
+**Considered and rejected.**
+
+- *Deleting the refresh token on `reauthenticationRequired`*, the other reading of "keeps nothing stale". A consent error for Substrate alone (the Exchange permission removed from the registration, for instance) comes back as `invalid_grant` or `consent_required` while Graph still works, and `PLAN.md` §4.4 falls back to Graph on exactly that. Deleting would sign the whole app out.
+- *Remembering the failure*, to answer later calls without a request. The sync engine stops polling in the "Sign-in required" state anyway (steps 3.6, 4.5), and a remembered failure would hide Substrate's return from the probe of §4.4.
+- *`forceRefresh(_:rejecting:)`*, which would refresh only if the refused token is still the one in memory. It saves a request when a 401 arrives after another caller already refreshed; sharing covers the overlapping case, so the plan's signature stays.
+- *A sign-out that does not wait for the queue*: faster when a refresh hangs (15 s at most), but see the save and deletion race above. Step 2.4 can show "signed out" before it awaits `signOut()`.
+
+**Open points.**
+
+- Step 2.4: the sign-in goes through the provider (`signIn(with:)`, written into the plan) so that the provider stays the only writer of the store; otherwise a refresh of the previous session could save after the new sign-in.
+- Step 3.2: on a 401, call `forceRefresh` once. A `CancellationError` from the provider means the account signed out meanwhile: drop the request silently.
