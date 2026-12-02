@@ -19,30 +19,39 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Display") {
+            Section {
                 Picker("Today's tasks", selection: .constant(TodaySource.myDay)) {
-                    Text("My Day (To Do)").tag(TodaySource.myDay)
-                    Text("Due today and overdue").tag(TodaySource.dueDate)
+                    Text("My Day (To Do)", comment: "Where today's tasks come from: Microsoft To Do's My Day view.")
+                        .tag(TodaySource.myDay)
+                    Text("Due today and overdue", comment: "Where today's tasks come from: the tasks whose due date is today or earlier.")
+                        .tag(TodaySource.dueDate)
                 }
                 .pickerStyle(.radioGroup)
 
                 // Step 6.3 fills it with the lists; "Tasks" is the app's own
                 // name for the default list (decision 32).
                 Picker("New tasks go to", selection: .constant(defaultListTag)) {
-                    Text("Tasks").tag(defaultListTag)
+                    Text("Tasks", comment: "The name of Microsoft To Do's built-in default list, as the To Do apps write it in this language.")
+                        .tag(defaultListTag)
                 }
 
                 Toggle("Include tasks due today", isOn: .constant(true))
                 Toggle("Show completed tasks", isOn: .constant(true))
                 Toggle("Show the remaining count in the menu bar", isOn: .constant(false))
+            } header: {
+                // The long form of `Section("Display")`, because only `Text`
+                // takes a comment for translators.
+                Text("Display", comment: "Settings section title: what the panel shows.")
             }
 
             Section("Shortcut") {
-                LabeledContent("Quick add") {
+                LabeledContent {
                     // The default shortcut (§0), shown as text until step 5.1
                     // puts the recorder here. Key symbols are not translated:
                     // `verbatim` keeps them out of the string catalog.
                     Text(verbatim: "⌃⌥T")
+                } label: {
+                    Text("Quick add", comment: "Label of the keyboard shortcut that opens the quick-add field from any app.")
                 }
             }
 
@@ -53,13 +62,15 @@ struct SettingsView: View {
                     Button("Refresh") {}
                 } label: {
                     // Step 6.3 puts the time since the last sync in place of the dash.
-                    Text("Last sync: \(Self.noValue)")
+                    Text("Last sync: \(Self.noValue)", comment: "%@ is how long ago the app last synced with Microsoft To Do, for instance \"12 sec. ago\".")
                 }
 
                 // The name comes from the bundle, never from a literal
                 // (decision 22). The key in the string catalog is "Quit %@".
-                Button("Quit \(AppConfig.displayName)") {
+                Button {
                     NSApp.terminate(nil)
+                } label: {
+                    Text("Quit \(AppConfig.displayName)", comment: "%@ is the app's name.")
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
