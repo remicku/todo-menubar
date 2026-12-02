@@ -1,0 +1,72 @@
+import SwiftUI
+import TodoCore
+
+/// The panel that opens from the menu-bar icon (PLAN.md §3.1).
+///
+/// Step 1.3 builds its frame only: the header with today's date, an empty area
+/// where the tasks will go, and the bottom bar, whose buttons do nothing yet.
+/// The tasks, the "remaining" count, the add field and the sync indicator come
+/// with M3 and M4.
+struct PanelView: View {
+    /// Dates are written in the UI language, which macOS picked among the app's
+    /// translations, and which can differ from the system language: on a German
+    /// Mac the UI falls back to English, and the date must too (PLAN.md §4.8).
+    private let dayText = DayText(
+        locale: Bundle.main.preferredLocalizations.first.map {
+            Locale(interfaceLanguage: $0, regionalSettings: .current)
+        } ?? .current,
+        calendar: .current
+    )
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider()
+            // The task list goes here (step 3.7).
+            Color.clear
+                .frame(height: 160)
+            Divider()
+            bottomBar
+        }
+        .frame(width: 340)
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("My Day")
+                .font(.title2.bold())
+            // The day is read again each time SwiftUI draws the panel. Following
+            // midnight while the panel stays open comes with the sync engine
+            // (step 3.6), which watches for the day change.
+            Text(dayText.header(for: LocalDay(date: .now, calendar: .current)))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 10)
+    }
+
+    private var bottomBar: some View {
+        HStack {
+            Button("Open To Do", systemImage: "arrow.up.forward.app") {
+                // Opens the To Do app from step 3.7.
+            }
+            Spacer()
+            Button("Settings", systemImage: "gearshape") {
+                // Opens the settings window from step 1.4.
+            }
+            // The gear alone, as in the mockup; the title stays for VoiceOver
+            // and appears as a tooltip.
+            .labelStyle(.iconOnly)
+            .help("Settings")
+        }
+        .buttonStyle(.borderless)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+}
+
+#Preview {
+    PanelView()
+}
