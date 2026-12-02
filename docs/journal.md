@@ -633,3 +633,43 @@ Verified: `make build`, `make test`, `make check`, with no compiler warnings (cl
 
 - Step 3.4: `SubstrateMyDayService` wraps `myDayFeed(day:)`, and `AppEnvironment` builds it from the one `AuthorizedClient`.
 - Step 6.6: log the code with the status when a request fails.
+
+## 2026-12-02 — Step 3.4, providers (Claude Code, Claude Opus 5.5)
+
+**Done.** In `TodoCore`, the `Today/` folder: `MyDayService` (the read), `SubstrateMyDayService` (the one public way into `Substrate/`), `TodayProvider`, `MyDayFeedProvider` (an actor: the feed, the order, the list names, the due-today sweep and when it runs) and `DueTaskSweep` (one Graph request per list, two at a time). Also `GraphAPI.openTasks(listID:dueFrom:dueTo:)`, `URL.appending(idSegment:)` in `Net/HTTPClient.swift`, `TodaySnapshot.lists` and `list(of:)`, and `AccessCheck.summary(of:)` made `nonisolated` so that the provider's log can use it. `AppEnvironment` builds the provider; nothing calls it before step 3.6. Tests: `MyDayFeedProviderTests.swift` (suites "My Day feed provider" and "Order of today's tasks"), `DueTaskSweepTests.swift`, two more in `GraphAPITests` and one in `SubstrateAPITests`; a fake Graph that answers by URL and a fake `MyDayService` in `FakeGraph.swift`; `FakeHTTPClient` can answer by request and let held requests go one at a time. 180 tests in all, 30 of them new. No new string, so the catalog does not change. The step has no hand checks, and no request went to Microsoft; the owner approved the change and the commits.
+
+Verified: `make build`, `make test`, `make check`, with no compiler warnings (`make build` and a build of the tests). Twenty-three bugs were put in one at a time, in a scratch copy of the package, and each made at least one test fail: every list swept at once; the sweep's results in the order the answers came; a task of both My Day and the sweep shown twice; My Day's order ascending; tasks without order newest first; tasks without a creation date first; completed tasks mixed with open ones; a list ID the read lacked read again at each refresh; an unknown list ID ignored; the lists never read again; the first snapshot held back until the sweep ends; no minute between two sweeps; the panel's opening ignored; yesterday's sweep shown today; the flagged emails swept; no check of the due day; a failed sweep failing the refresh; failed lists failing the refresh; the setting turned off keeping the last sweep; the lists read before the feed; the list ID not percent-encoded; the window a second short; no lower bound in the filter. Three first tries did not count (one did not compile, two crashed the test run): each was planted again so that it compiles and makes a test fail.
+
+**Choices.**
+
+- *A refresh hands over one or two snapshots*, as an `AsyncThrowingStream` (`TodayProvider.snapshots(for:panelOpened:)`): the first as soon as the feed has answered, with the tasks of the last sweep, and a second once a sweep has run. The sweep takes seconds (3.9 s for 34 lists, G15) and is due at almost every opening of the panel; a single snapshot after the sweep would delay the feed as much, and the check of step 3.7 ("add a task to My Day on the phone, open the panel: it is there within 2 s") would fail. E12 already said it: show the last tasks due today at once, refresh them in the background. `PLAN.md` §4.4 now says how.
+- *The stream throws only before its first snapshot*, with the feed's error. A failure of the lists or of the sweep is logged and not reported: it can never count toward the fallback, which is about the feed alone (§4.4).
+- *When the sweep runs is decided in the provider*, with an injected clock; the engine says only whether the panel just opened. A sweep is due when the setting is on, the lists are known, no sweep of the same day started less than 60 s ago, and the last result is of another day, five minutes old, or the panel opened. The 60 s count from any start, success or failure: that is the cap on `Retry-After` too, so a throttled sweep never comes back early, and the error need not be read. A new day forgets the last result at once: tasks due yesterday are not "due today".
+- *`DueTaskSweep` is a type of its own*, a file the plan did not list: step 6.2 runs the same sweep with another window. Its result is in the lists' order whatever order the answers come back in; the first error cancels the requests still out and asks no other list.
+- *The lists live in the snapshot* (`TodaySnapshot.lists`, the lists of its tasks only), the open point of step 3.1, rather than in `TodoTask`, whose values come from the APIs. The panel will read `snapshot.list(of:)`. A list the app does not know gives no name; it never hides the task.
+- *A list ID the lists lack is read for once*, then waits for the six-hour read. A list shared with the account, or deleted since, would otherwise cost a read at every refresh, every 15 s while the panel is open.
+- *The lists are read before the first snapshot*, every six hours or for a new list: one request, so that the names come with it.
+- *A task with no creation date comes after the dated ones*, the other open point of step 3.1: an unknown age is no reason to come first. Equal keys keep the order they came in, because `sorted(by:)` does not promise to.
+- *Completed tasks keep the feed's order*, after the open ones: no completed date is read (decision 33), and the feed's order is the only one known.
+- *The provider checks the due day of what Graph returns* (open, and due that day by the rule of decision 31). The filter already does it; the check costs nothing and makes the panel follow the app's own rule at the edges of the window. It also let the fake Graph of the tests ignore `$filter`.
+- *List IDs are percent-encoded in the path* (`=` becomes `%3D`), as G17 says and as the spike did. `appending(path:)` and `appending(component:)` both leave `=` as it is, and `appending(path:)` given `%3D` writes `%253D` (checked in a scratch script); `URLComponents.percentEncodedPath` takes the text as already encoded. Step 4.3 needs the same for its `PATCH`.
+- *The setting is a property of the provider* (`setIncludesDueTasks`), on by default; step 6.3 binds it to the preference. Off, the last sweep is forgotten, so turning it back on sweeps at once.
+- *Two log lines*, `lists failed:` and `due-today sweep failed:` (category `MyDayFeedProvider`, the error's kind only): those failures show nowhere else. Step 6.6 is still the logging pass.
+- *`MyDayService` has the read only.* With `setMyDay` in it, `SubstrateMyDayService` would have to write `CommittedDay`, which is step 4.3; §4.2 and step 4.3 now say so.
+
+**Considered and rejected.**
+
+- *One snapshot per refresh, after the sweep*: see above.
+- *A sweep in a background task of its own, merged at the next refresh*: one call fewer for the engine, but the tasks due today would show one poll late (15 to 60 s), and a task that outlives its refresh is harder to cancel at sign-out.
+- *Two provider methods, the feed and the sweep, called in turn by the engine*: the engine would have to know that Mode A has two parts, which is what `TodayProvider` hides.
+- *A closure that receives each snapshot*: the same work inside, but `for try await` is the usual way to read values that come over time.
+- *A list cache of its own type, shared with step 6.2*: nothing shares it yet; 6.2 can move it.
+- *Reading `Retry-After` to time the next sweep*: the minute between two starts already covers the longest wait the app honours.
+
+**Open points.**
+
+- Step 3.5: the snapshot now carries `lists`, so `TaskList` needs `Codable` too.
+- Step 3.6: read `snapshots(for:panelOpened:)` to its end and show each snapshot; pass `panelOpened: true` when the panel opens. A refresh lasts as long as its sweep, seconds: if a refresh asked for while one runs only joins it (§4.5), the refresh that follows a write may get a feed read before the write. Run one more refresh after the current one in that case.
+- Step 4.2: a task due today, ticked in the panel, leaves the next sweep (its filter keeps open tasks) and was never in the feed, so it leaves the panel instead of going to "Completed". Watch what the phone does with it.
+- Step 4.4: the sweep does not pause while a write is out. With the feed and a write at the same moment that is 2 + 1 + 1, within the limit of 4 (G9).
+- Step 6.2: `DueDateProvider` reuses `DueTaskSweep` with a window from 2000-01-01, and needs the lists too.
