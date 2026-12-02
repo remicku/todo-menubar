@@ -1,5 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18"
-     fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round">
-  <path d="M3.4 9.8 L6.9 13.3" opacity="0.5"/>
-  <path d="M6.9 13.3 L14.8 4.9"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" fill="#000">
+  <!-- An L turned by 45 degrees: two bars of thickness 4.4, the short one twice
+       as long, the long one three times; corner radius 0.18 of the thickness.
+       The long bar is drawn last, so it hides the end of the short one. -->
+  <g transform="translate(7.44 15.22) rotate(-45)">
+    <rect x="0" y="-8.8" width="4.4" height="8.8" rx="0.8" opacity="0.5"/>
+    <rect x="0" y="-4.4" width="13.2" height="4.4" rx="0.8"/>
+  </g>
 </svg>
