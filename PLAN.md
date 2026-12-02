@@ -2,7 +2,7 @@
 
 Planning date: 2026-11-14. Machine checked that day: macOS 27.2.1, Xcode 27.2, Swift 6.4.2, Apple Silicon.
 Planner: Claude Fable 5.2. Implementer: Claude Fable 5.2 for M0, then Claude Opus, one step per session (see `CLAUDE.md`).
-Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A. Corrected on 2026-12-02 in step 1.1 with how Xcode 27.2 really creates a project (P3, P15, §5B), in step 1.2 with how it links a local package (P17, B10), in step 1.3 with the icon's SVG (§3.4, M14) and what the panel does (M6, M15), in step 1.4 with how the settings window behaves and looks (M16, §3.3), in step 1.5 with what `xcodebuild` does to the string catalog (P6, P18, §4.8), and in step 2.1 with Microsoft's rules for token requests (A8 to A10) and a compiler crash (P19). The icon was redrawn after step 1.3 on the To Do logo's proportions (§3.4).
+Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A. Corrected on 2026-12-02 in step 1.1 with how Xcode 27.2 really creates a project (P3, P15, §5B), in step 1.2 with how it links a local package (P17, B10), in step 1.3 with the icon's SVG (§3.4, M14) and what the panel does (M6, M15), in step 1.4 with how the settings window behaves and looks (M16, §3.3), in step 1.5 with what `xcodebuild` does to the string catalog (P6, P18, §4.8), in step 2.1 with Microsoft's rules for token requests (A8 to A10) and a compiler crash (P19), and in step 2.2 with how the keychain treats the app (M17, C1). The icon was redrawn after step 1.3 on the To Do logo's proportions (§3.4).
 
 How to use this file: read §2 (decisions), validate the mockups in §3, do the manual setup in §5, then run the milestones in §6 in order. Tick each `- [ ]` when its acceptance criteria pass. Anything marked **[MANUAL]** needs you to click in Xcode or a web portal; everything else is done by the implementing model from the command line.
 
@@ -133,6 +133,7 @@ Decision log:
 | M14 | Asset catalogs draw SVG with CoreSVG, which **ignores `stroke-opacity` when the stroke colour is inherited** from the `<svg>` element: the stroke comes out opaque, without any warning. `opacity` on the path works, and so does `stroke-opacity` next to the path's own `stroke`. An image set with "preserve vector data" and the template intent compiles to 18 and 36 px grey rasters plus the vector. | 🔍 | step 1.3 |
 | M15 | The `.window` panel of `MenuBarExtra` closes on Esc and on a click outside with no code in the app. The status item's accessibility name is the image's asset name ("MenuBarIcon") unless the label sets one. | 🔍 | step 1.3 |
 | M16 | A switch of activation policy shows at once in `lsappinfo info -app <bundle id>`: `type="UIElement"` for `.accessory`, `type="Foreground"` for `.regular`. `NSApp.activate()` called outside a user action (a timer at launch) leaves the other app in front, while `openWindow` still shows the window: activation is granted only to the app the user is acting in. From the panel's gear it is granted: the window opens in front and the panel closes by itself. A `Window` scene opened twice keeps one window, `onDisappear` on its content runs when it closes, and with `.windowResizability(.contentSize)` and a fixed-size view the zoom button is disabled and the size cannot be set. | 🔍 | step 1.4 |
+| M17 | The sandboxed app, signed by the Personal Team with no keychain entitlement, writes and reads a generic password in the login keychain (the file-based one) **without any prompt**: the app that creates an item is on its access list, and a rebuild with `make run` and a relaunch read it silently. The access list records the code signature's designated requirement (bundle identifier and certificate), not the exact binary. | 🔍 | step 2.2 |
 
 ### 1.5 Project configuration, localization, publishing
 
@@ -643,7 +644,7 @@ If M0 experiment E2 is refused with this audience, create a second registration 
 
 ### 5C. Later manual actions
 
-- [ ] **C1.** (step 2.2) First keychain prompt: enter the Mac password and choose "Always Allow".
+- [x] **C1.** (step 2.2) Keychain prompt: none appeared, neither at the first save nor after a rebuild and a relaunch (M17). If one ever does, for instance after the certificate renewal of C3, enter the Mac password and choose "Always Allow".
 - [ ] **C2.** (step 6.4) System Settings → General → Login Items: confirm the app is allowed.
 - [ ] **C3.** Calendar reminder for November 2027: run `make install` (certificate renewal, M3).
 
@@ -757,9 +758,10 @@ Learning notes: `async`/`await`, actors, `Codable`, Keychain Services, protocols
   - `PKCE` (verifier, S256 challenge, state). `OAuthClient`: `authorizationURL(for:)`, `authorizationCode(from:for:)` (reads the redirect, checks `state`), `redeem(code:verifier:)`, `refresh(refreshToken:for:)` for one `APIResource` (`.graph` or `.substrate`: a token request names one API, A8), error mapping (`invalid_grant`, `interaction_required`, `consent_required` → `.reauthenticationRequired`, A9). ID-token payload decoding for `tid` and `preferred_username`; `redeem` itself refuses any tenant but the personal one.
   - `URLSessionHTTPClient`: ephemeral session without cookies or response cache, 15 s timeout (§4.5), never follows a redirect. Its `async` delegate method needs `@concurrent` (P19).
   - Tests: known PKCE vector; authorize URL has every parameter and no query in `redirect_uri`; form-encoded token requests; `tid` check accepts the consumer tenant and rejects any other; error mapping.
-- [ ] **2.2 Token storage.**
-  - Files: `Auth/TokenStore.swift` (protocol + `InMemoryTokenStore`), `Auth/KeychainTokenStore.swift`, `AppConfig.swift` (client ID from the `MSClientID` key of `Info.plist`, the bundle identifier as redirect scheme for `OAuthConfiguration`, which builds the redirect URI, "not configured" when the ID is empty or still the placeholder). The scopes are constants in `TodoCore` since step 2.1.
-  - Generic password, service = bundle ID, account = `refresh-token`. Do not set `kSecUseDataProtectionKeychain` or an access group.
+- [x] **2.2 Token storage.**
+  - Files: `Auth/TokenStore.swift` (protocol + `InMemoryTokenStore`), `Auth/KeychainTokenStore.swift`, `AppConfig.swift` (client ID from the `MSClientID` key of `Info.plist`, the bundle identifier as redirect scheme for `OAuthConfiguration`, which builds the redirect URI, "not configured" when the ID is empty or still the placeholder). The scopes are constants in `TodoCore` since step 2.1. The "not configured" rule is `OAuthConfiguration(configuredClientID:redirectScheme:)` in `TodoCore`, so that it is tested: it accepts a GUID other than the placeholder and nothing else. `Settings/KeychainCheckSection.swift` holds the debug buttons of the check, in Debug builds only.
+  - Generic password, service = bundle ID, account = `refresh-token`. Do not set `kSecUseDataProtectionKeychain` or an access group. The store's methods are `async`, and the Keychain calls run off the caller's actor (`@concurrent`): Apple documents that the SecItem functions block the calling thread.
+  - Tests: the in-memory store; the keychain item's attributes, exactly three (class, service, account); the client IDs that count as configured. The Keychain itself is not touched by `make test`.
   - Check [C1]: a debug button in settings saves and reads back a dummy value; it survives quitting; after a second `make run` there is no new keychain prompt.
 - [ ] **2.3 `AccessTokenProvider`.**
   - Files: `Auth/AccessTokenProvider.swift`, tests.
@@ -767,7 +769,7 @@ Learning notes: `async`/`await`, actors, `Codable`, Keychain Services, protocols
   - Tests: ten concurrent callers cause one refresh; rotation is persisted; an expired token triggers a refresh; `invalid_grant` surfaces as `.reauthenticationRequired` and keeps nothing stale.
 - [ ] **2.4 Sign-in and sign-out UI.**
   - Files: `Platform/WebAuthPresenter.swift`, `Settings/SettingsView.swift`, `Store/AccountStore.swift`, `AppEnvironment.swift`.
-  - "Sign In…" runs `ASWebAuthenticationSession` (ephemeral, anchored on the settings window), reads the redirect and redeems the code (`redeem` checks `tid`, step 2.1), stores the token, shows the account email. `OAuthError.accessDenied`, a refusal on Microsoft's own page, leaves the app signed out without an error, like a cancelled sheet. "Sign Out" deletes the keychain item and local caches. The panel shows the signed-out state of §3.1 with a button that opens settings, or the "No client ID configured" state.
+  - "Sign In…" runs `ASWebAuthenticationSession` (ephemeral, anchored on the settings window), reads the redirect and redeems the code (`redeem` checks `tid`, step 2.1), stores the token, shows the account email. `OAuthError.accessDenied`, a refusal on Microsoft's own page, leaves the app signed out without an error, like a cancelled sheet. "Sign Out" deletes the keychain item and local caches. The panel shows the signed-out state of §3.1 with a button that opens settings, or the "No client ID configured" state. The debug section of step 2.2 (`Settings/KeychainCheckSection.swift`) is deleted: from here on the keychain item holds a real refresh token.
   - Check: sign in with the personal account → the email appears. Quit and relaunch → still signed in, no prompt. Try the school account → Microsoft refuses it, the app stays signed out. Cancel the sheet → no error state. Sign out → the email disappears and the keychain item is gone. Empty `MS_CLIENT_ID` in `Local.xcconfig` and rebuild → "No client ID configured", no request sent; restore it.
 - [ ] **2.5 Prove both tokens work.**
   - Files: `Net/GraphAPI.swift` (`lists()` with paging), `Net/GraphDTO.swift`, `Settings/SettingsView.swift`, tests with `graph_lists.json`.
@@ -946,7 +948,7 @@ Ranked by impact.
 | 7 | A task is created twice after an ambiguous timeout | low | duplicate check before retrying a create |
 | 8 | Exchange throttles requests | low | serial requests, two at a time for the due-today sweep only (decision 29), `Retry-After`, 60 s background cadence for the feed and 5 minutes for the sweep |
 | 9 | KeyboardShortcuts lags behind Swift 6.4 or macOS 27 | low | Carbon fallback in 5.1 |
-| 10 | The sandbox blocks keychain or the auth sheet | low | turn the sandbox off (decision 13) |
+| 10 | The sandbox blocks the auth sheet (the keychain works with it: M17) | low | turn the sandbox off (decision 13) |
 | 11 | The school account gets used | none by construction | four guards in §4.3 |
 | 12 | The due-today sweep costs one request per list (34 today) and grows with the number of lists | certain, small | two at a time, every 5 minutes, last result kept in the snapshot; the "Include tasks due today" preference turns it off |
 | 13 | Recurring tasks behave unexpectedly when ticked then unticked (the server creates the next occurrence, G16) | medium | observed in step 4.2 before relying on it; the feed is read again after every write |

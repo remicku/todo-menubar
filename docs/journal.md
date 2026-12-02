@@ -399,3 +399,38 @@ Verified: `make build`, `make test`, `make check`, with no compiler warnings. Si
 - Step 2.3: when `TokenGrant.refreshToken` is `nil`, keep the old refresh token. A `URLError` means offline, not signed out.
 - That `invalid_grant` on a refresh means a dead refresh token comes from §4.3 and A3; it has not been observed.
 - P19 applies to any `async` Objective-C delegate method in `TodoCore` or in the app target, since both enable approachable concurrency.
+
+## 2026-12-02 — Step 2.2, token storage (Claude Code, Claude Opus 5.5)
+
+**Done.** In `TodoCore`: `Auth/TokenStore.swift` (the `TokenStore` protocol, `load`, `save`, `delete`, and `InMemoryTokenStore`), `Auth/KeychainTokenStore.swift` (`KeychainTokenStore`, `KeychainError`), and `OAuthConfiguration(configuredClientID:redirectScheme:)` in `Auth/OAuthModels.swift`. In the app: `AppConfig.bundleIdentifier` and `AppConfig.oauth`, and `Settings/KeychainCheckSection.swift`, a section of the settings window compiled into Debug builds only, for the step's hand check. Tests: `TokenStoreTests.swift` (suites "Token store" and "Keychain item") and `OAuthConfigurationTests.swift`; 53 tests in all, 6 of them new.
+
+Verified: `make build`, `make test`, `make check`, `make check-signing` (entitlements unchanged), with no compiler warnings. A Release build in the session's scratch folder compiles, and its binary has no trace of the debug section. A scratch executable, linked to the package, ran `KeychainTokenStore` against the real login keychain with a service of its own (`scratch.todomenubar.keychain-check`), never the app's: an empty read, a first save (update, not found, then add), a read back, a second save (update in place), a non-ASCII value read back intact, a delete, a second delete without error. `security find-generic-password` found nothing left afterwards. No request went to Microsoft.
+
+The owner checked by hand, in the Debug build: the client ID is set and the redirect URI is `com.remibrenaut.todomenubar://auth`; "Save Test Value" then reads back the test value; after quitting and a second `make run`, "Read" still finds it; "Delete" empties the item. **No keychain prompt appeared at any point**, not even the first one that C1 expected.
+
+**Where reality differed from the plan** (`PLAN.md` M17 added, C1 and risk 10 corrected): no keychain prompt at all. The app creates the item, so it is on the item's access list from the start, and a rebuild keeps the same designated requirement (bundle identifier and certificate). The sandbox does not get in the way of the file-based keychain.
+
+**Choices.**
+
+- *The store's methods are `async`, and `KeychainTokenStore` runs them `@concurrent`.* Apple's documentation of `SecItemCopyMatching` and `SecItemAdd` says they block the calling thread and can hang the UI on the main thread; with the file-based keychain the wait can last as long as a password dialog. `@concurrent` puts the work on the shared background threads whatever the caller, so neither the settings button nor, later, `AccessTokenProvider` has to remember it. `InMemoryTokenStore` is an actor, like `FakeHTTPClient`; its methods satisfy the protocol's `async throws` requirements without throwing.
+- *The protocol stores the refresh token only*, a `String`, as §4.3 says. Method names are `load`, `save(_:)` and `delete`: the type's name already says what is stored.
+- *`save` updates the item, and adds it only when it is missing*, Apple's usual pattern. An update keeps the item's access list, so the app stays trusted after each rotation; a delete and add would create a new item each time.
+- *The item carries three attributes and no more*: class, service, account. `kSecAttrAccessible` is left out too: the Security headers say macOS honours it only in the data protection keychain. A test pins the three attributes, because adding any of the others would ask for an entitlement this free setup cannot have.
+- *A value that is not UTF-8 is `KeychainError(status: errSecDecode)`*, not a separate error type. `KeychainError` wraps the `OSStatus` and describes it with the system's own text (`SecCopyErrorMessageString`), for logs; it never holds the item's value.
+- *The "not configured" rule lives in `TodoCore`*, as a failable initializer of `OAuthConfiguration`, rather than in `AppConfig`, so that it is tested. It accepts a GUID other than the all-zero placeholder, kept as written. The plan named "empty or the placeholder"; refusing any non-GUID also catches an unexpanded `$(MS_CLIENT_ID)` or a value pasted with quotes, which would otherwise end on an error page of Microsoft's.
+- *`AppConfig` reads, it does not build services.* It has the bundle identifier and the OAuth configuration; making the `KeychainTokenStore` the app will use is `AppEnvironment`'s job (step 2.4, `PLAN.md` §4.1). The debug section makes its own.
+- *The debug section is in English only, with `Text(verbatim:)`*, and inside `#if DEBUG`. It is a developer's tool, absent from Release builds; going through the catalog would have added a dozen French translations that step 2.4 would then delete as stale.
+- *It writes to the real item* (service = bundle identifier, account = `refresh-token`), because the check is about that item and its access list. So that a real refresh token can never appear on screen, it never shows what the item holds, only "empty", "holds the test value" or "holds another value (not shown)". It also shows whether the client ID is set (never its value, like `make check-signing`) and the redirect URI that `AppConfig` built.
+
+**Considered and rejected.**
+
+- *Synchronous store methods.* Simpler signatures, but every caller on the main actor would block on the Keychain, against Apple's advice.
+- *Automated tests of `KeychainTokenStore`.* They would write into the login keychain of whoever runs `make test`, and a test binary rebuilt with a new signature could trigger password dialogs. A private test keychain needs the `SecKeychain` APIs, deprecated since macOS 12. The scratch run covered the four Keychain calls once; `PLAN.md` §7 already puts the keychain among the hand checks.
+- *Injecting the SecItem functions as closures* to unit-test the branches of `save` and `load`: an indirection in a small file, only to test four `switch` statements that the scratch run exercised for real.
+- *`NSError(domain: NSOSStatusErrorDomain, …)` instead of `KeychainError`*: it gives a localized description for free, but a named type is clearer to catch and to compare.
+
+**Open points.**
+
+- A prompt may come back once the certificate changes (renewal, C3), or with `make install` if Release is ever signed differently from Debug: step 6.4 checks it (C2).
+- Step 2.4: the account's address (`preferred_username`) is not stored, since only the refresh token is (§4.3). After a relaunch the settings need it to show who is signed in: from the ID token of a refresh that asks `openid`, or stored next to the token. To decide there.
+- Step 2.4 deletes `KeychainCheckSection.swift` (written into the plan).
