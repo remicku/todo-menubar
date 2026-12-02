@@ -39,6 +39,28 @@ public struct OAuthConfiguration: Sendable, Equatable {
         self.redirectURI = redirectURI
     }
 
+    /// The configuration of a built app, or `nil` when it has no client ID
+    /// that can work: the app then says "No client ID configured" and sends
+    /// nothing (PLAN.md §4.3).
+    ///
+    /// - Parameter configuredClientID: the `MSClientID` value of the app's
+    ///   `Info.plist`, which the build copies from `MS_CLIENT_ID` in
+    ///   `Config/Local.xcconfig`. A client ID is a GUID, so anything else is
+    ///   refused: an empty value (the file is missing or the line is blank),
+    ///   the all-zero placeholder of `Local.example.xcconfig`, or a pasted
+    ///   value with something around it.
+    public init?(configuredClientID: String?, redirectScheme: String) {
+        guard let configuredClientID,
+              let guid = UUID(uuidString: configuredClientID),
+              guid != Self.placeholderClientID
+        else { return nil }
+        self.init(clientID: configuredClientID, redirectScheme: redirectScheme)
+    }
+
+    /// The value of `MS_CLIENT_ID` in `Config/Local.example.xcconfig`. The
+    /// force unwrap is on fixed text that is a valid GUID.
+    static let placeholderClientID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
+
     /// `/consumers` accepts personal Microsoft accounts only (§4.3, guard 2).
     /// The force unwraps are on fixed text that is a valid URL.
     static let authorizeEndpoint = URL(string: "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize")!
