@@ -48,7 +48,7 @@ public enum RetryPolicy {
         switch error {
         case let error as APIError:
             switch error {
-            case .status(let status, let retryAfter):
+            case .status(let status, let retryAfter, _):
                 return classify(status: status, retryAfter: retryAfter)
             case .invalidResponse, .untrustedHost:
                 return .structural

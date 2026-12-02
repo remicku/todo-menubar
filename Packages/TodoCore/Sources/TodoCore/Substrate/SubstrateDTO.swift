@@ -12,21 +12,53 @@ import Foundation
 /// failure is a structural failure that counts toward the fallback (§4.4).
 struct SubstrateCollection<Item: Decodable>: Decodable {
     let items: [Item]
+    /// The next page, when the answer is one page of several; `nil` on the
+    /// last page and for a bare array. M0 saw no paging (S5). The link comes
+    /// from the server: `AuthorizedClient` checks its host before sending a
+    /// token there.
+    let nextLink: URL?
 
     init(from decoder: any Decoder) throws {
         if (try? decoder.unkeyedContainer()) != nil {
             items = try decoder.singleValueContainer().decode([Item].self)
+            nextLink = nil
             return
         }
         let object = try decoder.container(keyedBy: CodingKeys.self)
         items = try object.decodeIfPresent([Item].self, forKey: .capitalValue)
             ?? object.decode([Item].self, forKey: .value)
+
+        // No next-page link was ever seen, so its exact name is unknown.
+        // OData, which Graph and Outlook's REST API speak, writes
+        // `@odata.nextLink`, and this API changes the case of its keys (S9).
+        // Any key that ends in "nextlink", whatever its case, is taken for
+        // the link: `@odata.nextLink`, `NextLink`, `nextLink`…
+        let anyKeys = try decoder.container(keyedBy: AnyCodingKey.self)
+        if let key = anyKeys.allKeys.first(where: { $0.stringValue.lowercased().hasSuffix("nextlink") }) {
+            nextLink = try anyKeys.decodeIfPresent(URL.self, forKey: key)
+        } else {
+            nextLink = nil
+        }
     }
 
     private enum CodingKeys: String, CodingKey {
         case value
         case capitalValue = "Value"
     }
+}
+
+/// A coding key for any name, so that a decoder can list the keys an object
+/// has (`allKeys`) instead of looking for fixed ones.
+private struct AnyCodingKey: CodingKey {
+    let stringValue: String
+
+    init(stringValue: String) {
+        self.stringValue = stringValue
+    }
+
+    // Keys of a JSON object are names, never positions.
+    var intValue: Int? { nil }
+    init?(intValue: Int) { nil }
 }
 
 /// A task of the My Day feed (S5). Only the fields the app reads; the whole

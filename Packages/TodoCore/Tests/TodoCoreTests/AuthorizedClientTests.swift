@@ -183,4 +183,31 @@ struct AuthorizedClientTests {
             try await harness.client.send(HTTPRequest(method: .get, url: Self.graphURL), to: .graph)
         }
     }
+
+    // MARK: Error bodies
+
+    @Test("Microsoft's error code comes with the status, for both APIs; another body gives none", arguments: [
+        // Graph's throttling of a batch, seen in M0 (G15). The message is made up.
+        (APIResource.graph, 429, #"{"error":{"code":"activityLimitReached","message":"Too many requests."}}"#, "activityLimitReached" as String?),
+        // The two shapes Substrate sent in M0 (S9).
+        (.substrate, 400, #"{"error":{"code":"invalidRequest","message":"Endpoint not supported: v1/myDayFeed"}}"#, "invalidRequest"),
+        (
+            .substrate, 500,
+            #"{"error":{"code":"generalException","message":"Internal Server Error","innerError":{"code":"ErrorInternalServerError","message":"An internal server error occurred. The operation failed."}}}"#,
+            "generalException"
+        ),
+        (.graph, 400, #"{"error":{"message":"No code."}}"#, nil),
+        // The token endpoint's shape (A9), not the APIs'.
+        (.graph, 400, #"{"error":"invalid_request"}"#, nil),
+        (.substrate, 503, "Service Unavailable", nil),
+        (.substrate, 404, "", nil),
+    ])
+    func errorCode(resource: APIResource, status: Int, body: String, code: String?) async throws {
+        let url = resource == .graph ? Self.graphURL : Self.feedURL
+        let harness = Harness([try tokenAnswer(), .text(status, body)])
+
+        await #expect(throws: APIError.status(status, code: code)) {
+            try await harness.client.send(HTTPRequest(method: .get, url: url), to: resource)
+        }
+    }
 }
