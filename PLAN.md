@@ -2,7 +2,7 @@
 
 Planning date: 2026-11-14. Machine checked that day: macOS 27.2.1, Xcode 27.2, Swift 6.4.2, Apple Silicon.
 Planner: Claude Fable 5.2. Implementer: Claude Fable 5.2 for M0, then Claude Opus, one step per session (see `CLAUDE.md`).
-Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A. Corrected on 2026-12-02 in step 1.1 with how Xcode 27.2 really creates a project (P3, P15, §5B), in step 1.2 with how it links a local package (P17, B10), in step 1.3 with the icon's SVG (§3.4, M14) and what the panel does (M6, M15), in step 1.4 with how the settings window behaves and looks (M16, §3.3), in step 1.5 with what `xcodebuild` does to the string catalog (P6, P18, §4.8), in step 2.1 with Microsoft's rules for token requests (A8 to A10) and a compiler crash (P19), and in step 2.2 with how the keychain treats the app (M17, C1). The icon was redrawn after step 1.3 on the To Do logo's proportions (§3.4).
+Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A. Corrected on 2026-12-02 in step 1.1 with how Xcode 27.2 really creates a project (P3, P15, §5B), in step 1.2 with how it links a local package (P17, B10), in step 1.3 with the icon's SVG (§3.4, M14) and what the panel does (M6, M15), in step 1.4 with how the settings window behaves and looks (M16, §3.3), in step 1.5 with what `xcodebuild` does to the string catalog (P6, P18, §4.8), in step 2.1 with Microsoft's rules for token requests (A8 to A10) and a compiler crash (P19), in step 2.2 with how the keychain treats the app (M17, C1), and in step 2.4 with SwiftUI's sign-in sheet (§4.3). The icon was redrawn after step 1.3 on the To Do logo's proportions (§3.4).
 
 How to use this file: read §2 (decisions), validate the mockups in §3, do the manual setup in §5, then run the milestones in §6 in order. Tick each `- [ ]` when its acceptance criteria pass. Anything marked **[MANUAL]** needs you to click in Xcode or a web portal; everything else is done by the implementing model from the command line.
 
@@ -352,6 +352,10 @@ The String Catalog key is the English text. `%@` is filled by a system formatter
 | Empty state | All done for today! | Tout est fait pour aujourd’hui ! |
 | Signed out | Sign in with your personal Microsoft account. | Connectez-vous à votre compte Microsoft personnel. |
 | Signed out, settings | Sign In… | Se connecter… |
+| Sign-in failed | Microsoft could not be reached. Check your connection. | Impossible de joindre Microsoft. Vérifiez votre connexion. |
+| Sign-in failed | Only a personal Microsoft account can sign in. | Seul un compte Microsoft personnel peut se connecter. |
+| Sign-in failed | Sign-in failed. Try again. | Échec de la connexion. Réessayez. |
+| Sign-out failed | Sign-out failed. Try again. | Échec de la déconnexion. Réessayez. |
 | Not configured | No client ID configured. See the README. | Aucun identifiant client configuré. Voir le README. |
 | Banner | My Day is unavailable: showing tasks by due date | Ma journée indisponible : tâches affichées par échéance |
 | Bottom bar | Open To Do | Ouvrir To Do |
@@ -411,7 +415,7 @@ The French addresses the user as "vous" (your choice), and uses the infinitive f
 │   ├── Panel/                      PanelView, TaskRow, AddTaskField, SyncIndicator
 │   ├── QuickAdd/                   QuickAddPanel (NSPanel), QuickAddView
 │   ├── Settings/                   SettingsView, SettingsWindowBehavior
-│   ├── Platform/                   WebAuthPresenter, LoginItem, ToDoAppLauncher
+│   ├── Platform/                   WebAuthentication, LoginItem, ToDoAppLauncher
 │   ├── Assets.xcassets             MenuBarIcon (SVG, template)
 │   ├── Info.plist                  created by Xcode for the one custom key (§5B B5)
 │   └── Localizable.xcstrings       every user-visible string, English + French
@@ -424,7 +428,7 @@ The French addresses the user as "vous" (your choice), and uses the infinitive f
 │   │   ├── Substrate/              SubstrateAPI, SubstrateDTO   ← all undocumented code
 │   │   ├── Today/                  MyDayService, TodayProvider and its two implementations
 │   │   ├── Sync/                   SyncEngine, PendingOperation, Outbox, SnapshotStore
-│   │   └── Store/                  TodayStore (@Observable, @MainActor)
+│   │   └── Store/                  AccountStore, TodayStore (@Observable, @MainActor)
 │   └── Tests/TodoCoreTests/        Swift Testing + Fixtures/*.json
 ├── spike/                          M0 Python script and sanitized fixtures
 └── docs/                           journal.md (what each session did, chose and rejected), spike-results.md
@@ -472,8 +476,8 @@ If Microsoft breaks it, either write another `MyDayService` or let the app fall 
 - Public client, authorization code + PKCE (S256), `state` checked, redirect URI `<bundle identifier>://auth`, which is `com.remibrenaut.todomenubar://auth` (decision 23).
 - The client ID comes from the build: `Config/Local.xcconfig` → build setting `MS_CLIENT_ID` → `Info.plist` key `MSClientID` → `AppConfig`. When it is empty or still the placeholder, the app shows "No client ID configured" and sends nothing.
 - Scopes at sign-in: `openid profile offline_access https://graph.microsoft.com/Tasks.ReadWrite https://outlook.office.com/Tasks.ReadWrite`. One consent covers both APIs; access tokens are then requested per API with the refresh token (A3). Confirmed in M0 (E1, E2).
-- `ASWebAuthenticationSession` with `.customScheme(<bundle identifier>)` and `prefersEphemeralWebBrowserSession = true`, presented from the settings window. No URL scheme entry is needed in `Info.plist`.
-- Storage: only the refresh token is persisted, as a generic-password item in the login keychain whose service is the bundle identifier (no access group, no data-protection keychain, so no entitlement). Access tokens live in memory. No token is ever written to a file, to `UserDefaults` or to a log.
+- `ASWebAuthenticationSession` through SwiftUI's `WebAuthenticationSession` (the `webAuthenticationSession` environment action), with `.customScheme(<bundle identifier>)` and the `.ephemeral` browser session, presented over the settings window. No URL scheme entry is needed in `Info.plist`.
+- Storage: only the refresh token is persisted, as a generic-password item in the login keychain whose service is the bundle identifier (no access group, no data-protection keychain, so no entitlement). Access tokens live in memory. No token is ever written to a file, to `UserDefaults` or to a log. The account's username (`preferred_username`), shown in the settings, is kept in `UserDefaults` while signed in: it is not a secret, and the keychain item holds the token only.
 - `AccessTokenProvider` is an actor: it caches one access token per resource, refreshes 5 minutes before expiry, serializes refreshes, and always saves the rotated refresh token before returning.
 - **The school account can never be used**, by four independent guards:
   1. the app registration accepts personal accounts only;
@@ -767,9 +771,11 @@ Learning notes: `async`/`await`, actors, `Codable`, Keychain Services, protocols
   - Files: `Auth/AccessTokenProvider.swift`, `OAuthError.notSignedIn` in `Auth/OAuthModels.swift`, tests (`FakeHTTPClient` can hold requests back).
   - Actor with `token(for: .graph | .substrate)`, `forceRefresh(_:)`, `signOut()`. Serializes refreshes, saves the rotated refresh token before returning, 5-minute expiry margin. Callers of the same API share the refresh under way. Every operation on the store (a refresh of either API, the sign-out) waits for the one before, so the second refresh sends the refresh token the first saved. A sign-out forgets the access tokens at once; a refresh that comes back after it writes nothing and throws `CancellationError`. With no refresh token stored: `OAuthError.notSignedIn`, nothing sent. On `.reauthenticationRequired` the refresh token stays (§4.3).
   - Tests: ten concurrent callers cause one refresh; rotation is persisted; an expired token triggers a refresh; `invalid_grant` surfaces as `.reauthenticationRequired` and keeps nothing stale (the refused access token is not handed out again, and the failure is not remembered); refreshes of the two APIs in order; a sign-out during a refresh.
-- [ ] **2.4 Sign-in and sign-out UI.**
-  - Files: `Platform/WebAuthPresenter.swift`, `Settings/SettingsView.swift`, `Store/AccountStore.swift`, `AppEnvironment.swift`.
+- [x] **2.4 Sign-in and sign-out UI.**
+  - Files: `Platform/WebAuthentication.swift`, `Settings/SettingsView.swift`, `Settings/AccountRows.swift`, `Settings/NotConfiguredText.swift`, `Panel/PanelView.swift`, `AppEnvironment.swift`, `TodoMenuBarApp.swift`; in `TodoCore`, `Store/AccountStore.swift` (`@MainActor @Observable`, tested with a fake sign-in page) and `AccessTokenProvider.signIn(with:)`.
+  - The sheet is SwiftUI's `WebAuthenticationSession`, read from the environment of the settings view: it opens over that view's window, so no presentation anchor is written by hand (the planned `WebAuthPresenter`). `Platform/WebAuthentication.swift` asks for the ephemeral session and turns "the person closed the sheet" into `CancellationError`. Without a usable client ID, `AppEnvironment` builds no `AccountStore`, no `OAuthClient` and no HTTP client.
   - "Sign In…" runs `ASWebAuthenticationSession` (ephemeral, anchored on the settings window), reads the redirect and redeems the code (`redeem` checks `tid`, step 2.1), stores the token, shows the account email. The token is stored through `AccessTokenProvider.signIn(with:)`, added here: it goes through the provider's queue, after any refresh still under way, and replaces the previous session's access tokens, so the provider stays the only writer of the store. `OAuthError.accessDenied`, a refusal on Microsoft's own page, leaves the app signed out without an error, like a cancelled sheet. "Sign Out" deletes the keychain item and local caches. The panel shows the signed-out state of §3.1 with a button that opens settings, or the "No client ID configured" state. The debug section of step 2.2 (`Settings/KeychainCheckSection.swift`) is deleted: from here on the keychain item holds a real refresh token.
+  - Tests: at launch, the state comes from the remembered username, then from the Keychain (a Keychain that cannot be read changes nothing); a sign-in goes from the page to the stored token and the name; a closed or declined page leaves no problem to show; a school account, no network and a refused request each give their problem and store nothing; sign-out, and a sign-out whose deletion fails. For `signIn(with:)`: it stores and keeps the tokens, forgets the previous session's, and a refresh of that session coming back late writes nothing.
   - Check: sign in with the personal account → the email appears. Quit and relaunch → still signed in, no prompt. Try the school account → Microsoft refuses it, the app stays signed out. Cancel the sheet → no error state. Sign out → the email disappears and the keychain item is gone. Empty `MS_CLIENT_ID` in `Local.xcconfig` and rebuild → "No client ID configured", no request sent; restore it.
 - [ ] **2.5 Prove both tokens work.**
   - Files: `Net/GraphAPI.swift` (`lists()` with paging), `Net/GraphDTO.swift`, `Settings/SettingsView.swift`, tests with `graph_lists.json`.

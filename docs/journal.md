@@ -463,3 +463,39 @@ Verified: `make build`, `make test`, `make check`, with no compiler warnings. Se
 
 - Step 2.4: the sign-in goes through the provider (`signIn(with:)`, written into the plan) so that the provider stays the only writer of the store; otherwise a refresh of the previous session could save after the new sign-in.
 - Step 3.2: on a 401, call `forceRefresh` once. A `CancellationError` from the provider means the account signed out meanwhile: drop the request silently.
+
+## 2026-12-02 — Step 2.4, sign-in and sign-out UI (Claude Code, Claude Opus 5.5)
+
+**Done.** In `TodoCore`: `Store/AccountStore.swift` and `AccessTokenProvider.signIn(with:)`. In the app: `AppEnvironment.swift`, `Platform/WebAuthentication.swift`, `Settings/AccountRows.swift`, `Settings/NotConfiguredText.swift`, the account section of `SettingsView`, the signed-out and not-configured states of `PanelView`, and the environment in `TodoMenuBarApp`. `Settings/KeychainCheckSection.swift` is deleted. Seven strings, with their French: the three of §3.5 that the code now uses ("Sign Out", the signed-out sentence, "No client ID configured…") and four new ones for a failed sign-in or sign-out, now in §3.5. Tests: `AccountStoreTests.swift` (10 tests, with a fake sign-in page) and 4 more provider tests; `TestTokenStore` moves to `TestStores.swift` and can fail on load, save or delete; 80 tests in all.
+
+Verified: `make build` from an empty `build/` and `make test` from an empty `.build/`, with no warnings; `make check`; `make check-signing` (entitlements unchanged). The catalog diff only adds the seven entries, and a second sync leaves it as it is. The Debug app launches and stays up; at launch it reads the Keychain and sends nothing. The app's keychain item did not exist before the hand checks, so the app starts signed out.
+
+The owner checked by hand, and everything passed: sign-in with the personal account shows the address; after Quit and a second `make run` the app is still signed in, with no keychain prompt; Microsoft refuses the school account on its own page and the app stays signed out; closing the sheet shows no error; with `MS_CLIENT_ID` empty, the panel and the settings say "No client ID configured". The owner signed out at the end: the agent then found no keychain item and no remembered username. The owner had left `MS_CLIENT_ID` empty after that last check; the agent put it back from the only copy left on the Mac, the Release build made in the session scratch folder during step 2.2, without printing it, and `make check-signing` says "set" again.
+
+**Fix to step 2.3.** Its entry says "no compiler warnings": the provider's tests had nine (a `try` before the test store's `load()`, which does not throw). The last test run of that step reused a build whose output the bug-injection script had swallowed. Fixed here; this step's numbers come from clean builds.
+
+**Where reality differed from the plan** (step 2.4, §3.5, §4.1 and §4.3 corrected): no `WebAuthPresenter`. SwiftUI's `WebAuthenticationSession`, read from a view's environment, opens the sheet over that view's window, so there is no presentation anchor to write. `Platform/WebAuthentication.swift` only asks for the ephemeral session and the custom scheme, and turns `ASWebAuthenticationSessionError.canceledLogin` into `CancellationError`.
+
+**Choices.**
+
+- *`AccountStore` lives in `TodoCore`*, `@MainActor @Observable` like the future `TodayStore`: Observation is not SwiftUI, and the store's whole flow is then tested, page included (a function stands in for the sheet). The app passes the real sheet as a closure.
+- *Not configured means no `AccountStore` at all.* `AppEnvironment` builds no HTTP client, no `OAuthClient` and no store without a usable client ID, so "no request sent" holds by construction. The views read the store as an optional from the environment.
+- *The sign-in goes through `AccessTokenProvider.signIn(with:)`* (the open point of step 2.3): the refresh token is saved through the provider's queue, after any refresh still under way, and the previous session's access tokens are forgotten. The new access token is kept only once the refresh token is stored.
+- *The username is kept in `UserDefaults`*, the open point of step 2.2. The keychain item holds the token only, and the ID token is not kept. Written at sign-in, removed at sign-out. It also gives the first state at launch without waiting for the Keychain; `loadSavedAccount()` then checks it: no token means signed out (and the name is forgotten), a token without a name is still signed in, and a Keychain that cannot be read changes nothing, so a passing error does not look like a sign-out.
+- *Problems are an enum in `TodoCore`, sentences in the app* (decision 18). A closed sheet and `access_denied` report nothing. A `URLError` is "Microsoft could not be reached", `notPersonalAccount` has its own sentence, anything else is "Sign-in failed. Try again."
+- *A sign-out whose deletion fails puts the account back*, with "Sign-out failed. Try again.". The token is still in the Keychain, so the next launch would find the account signed in anyway; better to say so now. The provider has forgotten its access tokens, and mints new ones from that token.
+- *The panel's "Sign In…" opens the settings window*, as the plan says: the sheet needs a window to open over, and the panel closes when focus leaves it.
+- *The address is shown with `Text(verbatim:)`* and can be selected: it is data, not a string to translate.
+
+**Considered and rejected.**
+
+- *`ASWebAuthenticationSession` with a hand-written presentation context* (the planned `WebAuthPresenter`): the SwiftUI action does the same with the view's own window, in fewer lines.
+- *The username in the Keychain*, as a second item or an attribute of the first: a change to `TokenStore` for a value that is not a secret.
+- *The username from a refresh that asks `openid profile` too*: not tested against Microsoft, and an offline launch would show no name.
+- *A "checking" state while the Keychain is read at launch*: the remembered username answers first, and the settings window is not open at launch anyway.
+
+**Open points.**
+
+- "Sign Out deletes local caches": there are none yet. `snapshot.json` (step 3.5) and `outbox.json` (step 4.4) must be cleared from `AccountStore.signOut()`; whether queued writes are dropped at sign-out is step 4.4's call.
+- The "Sign-in required" state (§3.1, step 4.5) will be another state of `AccountStore`, entered when the provider throws `reauthenticationRequired`.
+- No logging yet (step 6.6).
