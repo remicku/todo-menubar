@@ -1,0 +1,16 @@
+{
+  "@odata.etag": "fake-etag-0064",
+  "importance": "normal",
+  "isReminderOn": false,
+  "status": "notStarted",
+  "title": "Task 1",
+  "createdDateTime": "2026-11-14T23:23:44.2055425Z",
+  "lastModifiedDateTime": "2026-11-14T23:23:44.3453893Z",
+  "hasAttachments": false,
+  "categories": [],
+  "id": "fake-id-0045",
+  "body": {
+    "content": "",
+    "contentType": "text"
+  }
+}

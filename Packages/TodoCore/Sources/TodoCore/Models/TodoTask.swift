@@ -1,0 +1,43 @@
+import Foundation
+
+/// A task as the app shows it, whichever API it came from (PLAN.md §4.2).
+///
+/// `Substrate/SubstrateDTO.swift` builds it from the My Day feed and
+/// `Net/GraphDTO.swift` from Graph: nothing here depends on either wire
+/// format. The title is kept as Microsoft returns it; the app shows it and
+/// never translates it (§3.5).
+public struct TodoTask: Identifiable, Hashable, Sendable {
+    /// The same value in both APIs (PLAN.md S1). It changes when the task
+    /// moves to another list (G6).
+    public let id: String
+    /// The list the task is in: a `TaskList.id`.
+    public let listID: String
+    public let title: String
+    public let isCompleted: Bool
+    public let importance: Importance
+    /// The day the task is due, `nil` without a due date. The two APIs write
+    /// it differently and both give the same day (G12, decision 31).
+    public let dueDay: LocalDay?
+    /// When the reminder rings, if a date is set. The panel shows its time
+    /// only when `isReminderOn` (§3.1).
+    public let reminderDate: Date?
+    public let isReminderOn: Bool
+    /// When the task was created, `nil` if Microsoft sent no date the app can
+    /// read. Tasks without `myDayOrder` are listed oldest first (§4.4).
+    public let createdAt: Date?
+    /// My Day's sort key, `CommittedOrder` (PLAN.md S4): a date used as a
+    /// number, larger first. `nil` when the task has none, which is always
+    /// the case for a task read from Graph.
+    public let myDayOrder: Date?
+    /// One occurrence of a recurring task (G16).
+    public let isRecurring: Bool
+    /// `true` for a task of My Day. `false` for a task shown only because it
+    /// is due today, which the feed leaves out and the app adds from Graph
+    /// (S10, decision 24), and for the tasks of the official fallback (§4.4).
+    public let isInMyDay: Bool
+
+    /// The star of To Do is `high`; the other two look the same.
+    public enum Importance: Hashable, Sendable {
+        case low, normal, high
+    }
+}

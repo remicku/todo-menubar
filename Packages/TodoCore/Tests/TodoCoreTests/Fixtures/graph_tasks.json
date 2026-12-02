@@ -1,0 +1,877 @@
+{
+  "@odata.nextLink": "https://graph.microsoft.com/v1.0/me/todo/lists/fake-id-0001/tasks?$filter=dueDateTime%2fdateTime+ge+%272000-01-01T00%3a00%3a00Z%27+and+dueDateTime%2fdateTime+le+%272026-11-15T23%3a59%3a59Z%27&$top=20&$skip=20",
+  "value": [
+    {
+      "@odata.etag": "fake-etag-0044",
+      "importance": "normal",
+      "isReminderOn": false,
+      "status": "completed",
+      "title": "Task 7",
+      "createdDateTime": "2026-11-14T22:58:26.6634505Z",
+      "lastModifiedDateTime": "2026-11-14T22:58:27.5887146Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0049",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      },
+      "completedDateTime": {
+        "dateTime": "2026-11-14T00:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "dueDateTime": {
+        "dateTime": "2023-06-17T22:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "recurrence": {
+        "pattern": {
+          "type": "weekly",
+          "interval": 1,
+          "month": 0,
+          "dayOfMonth": 0,
+          "daysOfWeek": [
+            "sunday"
+          ],
+          "firstDayOfWeek": "monday",
+          "index": "first"
+        },
+        "range": {
+          "type": "noEnd",
+          "startDate": "2023-06-18",
+          "endDate": "0001-01-01",
+          "recurrenceTimeZone": "UTC",
+          "numberOfOccurrences": 0
+        }
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0045",
+      "importance": "normal",
+      "isReminderOn": false,
+      "status": "completed",
+      "title": "Task 7",
+      "createdDateTime": "2022-10-06T15:13:37.281671Z",
+      "lastModifiedDateTime": "2022-10-06T15:13:37.4079633Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0050",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      },
+      "completedDateTime": {
+        "dateTime": "2022-10-06T00:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "dueDateTime": {
+        "dateTime": "2022-10-01T22:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "recurrence": {
+        "pattern": {
+          "type": "weekly",
+          "interval": 1,
+          "month": 0,
+          "dayOfMonth": 0,
+          "daysOfWeek": [
+            "sunday"
+          ],
+          "firstDayOfWeek": "monday",
+          "index": "first"
+        },
+        "range": {
+          "type": "noEnd",
+          "startDate": "2022-10-02",
+          "endDate": "0001-01-01",
+          "recurrenceTimeZone": "UTC",
+          "numberOfOccurrences": 0
+        }
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0046",
+      "importance": "normal",
+      "isReminderOn": false,
+      "status": "notStarted",
+      "title": "Task 7",
+      "createdDateTime": "2022-09-28T21:08:22.3567914Z",
+      "lastModifiedDateTime": "2026-11-14T22:58:37.5191253Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0047",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      },
+      "dueDateTime": {
+        "dateTime": "2023-06-24T22:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "recurrence": {
+        "pattern": {
+          "type": "weekly",
+          "interval": 1,
+          "month": 0,
+          "dayOfMonth": 0,
+          "daysOfWeek": [
+            "sunday"
+          ],
+          "firstDayOfWeek": "monday",
+          "index": "first"
+        },
+        "range": {
+          "type": "noEnd",
+          "startDate": "2023-06-18",
+          "endDate": "0001-01-01",
+          "recurrenceTimeZone": "UTC",
+          "numberOfOccurrences": 0
+        }
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0047",
+      "importance": "normal",
+      "isReminderOn": false,
+      "status": "completed",
+      "title": "Task 8",
+      "createdDateTime": "2022-10-06T15:13:38.1879278Z",
+      "lastModifiedDateTime": "2022-10-06T15:13:38.3129055Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0051",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      },
+      "completedDateTime": {
+        "dateTime": "2022-10-06T00:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "dueDateTime": {
+        "dateTime": "2022-10-01T22:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "recurrence": {
+        "pattern": {
+          "type": "weekly",
+          "interval": 1,
+          "month": 0,
+          "dayOfMonth": 0,
+          "daysOfWeek": [
+            "sunday"
+          ],
+          "firstDayOfWeek": "monday",
+          "index": "first"
+        },
+        "range": {
+          "type": "noEnd",
+          "startDate": "2022-10-02",
+          "endDate": "0001-01-01",
+          "recurrenceTimeZone": "UTC",
+          "numberOfOccurrences": 0
+        }
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0048",
+      "importance": "normal",
+      "isReminderOn": false,
+      "status": "completed",
+      "title": "Task 9",
+      "createdDateTime": "2022-02-28T21:38:15.2213253Z",
+      "lastModifiedDateTime": "2022-02-28T21:38:15.3619213Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0052",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      },
+      "completedDateTime": {
+        "dateTime": "2022-02-28T00:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "dueDateTime": {
+        "dateTime": "2022-02-26T23:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "recurrence": {
+        "pattern": {
+          "type": "weekly",
+          "interval": 1,
+          "month": 0,
+          "dayOfMonth": 0,
+          "daysOfWeek": [
+            "sunday"
+          ],
+          "firstDayOfWeek": "monday",
+          "index": "first"
+        },
+        "range": {
+          "type": "noEnd",
+          "startDate": "2021-12-05",
+          "endDate": "0001-01-01",
+          "recurrenceTimeZone": "UTC",
+          "numberOfOccurrences": 0
+        }
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0049",
+      "importance": "normal",
+      "isReminderOn": false,
+      "status": "completed",
+      "title": "Task 9",
+      "createdDateTime": "2022-02-28T21:38:09.4983937Z",
+      "lastModifiedDateTime": "2022-02-28T21:38:09.6389943Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0053",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      },
+      "completedDateTime": {
+        "dateTime": "2022-02-28T00:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "dueDateTime": {
+        "dateTime": "2022-02-19T23:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "recurrence": {
+        "pattern": {
+          "type": "weekly",
+          "interval": 1,
+          "month": 0,
+          "dayOfMonth": 0,
+          "daysOfWeek": [
+            "sunday"
+          ],
+          "firstDayOfWeek": "monday",
+          "index": "first"
+        },
+        "range": {
+          "type": "noEnd",
+          "startDate": "2021-12-05",
+          "endDate": "0001-01-01",
+          "recurrenceTimeZone": "UTC",
+          "numberOfOccurrences": 0
+        }
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0050",
+      "importance": "normal",
+      "isReminderOn": false,
+      "status": "completed",
+      "title": "Task 9",
+      "createdDateTime": "2022-02-28T21:38:07.2799867Z",
+      "lastModifiedDateTime": "2022-02-28T21:38:07.4362058Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0054",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      },
+      "completedDateTime": {
+        "dateTime": "2022-02-28T00:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "dueDateTime": {
+        "dateTime": "2022-02-12T23:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "recurrence": {
+        "pattern": {
+          "type": "weekly",
+          "interval": 1,
+          "month": 0,
+          "dayOfMonth": 0,
+          "daysOfWeek": [
+            "sunday"
+          ],
+          "firstDayOfWeek": "monday",
+          "index": "first"
+        },
+        "range": {
+          "type": "noEnd",
+          "startDate": "2021-12-05",
+          "endDate": "0001-01-01",
+          "recurrenceTimeZone": "UTC",
+          "numberOfOccurrences": 0
+        }
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0051",
+      "importance": "normal",
+      "isReminderOn": false,
+      "status": "completed",
+      "title": "Task 9",
+      "createdDateTime": "2022-02-28T21:38:05.0448087Z",
+      "lastModifiedDateTime": "2022-02-28T21:38:05.1853653Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0055",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      },
+      "completedDateTime": {
+        "dateTime": "2022-02-28T00:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "dueDateTime": {
+        "dateTime": "2022-02-05T23:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "recurrence": {
+        "pattern": {
+          "type": "weekly",
+          "interval": 1,
+          "month": 0,
+          "dayOfMonth": 0,
+          "daysOfWeek": [
+            "sunday"
+          ],
+          "firstDayOfWeek": "monday",
+          "index": "first"
+        },
+        "range": {
+          "type": "noEnd",
+          "startDate": "2021-12-05",
+          "endDate": "0001-01-01",
+          "recurrenceTimeZone": "UTC",
+          "numberOfOccurrences": 0
+        }
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0052",
+      "importance": "normal",
+      "isReminderOn": false,
+      "status": "completed",
+      "title": "Task 9",
+      "createdDateTime": "2022-02-28T21:38:02.9199916Z",
+      "lastModifiedDateTime": "2022-02-28T21:38:03.044968Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0056",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      },
+      "completedDateTime": {
+        "dateTime": "2022-02-28T00:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "dueDateTime": {
+        "dateTime": "2022-01-29T23:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "recurrence": {
+        "pattern": {
+          "type": "weekly",
+          "interval": 1,
+          "month": 0,
+          "dayOfMonth": 0,
+          "daysOfWeek": [
+            "sunday"
+          ],
+          "firstDayOfWeek": "monday",
+          "index": "first"
+        },
+        "range": {
+          "type": "noEnd",
+          "startDate": "2021-12-05",
+          "endDate": "0001-01-01",
+          "recurrenceTimeZone": "UTC",
+          "numberOfOccurrences": 0
+        }
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0053",
+      "importance": "normal",
+      "isReminderOn": false,
+      "status": "completed",
+      "title": "Task 9",
+      "createdDateTime": "2022-02-28T21:38:00.9346928Z",
+      "lastModifiedDateTime": "2022-02-28T21:38:01.0596687Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0057",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      },
+      "completedDateTime": {
+        "dateTime": "2022-02-28T00:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "dueDateTime": {
+        "dateTime": "2022-01-22T23:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "recurrence": {
+        "pattern": {
+          "type": "weekly",
+          "interval": 1,
+          "month": 0,
+          "dayOfMonth": 0,
+          "daysOfWeek": [
+            "sunday"
+          ],
+          "firstDayOfWeek": "monday",
+          "index": "first"
+        },
+        "range": {
+          "type": "noEnd",
+          "startDate": "2021-12-05",
+          "endDate": "0001-01-01",
+          "recurrenceTimeZone": "UTC",
+          "numberOfOccurrences": 0
+        }
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0054",
+      "importance": "normal",
+      "isReminderOn": false,
+      "status": "completed",
+      "title": "Task 9",
+      "createdDateTime": "2022-02-28T21:37:58.5519557Z",
+      "lastModifiedDateTime": "2022-02-28T21:37:58.709352Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0058",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      },
+      "completedDateTime": {
+        "dateTime": "2022-02-28T00:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "dueDateTime": {
+        "dateTime": "2022-01-15T23:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "recurrence": {
+        "pattern": {
+          "type": "weekly",
+          "interval": 1,
+          "month": 0,
+          "dayOfMonth": 0,
+          "daysOfWeek": [
+            "sunday"
+          ],
+          "firstDayOfWeek": "monday",
+          "index": "first"
+        },
+        "range": {
+          "type": "noEnd",
+          "startDate": "2021-12-05",
+          "endDate": "0001-01-01",
+          "recurrenceTimeZone": "UTC",
+          "numberOfOccurrences": 0
+        }
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0055",
+      "importance": "normal",
+      "isReminderOn": false,
+      "status": "completed",
+      "title": "Task 9",
+      "createdDateTime": "2022-02-28T21:37:46.4559442Z",
+      "lastModifiedDateTime": "2022-02-28T21:37:46.6290759Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0059",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      },
+      "completedDateTime": {
+        "dateTime": "2022-02-28T00:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "dueDateTime": {
+        "dateTime": "2022-01-08T23:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "recurrence": {
+        "pattern": {
+          "type": "weekly",
+          "interval": 1,
+          "month": 0,
+          "dayOfMonth": 0,
+          "daysOfWeek": [
+            "sunday"
+          ],
+          "firstDayOfWeek": "monday",
+          "index": "first"
+        },
+        "range": {
+          "type": "noEnd",
+          "startDate": "2021-12-05",
+          "endDate": "0001-01-01",
+          "recurrenceTimeZone": "UTC",
+          "numberOfOccurrences": 0
+        }
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0056",
+      "importance": "normal",
+      "isReminderOn": false,
+      "status": "completed",
+      "title": "Task 9",
+      "createdDateTime": "2022-02-28T21:37:44.0645309Z",
+      "lastModifiedDateTime": "2022-02-28T21:37:44.220753Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0060",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      },
+      "completedDateTime": {
+        "dateTime": "2022-02-28T00:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "dueDateTime": {
+        "dateTime": "2022-01-01T23:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "recurrence": {
+        "pattern": {
+          "type": "weekly",
+          "interval": 1,
+          "month": 0,
+          "dayOfMonth": 0,
+          "daysOfWeek": [
+            "sunday"
+          ],
+          "firstDayOfWeek": "monday",
+          "index": "first"
+        },
+        "range": {
+          "type": "noEnd",
+          "startDate": "2021-12-05",
+          "endDate": "0001-01-01",
+          "recurrenceTimeZone": "UTC",
+          "numberOfOccurrences": 0
+        }
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0057",
+      "importance": "normal",
+      "isReminderOn": false,
+      "status": "completed",
+      "title": "Task 9",
+      "createdDateTime": "2022-02-28T21:37:42.0032753Z",
+      "lastModifiedDateTime": "2022-02-28T21:37:42.1282949Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0061",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      },
+      "completedDateTime": {
+        "dateTime": "2022-02-28T00:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "dueDateTime": {
+        "dateTime": "2021-12-25T23:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "recurrence": {
+        "pattern": {
+          "type": "weekly",
+          "interval": 1,
+          "month": 0,
+          "dayOfMonth": 0,
+          "daysOfWeek": [
+            "sunday"
+          ],
+          "firstDayOfWeek": "monday",
+          "index": "first"
+        },
+        "range": {
+          "type": "noEnd",
+          "startDate": "2021-12-05",
+          "endDate": "0001-01-01",
+          "recurrenceTimeZone": "UTC",
+          "numberOfOccurrences": 0
+        }
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0058",
+      "importance": "normal",
+      "isReminderOn": false,
+      "status": "completed",
+      "title": "Task 9",
+      "createdDateTime": "2022-02-28T21:37:40.0464954Z",
+      "lastModifiedDateTime": "2022-02-28T21:37:40.2027163Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0062",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      },
+      "completedDateTime": {
+        "dateTime": "2022-02-28T00:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "dueDateTime": {
+        "dateTime": "2021-12-18T23:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "recurrence": {
+        "pattern": {
+          "type": "weekly",
+          "interval": 1,
+          "month": 0,
+          "dayOfMonth": 0,
+          "daysOfWeek": [
+            "sunday"
+          ],
+          "firstDayOfWeek": "monday",
+          "index": "first"
+        },
+        "range": {
+          "type": "noEnd",
+          "startDate": "2021-12-05",
+          "endDate": "0001-01-01",
+          "recurrenceTimeZone": "UTC",
+          "numberOfOccurrences": 0
+        }
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0059",
+      "importance": "normal",
+      "isReminderOn": false,
+      "status": "completed",
+      "title": "Task 9",
+      "createdDateTime": "2022-02-28T21:37:37.6704769Z",
+      "lastModifiedDateTime": "2022-02-28T21:37:37.826745Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0063",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      },
+      "completedDateTime": {
+        "dateTime": "2022-02-28T00:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "dueDateTime": {
+        "dateTime": "2021-12-11T23:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "recurrence": {
+        "pattern": {
+          "type": "weekly",
+          "interval": 1,
+          "month": 0,
+          "dayOfMonth": 0,
+          "daysOfWeek": [
+            "sunday"
+          ],
+          "firstDayOfWeek": "monday",
+          "index": "first"
+        },
+        "range": {
+          "type": "noEnd",
+          "startDate": "2021-12-05",
+          "endDate": "0001-01-01",
+          "recurrenceTimeZone": "UTC",
+          "numberOfOccurrences": 0
+        }
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0060",
+      "importance": "normal",
+      "isReminderOn": false,
+      "status": "completed",
+      "title": "Task 9",
+      "createdDateTime": "2022-02-28T21:37:35.2321754Z",
+      "lastModifiedDateTime": "2022-02-28T21:37:35.3884375Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0064",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      },
+      "completedDateTime": {
+        "dateTime": "2022-02-28T00:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "dueDateTime": {
+        "dateTime": "2021-12-04T23:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "recurrence": {
+        "pattern": {
+          "type": "weekly",
+          "interval": 1,
+          "month": 0,
+          "dayOfMonth": 0,
+          "daysOfWeek": [
+            "sunday"
+          ],
+          "firstDayOfWeek": "monday",
+          "index": "first"
+        },
+        "range": {
+          "type": "noEnd",
+          "startDate": "2021-12-05",
+          "endDate": "0001-01-01",
+          "recurrenceTimeZone": "UTC",
+          "numberOfOccurrences": 0
+        }
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0061",
+      "importance": "normal",
+      "isReminderOn": false,
+      "status": "notStarted",
+      "title": "Task 8",
+      "createdDateTime": "2021-10-21T19:42:03.7729775Z",
+      "lastModifiedDateTime": "2023-06-13T17:36:23.3123305Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0065",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      },
+      "dueDateTime": {
+        "dateTime": "2023-06-17T22:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "recurrence": {
+        "pattern": {
+          "type": "weekly",
+          "interval": 1,
+          "month": 0,
+          "dayOfMonth": 0,
+          "daysOfWeek": [
+            "sunday"
+          ],
+          "firstDayOfWeek": "monday",
+          "index": "first"
+        },
+        "range": {
+          "type": "noEnd",
+          "startDate": "2023-06-18",
+          "endDate": "0001-01-01",
+          "recurrenceTimeZone": "UTC",
+          "numberOfOccurrences": 0
+        }
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0062",
+      "importance": "normal",
+      "isReminderOn": false,
+      "status": "completed",
+      "title": "Task 10",
+      "createdDateTime": "2021-12-31T16:47:32.9146659Z",
+      "lastModifiedDateTime": "2021-12-31T16:47:33.0239786Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0066",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      },
+      "completedDateTime": {
+        "dateTime": "2021-12-31T00:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "dueDateTime": {
+        "dateTime": "2021-12-18T23:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "recurrence": {
+        "pattern": {
+          "type": "weekly",
+          "interval": 1,
+          "month": 0,
+          "dayOfMonth": 0,
+          "daysOfWeek": [
+            "sunday"
+          ],
+          "firstDayOfWeek": "monday",
+          "index": "first"
+        },
+        "range": {
+          "type": "noEnd",
+          "startDate": "2021-09-26",
+          "endDate": "0001-01-01",
+          "recurrenceTimeZone": "UTC",
+          "numberOfOccurrences": 0
+        }
+      }
+    },
+    {
+      "@odata.etag": "fake-etag-0063",
+      "importance": "normal",
+      "isReminderOn": false,
+      "status": "completed",
+      "title": "Task 10",
+      "createdDateTime": "2021-12-31T16:47:25.100958Z",
+      "lastModifiedDateTime": "2021-12-31T16:47:25.3365837Z",
+      "hasAttachments": false,
+      "categories": [],
+      "id": "fake-id-0067",
+      "body": {
+        "content": "",
+        "contentType": "text"
+      },
+      "completedDateTime": {
+        "dateTime": "2021-12-31T00:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "dueDateTime": {
+        "dateTime": "2021-12-11T23:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "recurrence": {
+        "pattern": {
+          "type": "weekly",
+          "interval": 1,
+          "month": 0,
+          "dayOfMonth": 0,
+          "daysOfWeek": [
+            "sunday"
+          ],
+          "firstDayOfWeek": "monday",
+          "index": "first"
+        },
+        "range": {
+          "type": "noEnd",
+          "startDate": "2021-09-26",
+          "endDate": "0001-01-01",
+          "recurrenceTimeZone": "UTC",
+          "numberOfOccurrences": 0
+        }
+      }
+    }
+  ]
+}
