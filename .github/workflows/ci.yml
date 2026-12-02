@@ -16,3 +16,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: make check
+
+  test:
+    # The logic tests of the TodoCore package (make test), on GitHub's
+    # macOS runner with Xcode 27. The app itself is not built: it needs the
+    # owner's client ID and Apple signing, which stay on the owner's Mac.
+    name: make test
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7
+      - run: make test
