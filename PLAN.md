@@ -2,7 +2,7 @@
 
 Planning date: 2026-11-14. Machine checked that day: macOS 27.2.1, Xcode 27.2, Swift 6.4.2, Apple Silicon.
 Planner: Claude Fable 5.2. Implementer: Claude Fable 5.2 for M0, then Claude Opus, one step per session (see `CLAUDE.md`).
-Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A. Corrected on 2026-12-02 in step 1.1 with how Xcode 27.2 really creates a project (P3, P15, §5B), in step 1.2 with how it links a local package (P17, B10), in step 1.3 with the icon's SVG (§3.4, M14) and what the panel does (M6, M15), in step 1.4 with how the settings window behaves and looks (M16, §3.3), and in step 1.5 with what `xcodebuild` does to the string catalog (P6, P18, §4.8). The icon was redrawn after step 1.3 on the To Do logo's proportions (§3.4).
+Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A. Corrected on 2026-12-02 in step 1.1 with how Xcode 27.2 really creates a project (P3, P15, §5B), in step 1.2 with how it links a local package (P17, B10), in step 1.3 with the icon's SVG (§3.4, M14) and what the panel does (M6, M15), in step 1.4 with how the settings window behaves and looks (M16, §3.3), in step 1.5 with what `xcodebuild` does to the string catalog (P6, P18, §4.8), and in step 2.1 with Microsoft's rules for token requests (A8 to A10) and a compiler crash (P19). The icon was redrawn after step 1.3 on the To Do logo's proportions (§3.4).
 
 How to use this file: read §2 (decisions), validate the mockups in §3, do the manual setup in §5, then run the milestones in §6 in order. Tick each `- [ ]` when its acceptance criteria pass. Anything marked **[MANUAL]** needs you to click in Xcode or a web portal; everything else is done by the implementing model from the command line.
 
@@ -109,6 +109,9 @@ Decision log:
 | A5 | Native apps that implement OAuth directly register their redirect URI under the **Mobile and desktop applications** platform. Query parameters are not allowed in redirect URIs for apps that sign in personal accounts. | ✅ | [redirect URI rules][a-redirect] |
 | A6 | MSAL for macOS stores tokens in keychain access group `com.microsoft.identity.universalstorage`, which requires the Keychain Sharing entitlement. "Disabling sharing" only swaps the group for the bundle ID; it still uses access groups. | ✅ | [MSAL keychain][a-msal-kc] |
 | A7 | `keychain-access-groups` is a *restricted* entitlement on macOS: it must be authorized by a provisioning profile. | ✅ | [TN3125][x-tn3125] |
+| A8 | The sign-in request (`/authorize`) can ask scopes of several APIs; a token request cannot. Redeeming a code takes the scopes of one resource plus the OpenID scopes; a refresh that names several resources gets a token for the first. `expires_in` is a number of seconds. `refresh_token` comes only when `offline_access` was asked, and replaces the old one, which is to be discarded. `response_mode` is recommended; `code_challenge_method` should be `S256`. | ✅ | [auth code flow][a-authcode] |
+| A9 | Token endpoint errors are JSON: `error`, `error_description`, `error_codes`, `timestamp`, `trace_id`, `correlation_id`. `invalid_grant`: the code or the verifier is invalid or expired; `interaction_required` and `consent_required` (both non-standard): send the user back to `/authorize`; `temporarily_unavailable`: retry after a short delay; `invalid_request`, `invalid_client`, `unauthorized_client`, `invalid_scope` and the others need a fix in the request or the registration. On the sign-in redirect, `access_denied` means the user declined consent. An error redirect is documented with `error` and `error_description` only, not `state`. | ✅ | [auth code flow][a-authcode] |
+| A10 | An ID token received straight from the token endpoint may have its issuer checked by the TLS server validation "in place of checking the token signature". | ✅ | [OpenID Connect Core §3.1.3.7][a-oidc] |
 
 ### 1.4 macOS: signing, menu bar, hotkey, login item
 
@@ -153,6 +156,7 @@ Decision log:
 | P16 | "Add Files to …" can **copy** the file into the project folder instead of referencing it. A copy of `Config/App.xcconfig` at the repository root broke `#include? "Local.xcconfig"` without any message: the include is resolved next to the including file, and `?` hides the miss. The team then resolved to nothing and Xcode fell back to "Sign to Run Locally". Xcode also stages in git the files it adds (`git add`). | 🔍 | step 1.1 |
 | P17 | A local package appears in `project.xcproj` as `"packages": [{ "kind": "local", "path": "Packages/TodoCore" }]`, and its library in the target as `"package-product-members"`. Adding the same package a second time and answering "Replace package" left **two** `TodoCore` entries in the target, while the General tab showed one row. The build linked it once, without a warning. Removing the row and adding it again with **+** left one entry, plus an empty group named `Frameworks`. Xcode also creates `Packages/TodoCore/.swiftpm/xcode/xcuserdata/`, which `.gitignore` already covers. | 🔍 | step 1.2 |
 | P18 | The catalog compiles to `fr.lproj/Localizable.strings`, plus `Localizable.stringsdict` for the plurals, and to an `en.lproj` that holds only the key entered by hand. French plural categories are `one` (0 and 1: "0 restante", "1 restante"), `many` (1 000 000) and `other`. With `STRING_CATALOG_GENERATE_SYMBOLS = YES`, set by the template, each key entered by hand also becomes a Swift symbol: `"%lld remaining"` gives `LocalizedStringResource.remaining(_:)`. The built app switches language with `-AppleLanguages (fr)`: its status item is named "Ma journée". SwiftUI controls (`Button`, `Toggle`, `Picker`, `Section`, `LabeledContent`) take a translator comment only through a `Text` label: their string forms have no `comment:` parameter, and their `LocalizedStringResource` forms, which can carry one, are marked `@_disfavoredOverload`, so a literal never picks them. | 🔍 | step 1.5 |
+| P19 | Swift 6.4.2 crashes (in SILGen, `emitNativeToForeignThunk`) while compiling an `async` Objective-C delegate method, such as `URLSessionTaskDelegate`'s `urlSession(_:task:willPerformHTTPRedirection:newRequest:) async`, when the upcoming feature `NonisolatedNonsendingByDefault` is on. It is part of approachable concurrency, which `TodoCore` and the app target both enable. The same method compiles without the feature, with `@concurrent`, or in its completion-handler form. | 🔍 | step 2.1, reduced in a scratch package |
 
 ---
 
@@ -414,7 +418,7 @@ The French addresses the user as "vous" (your choice), and uses the infinitive f
 │   ├── Sources/TodoCore/
 │   │   ├── Models/                 TodoTask, TaskList, LocalDay, TodaySnapshot, SyncStatus
 │   │   ├── Formatting/             DayText: system formatters with an injected locale; InterfaceLocale
-│   │   ├── Auth/                   PKCE, OAuthClient, TokenStore, AccessTokenProvider
+│   │   ├── Auth/                   PKCE, OAuthClient, OAuthModels, TokenStore, AccessTokenProvider
 │   │   ├── Net/                    HTTPClient, RetryPolicy, GraphAPI, GraphDTO
 │   │   ├── Substrate/              SubstrateAPI, SubstrateDTO   ← all undocumented code
 │   │   ├── Today/                  MyDayService, TodayProvider and its two implementations
@@ -748,12 +752,13 @@ Outcome: you sign in once with the personal account and stay signed in across re
 
 Learning notes: `async`/`await`, actors, `Codable`, Keychain Services, protocols for testing.
 
-- [ ] **2.1 OAuth building blocks (pure).**
+- [x] **2.1 OAuth building blocks (pure).**
   - Files: `Auth/PKCE.swift`, `Auth/OAuthClient.swift`, `Auth/OAuthModels.swift`, `Net/HTTPClient.swift` (protocol + `URLSessionHTTPClient`), tests with a fake `HTTPClient`.
-  - `PKCE` (verifier, S256 challenge, state). `OAuthClient`: `authorizationURL(...)`, `redeem(code:verifier:)`, `refresh(refreshToken:scope:)`, error mapping (`invalid_grant` → `.reauthenticationRequired`). ID-token payload decoding for `tid` and `preferred_username`.
+  - `PKCE` (verifier, S256 challenge, state). `OAuthClient`: `authorizationURL(for:)`, `authorizationCode(from:for:)` (reads the redirect, checks `state`), `redeem(code:verifier:)`, `refresh(refreshToken:for:)` for one `APIResource` (`.graph` or `.substrate`: a token request names one API, A8), error mapping (`invalid_grant`, `interaction_required`, `consent_required` → `.reauthenticationRequired`, A9). ID-token payload decoding for `tid` and `preferred_username`; `redeem` itself refuses any tenant but the personal one.
+  - `URLSessionHTTPClient`: ephemeral session without cookies or response cache, 15 s timeout (§4.5), never follows a redirect. Its `async` delegate method needs `@concurrent` (P19).
   - Tests: known PKCE vector; authorize URL has every parameter and no query in `redirect_uri`; form-encoded token requests; `tid` check accepts the consumer tenant and rejects any other; error mapping.
 - [ ] **2.2 Token storage.**
-  - Files: `Auth/TokenStore.swift` (protocol + `InMemoryTokenStore`), `Auth/KeychainTokenStore.swift`, `AppConfig.swift` (client ID from the `MSClientID` key of `Info.plist`, redirect URI built from the bundle identifier, "not configured" when the ID is empty or still the placeholder). The scopes are constants in `TodoCore`.
+  - Files: `Auth/TokenStore.swift` (protocol + `InMemoryTokenStore`), `Auth/KeychainTokenStore.swift`, `AppConfig.swift` (client ID from the `MSClientID` key of `Info.plist`, the bundle identifier as redirect scheme for `OAuthConfiguration`, which builds the redirect URI, "not configured" when the ID is empty or still the placeholder). The scopes are constants in `TodoCore` since step 2.1.
   - Generic password, service = bundle ID, account = `refresh-token`. Do not set `kSecUseDataProtectionKeychain` or an access group.
   - Check [C1]: a debug button in settings saves and reads back a dummy value; it survives quitting; after a second `make run` there is no new keychain prompt.
 - [ ] **2.3 `AccessTokenProvider`.**
@@ -762,7 +767,7 @@ Learning notes: `async`/`await`, actors, `Codable`, Keychain Services, protocols
   - Tests: ten concurrent callers cause one refresh; rotation is persisted; an expired token triggers a refresh; `invalid_grant` surfaces as `.reauthenticationRequired` and keeps nothing stale.
 - [ ] **2.4 Sign-in and sign-out UI.**
   - Files: `Platform/WebAuthPresenter.swift`, `Settings/SettingsView.swift`, `Store/AccountStore.swift`, `AppEnvironment.swift`.
-  - "Sign In…" runs `ASWebAuthenticationSession` (ephemeral, anchored on the settings window), redeems the code, checks `tid`, stores the token, shows the account email. "Sign Out" deletes the keychain item and local caches. The panel shows the signed-out state of §3.1 with a button that opens settings, or the "No client ID configured" state.
+  - "Sign In…" runs `ASWebAuthenticationSession` (ephemeral, anchored on the settings window), reads the redirect and redeems the code (`redeem` checks `tid`, step 2.1), stores the token, shows the account email. `OAuthError.accessDenied`, a refusal on Microsoft's own page, leaves the app signed out without an error, like a cancelled sheet. "Sign Out" deletes the keychain item and local caches. The panel shows the signed-out state of §3.1 with a button that opens settings, or the "No client ID configured" state.
   - Check: sign in with the personal account → the email appears. Quit and relaunch → still signed in, no prompt. Try the school account → Microsoft refuses it, the app stays signed out. Cancel the sheet → no error state. Sign out → the email disappears and the keychain item is gone. Empty `MS_CLIENT_ID` in `Local.xcconfig` and rebuild → "No client ID configured", no request sent; restore it.
 - [ ] **2.5 Prove both tokens work.**
   - Files: `Net/GraphAPI.swift` (`lists()` with paging), `Net/GraphDTO.swift`, `Settings/SettingsView.swift`, tests with `graph_lists.json`.
@@ -781,7 +786,7 @@ Learning notes: `Codable` with messy JSON, `@Observable`, `List`, structured con
   - Tests: every fixture decodes; Graph due dates ending in `T22:00:00` and `T23:00:00` map to the next calendar day, and a Substrate `DueDate` maps as is; an unknown status does not crash; a missing optional field is fine (`graph_tasks_open.json` has no `dueDateTime`); `myday_feed.json` gives seven tasks, one completed, two without order.
 - [ ] **3.2 HTTP rules.**
   - Files: `Net/RetryPolicy.swift`, `Net/AuthorizedClient.swift`, tests.
-  - Adds the bearer for the right resource, refuses hosts outside the allow-list, 15 s timeout, one retry after `forceRefresh` on 401, honours `Retry-After` (seconds or HTTP date, capped at 60 s) on 429 and 503, classifies errors as transient, structural or auth.
+  - Adds the bearer for the right resource, refuses hosts outside the allow-list (the 15 s timeout and the refusal of redirects already belong to `URLSessionHTTPClient`, step 2.1), one retry after `forceRefresh` on 401, honours `Retry-After` (seconds or HTTP date, capped at 60 s) on 429 and 503, classifies errors as transient, structural or auth.
   - Tests: each status code lands in the right class; `Retry-After` parsing; a `NextLink` to another host is rejected; 401 then 200 succeeds with one refresh.
 - [ ] **3.3 Substrate client.** (Mode A)
   - Files: `Substrate/SubstrateAPI.swift`, tests.
@@ -994,6 +999,7 @@ Microsoft Graph and identity (official):
 - [MSAL keychain configuration][a-msal-kc]
 - [Azure for Students][a-students]
 - [RFC 8252, OAuth 2.0 for Native Apps][a-rfc8252] (IETF, redirect URI scheme)
+- [Authorization code flow][a-authcode] (parameters, token errors) · [OpenID Connect Core 1.0][a-oidc] (ID token validation)
 
 Undocumented endpoint (third party):
 
@@ -1059,5 +1065,7 @@ Publishing:
 [x-plistkeys]: https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 [x-ghpush]: https://docs.github.com/en/code-security/secret-scanning/introduction/about-push-protection
 [a-rfc8252]: https://www.rfc-editor.org/rfc/rfc8252.html
+[a-authcode]: https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow
+[a-oidc]: https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation
 [x-ghremove]: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository
 [x-filterrepo]: https://github.com/newren/git-filter-repo/blob/main/Documentation/git-filter-repo.txt

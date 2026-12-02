@@ -361,3 +361,41 @@ Verified from the command line: `make build`, `make test`, `make check`; the bui
 
 - Step 3.7: when the panel shows the count, `Text("\(count) remaining")` extracts the same key as the manual entry. See what the sync then does to `"manual"` and to the generated symbol, or use the symbol (`Text(.remaining(count))`).
 - The sync reads the Debug build's `.stringsdata` only. `make install` (step 6.4) builds Release and has no need to sync: any Debug build keeps the catalog current.
+
+## 2026-12-02 — Step 2.1, OAuth building blocks (Claude Code, Claude Opus 5.5)
+
+**Done.** In `TodoCore`: `Net/HTTPClient.swift` (`HTTPRequest`, `HTTPResponse`, the `HTTPClient` protocol, `URLSessionHTTPClient`, form encoding), `Auth/PKCE.swift`, `Auth/OAuthModels.swift` (`APIResource`, `OAuthConfiguration`, `AccessToken`, `TokenGrant`, `SignIn`, `IDTokenClaims`, `OAuthError`) and `Auth/OAuthClient.swift`. Tests: `PKCETests.swift`, `OAuthClientTests.swift` (suites "OAuth client" and "ID token") and `FakeHTTPClient.swift`; 47 tests in all, 23 of them new. The app target does not use any of it yet, so there are no new strings. The step has no hand checks; the owner approved the commits.
+
+Verified: `make build`, `make test`, `make check`, with no compiler warnings. Six bugs were put in one at a time, and the tests failed for each: a form encoder that lets `+ & =` through, no tenant check, no state check, base64url read as plain base64, only `invalid_grant` mapped to a new sign-in, and a refresh without `offline_access`. `URLSessionHTTPClient` was run against a local Python server from a scratch package in the session's scratch folder: a 302 came back unfollowed with its `Location`, a form POST arrived intact with its `Content-Type`, a response header was read, and a 1 s timeout failed with `URLError.timedOut` after 1.0 s. No request went to Microsoft.
+
+**Where reality differed from the plan** (`PLAN.md` A8 to A10 and P19 added; steps 2.1, 2.2, 2.4 and 3.2 corrected):
+
+- *The compiler crashed on the `async` redirect method of `URLSessionTaskDelegate`.* Reduced in a scratch package: Swift 6.4.2 crashes in SILGen when `NonisolatedNonsendingByDefault` is on, a feature that approachable concurrency includes; it compiles without it. `@concurrent` on the method fixes it, and so would the completion-handler form. P19.
+- *A token request names the scopes of one API only* (A8, from Microsoft's documentation of the flow). `refresh` therefore takes an `APIResource` (`.graph`, `.substrate`) instead of a scope string, and `redeem` asks for Graph.
+
+**Choices.**
+
+- *`redeem` checks the tenant itself* and throws `notPersonalAccount` before it returns anything. Guard 4 of §4.3 then cannot be forgotten by a caller, and the tokens of another account never reach code that could store them.
+- *My addition: `authorizationCode(from:for:)` reads the redirect and checks `state`.* It is the middle leg of the flow and pure logic; left to step 2.4, it would have landed in the app target, untested. A code is taken only with the attempt's `state`. An error redirect is reported whatever its `state`: Microsoft does not document `state` on error redirects (A9), and an error carries no code, so a forged one can only stop a sign-in. `access_denied` has its own case, so that step 2.4 can treat a refusal on Microsoft's page like a cancelled sheet.
+- *Error mapping* (A9): `invalid_grant`, `interaction_required`, `consent_required` → `reauthenticationRequired` (the plan named the first only; Microsoft's advice for the other two is also "back to the sign-in page"); `temporarily_unavailable`, 429 and 5xx → `temporarilyUnavailable`; any other code → `rejected(code:)`; a 200 that does not decode → `invalidResponse`. A network failure is not wrapped: the `URLError` comes through, so that step 2.3 can tell "offline" from "refused".
+- *One form encoder for the token body and the sign-in URL*, which keeps only RFC 3986's unreserved characters. `URLComponents` and `CharacterSet.urlQueryAllowed` leave `+` as it is, and a form reads it as a space; Microsoft's codes and refresh tokens use characters such as `!`, `*` and `$`. The tests read forms the way a server does, `+` as a space, so that a missed escape shows.
+- *`URLSessionHTTPClient`* uses an ephemeral session with no cookie store and no response cache: a cached answer would be stale data for a polling app, and a cache on disk would hold task titles. It gives the whole exchange 15 s (§4.5), because the token requests go through it directly, before the rules of step 3.2 exist. It never follows a redirect, as the spike did, because a followed redirect could carry the bearer token to another host. It is a class so that `deinit` can invalidate the session, which otherwise keeps itself and its delegate alive.
+- *`OAuthConfiguration(clientID:redirectScheme:)` builds `<scheme>://auth`*: the redirect URI cannot get a query (A5), and step 2.4 needs the same scheme for `ASWebAuthenticationSession`. Step 2.2's `AppConfig` passes the bundle identifier.
+- *An access token's expiry counts from when its request was sent*, read from an injected clock, so it errs early.
+- *The ID token's signature is not checked*: the token comes straight from the token endpoint over TLS, which OpenID Connect accepts in place of the signature (A10).
+- *Random values come from `SystemRandomNumberGenerator`* (`arc4random_buf` on Apple platforms): 32 bytes for the verifier (43 characters, as RFC 7636 recommends), 16 for the state.
+- *The tests build their fake ID tokens at run time*, as the self-test of `check_repo.py` does, because the scan refuses JWT-shaped text. Three addresses cover the three padding cases of base64url, and one test adds a claim chosen so that the payload holds both `-` and `_`, with a `#require` that proves it does.
+- *`FakeHTTPClient` is an actor*: it records requests from any task without a lock.
+
+**Considered and rejected.**
+
+- *A redacted `description` on the token types*, so that printing one never shows a token. Without `CustomStringConvertible`, `os.Logger` refuses to interpolate them at all, which is the stronger guard.
+- *Typed throws* (`throws(OAuthError)`): the network's `URLError` has to come through as well.
+- *`URLQueryItem` for the sign-in URL*: fine with today's values, but a second encoder with other rules than the token body's.
+- *An automated test of `URLSessionHTTPClient`.* A local server is network, which `make test` does not use; a `URLProtocol` stub would test URLSession's plumbing more than the class's three settings. The scratch run checked those settings once.
+
+**Open points.**
+
+- Step 2.3: when `TokenGrant.refreshToken` is `nil`, keep the old refresh token. A `URLError` means offline, not signed out.
+- That `invalid_grant` on a refresh means a dead refresh token comes from §4.3 and A3; it has not been observed.
+- P19 applies to any `async` Objective-C delegate method in `TodoCore` or in the app target, since both enable approachable concurrency.
