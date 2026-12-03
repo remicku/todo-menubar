@@ -709,3 +709,50 @@ Verified: `make build`, `make test`, `make check`, with no compiler warnings (cl
 - Step 3.6: hand each snapshot to `TodayStore.show(_:)`, set `today` on `NSCalendarDayChanged`, add `status`. A snapshot that arrives after a sign-out (a request sent before it) must be dropped, or `show` saves the cache again.
 - Step 3.7: what the header's count says for a stale snapshot. It counts the open tasks shown, so yesterday's while greyed.
 - Step 4.4: the outbox joins `forgetLocalData` if queued writes are dropped at sign-out.
+
+## 2026-12-03 — Step 3.6, sync engine (Claude Code, Claude Opus 5.5)
+
+**Done.** In `TodoCore`: `Sync/SyncEngine.swift` (an actor), `Models/SyncStatus.swift`, `TodayStore.status` (and `today` now set by the engine only), `RetryPolicy.backoff(afterFailures:)`, `delay(after:failures:)` and `isOffline(_:)`, `AccountStore.isSignedIn`. In the app: `Platform/SystemTriggers.swift` (wake, day change, network) and `AppEnvironment`, which builds the engine and starts or stops it with the account. Tests: `SyncEngineTests.swift` (22 tests), four more in `RetryPolicyTests`, two expectations in `AccountStoreTests`, and `FakeSync.swift`: a clock that moves only when the test says so (`ManualClock`), a provider that answers, fails or holds on demand, and `eventually`, which waits for a state by yielding, never by sleeping. 222 tests in all. No new string, so the catalog does not change. Nothing calls `setPanelVisible(_:)` before step 3.7, nor `writeSucceeded()` before step 4.2.
+
+Verified: `make build`, `make test`, `make check`, with no compiler warnings; the whole package suite 30 times in a row without a failure. Twenty-eight bugs were put in one at a time, in a scratch copy of the package, and each made at least one test fail: no coalescing; no follow-up for a write or a day; the panel's flag lost in the follow-up; the panel never joining the panel; the backoff one step off; `Retry-After` ignored; its wait not holding the triggers; the timer kept after an `.auth` failure; "synced" only at the end of the stream; `stop()` keeping the session; `stop()` cancelling nothing; the sign-in not checked; one interval open or closed; a watchdog that never trips; the watchdog while offline; the watchdog hiding a failure; a success leaving it tripped; the day change not shown at once; the day read once; writes not grouped; a write refreshing at once; the network's return ignored; "offline" shown as an error; a success keeping the failure count; a dropped refresh stopping the timer; a timeout taken for "offline"; `isSignedIn` always true; `today` not moved at each refresh. Two of them did not compile as first written and were planted again so that they do.
+
+The real app, launched with the owner's account signed in: the engine started by itself, and a live `log stream --level debug` showed `refresh ok: 0 tasks` at once and again 67 s later (60 s after the end of the first refresh, whose sweep of every list took the rest), with no error line and no token or URL in the log. Zero fits 02:00: My Day empties at local midnight (S4). The line counts the first snapshot, the feed's; the sweep's result is not logged, and the owner has not compared it with the phone, which is step 3.7's check. Only read requests were sent, as the app always does once signed in.
+
+**Where reality differed from the plan** (`PLAN.md` §3.1, §4.1, §4.5, steps 3.6 and 3.7 corrected):
+
+- *A refresh that only joins the one under way loses news.* §4.5 said a second call joins the first. A write, a new day, or the panel opening during a refresh that did not know it was open, need data newer than what that refresh reads (the open point of step 3.4): they get one more refresh after it, one for all of them. The other triggers join.
+- *The watchdog needs a state of its own*, `SyncStatus.stalled`: §3.1 gives orange only to "Error · retrying in…", which needs a next try that a stuck refresh does not have. Its words are step 3.7's.
+- *The engine runs only while someone is signed in.* The plan did not say who starts it. `AppEnvironment` follows `AccountStore.isSignedIn` with `Observations` (macOS 26: the value now, then at each change) and calls `start()` or `stop()`.
+- *Swift would not pass a stored `any Clock<Duration>` to a generic function* ("type 'any Clock<Duration>' cannot conform to 'Clock'"). The initializer is generic instead, and keeps the clock only inside a closure that makes the waits.
+
+**Choices.**
+
+- *A refresh succeeds at its first snapshot.* The provider throws only before it (step 3.4); the sweep that may follow takes seconds and does not hold "Syncing…".
+- *Each wait is a deadline read on the actor when the wait is made*, not when its task starts. A task can start late; its wait must not move with it. The test clock relies on it: a test may move time before the waiting task has started.
+- *`Retry-After` holds the triggers*: during the server's wait, opening the panel or waking the Mac asks nothing; the timer tries at the end of the wait. It wins over the backoff even when it is shorter (§4.5 "wins").
+- *After an `.auth` failure the timer stops, the triggers still try.* Each try costs one token request, at an opening of the panel or a wake; it lets the app come back by itself if Microsoft's refusal was passing. Step 4.5 makes "Sign-in required" an account state.
+- *A `.cancelled` failure keeps the timer going.* It comes from a sign-out (then `stop()` follows) or a cancelled request; stopping there would end polling for good.
+- *"Offline" comes from the Mac (`NWPathMonitor`) or from four `URLError` codes that mean no connection* (`notConnectedToInternet`, `networkConnectionLost`, `dataNotAllowed`, `internationalRoamingOff`). A timeout or an unknown host is an error: the Mac may well be online. The watchdog applies only when the Mac says it is online, so that ten minutes of "no connection" from a VPN or a captive portal turn orange.
+- *The watchdog is a flag set by a ten-minute timer and cleared by a success*, not a comparison of dates: the timer waits on the monotonic clock and the dates come from the wall clock, which can disagree by a hair at the exact moment.
+- *A snapshot is shown only if the engine's session is the one it started with, and, on the main actor at that moment, `AccountStore.isSignedIn` is still true.* `signOut()` changes the state first, before the token is deleted and the cache forgotten, so a sign-out that has begun is always seen. The session alone was not enough: `forget()` runs on the main actor, `stop()` on the engine, and a snapshot could slip between them.
+- *The day is read again at each refresh*, and the store's `today` moved if it changed: a missed `NSCalendarDayChanged` (asleep at midnight) or a change of time zone is caught at the next refresh. The calendar is `Calendar.autoupdatingCurrent`.
+- *Writes close together make one refresh*, 1.5 s after the last: the 30 ticks in 30 seconds of step 6.6 must not make 30 refreshes.
+- *`networkChanged(isOnline:)` starts its refresh and returns.* The network changes come in order from one loop; waiting there would delay the next change by the length of a refresh. Wake and day changes each start a task of their own: their order does not matter.
+- *Logs*: a failure at error level with its kind and the count in a row, never a URL; the watchdog at error; "sign-in required" at notice; each success at debug level with the number of tasks, which macOS does not keep and a live `log stream --level debug` shows.
+- *Three internal hooks for the tests*: `waiters` (how many calls wait for a refresh), `settled()` and `watchdogTripped`. They are read through `@testable` only.
+
+**Considered and rejected.**
+
+- *Every trigger starting its own refresh*: two feed reads and two sweeps at once break the serial rule and the limit of four requests (§4.5, G9).
+- *A watchdog that cancels a stuck refresh and starts another*: the plan says there is nothing to repair, and a restart would hide the bug that made it stick.
+- *`SyncEngine<C: Clock>`*: the clock's type would show in every type that holds the engine.
+- *A second hook in `AccountStore` to start and stop the engine*: `Observations` follows the state without adding to `AccountStore`.
+
+*For the next agent:* a test that holds a refresh (`FakeTodayProvider.Answer.hold`) must never wait for that refresh to end (`advance(_:untilCall:)`, `settled()`) before releasing it, and must release only once the provider holds it (`heldCount`): the status says "Syncing…" a moment before the provider is asked. Both mistakes made a test hang, half the time for the second. `make test` has no timeout: a run that hangs here is a test waiting for itself.
+
+**Open points.**
+
+- Step 3.7: call `setPanelVisible(true)` and `false` from the panel; the words for `stalled`; "Syncing…" lasts about 50 ms every 15 s while the panel is open, perhaps worth showing only when it lasts; the header date can follow `TodayStore.today`.
+- Step 4.2: call `writeSucceeded()` after each write.
+- Step 6.2: three structural failures of the feed switch to the fallback; a consent error of Substrate alone is classified `.auth`, which stops the timer here.
+- Step 6.3: "Refresh" needs a reason (a manual refresh should not be held by a past failure's backoff, but should be by `Retry-After`); "Last sync: …" needs the last success while the status is an error, which only `synced` and `stalled` carry today.
