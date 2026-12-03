@@ -673,3 +673,39 @@ Verified: `make build`, `make test`, `make check`, with no compiler warnings (`m
 - Step 4.2: a task due today, ticked in the panel, leaves the next sweep (its filter keeps open tasks) and was never in the feed, so it leaves the panel instead of going to "Completed". Watch what the phone does with it.
 - Step 4.4: the sweep does not pause while a write is out. With the feed and a write at the same moment that is 2 + 1 + 1, within the limit of 4 (G9).
 - Step 6.2: `DueDateProvider` reuses `DueTaskSweep` with a window from 2000-01-01, and needs the lists too.
+
+## 2026-12-03 — Step 3.5, snapshot cache and store (Claude Code, Claude Opus 5.5)
+
+**Done.** In `TodoCore`: `Sync/SnapshotStore.swift` (`load`, `save`, `delete` of `snapshot.json`), `Store/TodayStore.swift` (`@MainActor @Observable`), `Codable` on `TodoTask`, `TaskList` and `TodaySnapshot` (their enums get `String` raw values), a `forgetLocalData` hook in `AccountStore`, and `CocoaError` in `AccessCheck.summary(of:)`. In the app: `AppEnvironment` builds the store and passes `today.forget()` to the account; the provider's property is renamed `provider`. Tests: `SnapshotStoreTests.swift` (7 tests, 11 cases), `TodayStoreTests.swift` (9), four more expectations in `AccountStoreTests`, `TemporaryDirectory` in `TestStores.swift`; 196 tests in all. No new string, so the catalog does not change. The session began on 2026-12-02 and stopped at the usage limit after the models and `SnapshotStore`; it went on the next day.
+
+Verified: `make build`, `make test`, `make check`, with no compiler warnings (clean build of a scratch copy of the package). Seventeen bugs were put in one at a time, in that copy, and each made at least one test fail: a corrupt file kept; no folder created; deleting a missing file an error; dates written as ISO text; stale only when older; never stale; `show` not saving; `show` skipped when the save fails; `forget` keeping the file; `forget` keeping the screen; the cache ignored at launch; completed tasks holding the open ones; the count of all tasks; sign-out forgetting before the token is deleted; forgetting nothing; a launch without a token keeping the data; a launch with one forgetting it. The Debug app launches and stays up. The step has no hand checks, and no request went to Microsoft.
+
+**Where reality differed from the plan** (`PLAN.md` §4.2, §4.3, §4.5, steps 3.5 and 3.6 corrected):
+
+- *`status` moves to step 3.6.* Its type, `SyncStatus`, is a file of that step, and in this one nothing could set it.
+- *`TodayStore` owns the file, not the engine.* §4.2 drew `SnapshotStore` under `SyncEngine`. With two owners, the engine saving off the main actor and the store deleting at sign-out, a late save could bring the cache back after a sign-out. One owner on one actor writes in order.
+
+**Choices.**
+
+- *The file is written on the main actor, synchronously.* 45 tasks make 11 KB: 0.3 ms per save (0.7 ms at most over 50), 0.2 ms per read, measured in a scratch test. Off the main actor, two saves could finish in the wrong order and leave the older snapshot; ordering them needs a queue like `AccessTokenProvider`'s, for a fraction of a millisecond every 15 s.
+- *The cache's format is the models' synthesized `Codable`*, with no version number. A model that changes shape makes the old file undecodable, and an undecodable file is deleted: the cost is one launch without instant content. A version would only catch a change of meaning with the same shape.
+- *Dates keep `JSONEncoder`'s default, a number of seconds.* ISO 8601 text keeps milliseconds at best, and `myDayOrder` is a sort key whose gaps shrink with each move on the phone (S4). The round-trip test compares snapshots with `==`, so a rounded date fails it (one of the planted bugs).
+- *`today` is a stored property, set by the engine at midnight (step 3.6).* Read from the clock in `isStale`, SwiftUI would not see it change, and a snapshot of yesterday would not grey while offline at midnight.
+- *A snapshot that cannot be saved is shown anyway*, with a log line: the file only matters at the next launch.
+- *Local data exists only while someone is signed in*, like the username (step 2.4, open point). `AccountStore` calls `forgetLocalData` after the token is deleted (a failed sign-out keeps the account and its tasks), and at a launch that finds no token (a session ended some other way). A closure rather than a `TodayStore` reference: the outbox joins it in step 4.4.
+- *The folder is `Application Support/<bundle identifier>/`.* In the sandbox, Application Support is already the app's own (in its container); the folder keeps the file in its place if the sandbox is turned off (decision 13).
+- *Logs hold no path*: a `CocoaError` describes itself with the file's path, which names the Mac's user, so `AccessCheck.summary(of:)` keeps its code only. A file that cannot be decoded logs a fixed line, not the decoder's message, which can quote a character of the file.
+- *The test snapshot is built from the M0 fixtures* (the feed, the recurring feed task, one Graph task, every list), with a test that checks it holds every shape the cache must keep: the first version of that test found that `myday_feed.json` alone has no due date and no recurrence.
+
+**Considered and rejected.**
+
+- *A `Caches` folder.* The system may empty it, which suits a cache, but the plan names Application Support, and the outbox (step 4.4), which must never be emptied, goes next to it.
+- *Saving only when the tasks changed.* `fetchedAt` changes at every refresh, and a save costs less than the comparison would explain.
+- *Keeping the snapshot after sign-out for a faster next sign-in*: it may be another account's, and it holds task titles.
+- *File permissions 600.* The app's container is already closed (`drwx------`, and macOS refuses even the owner's terminal), so it changes nothing.
+
+**Open points.**
+
+- Step 3.6: hand each snapshot to `TodayStore.show(_:)`, set `today` on `NSCalendarDayChanged`, add `status`. A snapshot that arrives after a sign-out (a request sent before it) must be dropped, or `show` saves the cache again.
+- Step 3.7: what the header's count says for a stale snapshot. It counts the open tasks shown, so yesterday's while greyed.
+- Step 4.4: the outbox joins `forgetLocalData` if queued writes are dropped at sign-out.

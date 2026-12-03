@@ -2,7 +2,7 @@
 
 Planning date: 2026-11-14. Machine checked that day: macOS 27.2.1, Xcode 27.2, Swift 6.4.2, Apple Silicon.
 Planner: Claude Fable 5.2. Implementer: Claude Fable 5.2 for M0, then Claude Opus, one step per session (see `CLAUDE.md`).
-Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A. Corrected on 2026-12-02 in step 1.1 with how Xcode 27.2 really creates a project (P3, P15, §5B), in step 1.2 with how it links a local package (P17, B10), in step 1.3 with the icon's SVG (§3.4, M14) and what the panel does (M6, M15), in step 1.4 with how the settings window behaves and looks (M16, §3.3), in step 1.5 with what `xcodebuild` does to the string catalog (P6, P18, §4.8), in step 2.1 with Microsoft's rules for token requests (A8 to A10) and a compiler crash (P19), in step 2.2 with how the keychain treats the app (M17, C1), in step 2.4 with SwiftUI's sign-in sheet (§4.3), in step 3.1 with how Foundation reads Microsoft's dates (P20) and the fields of `TodoTask`, in step 3.2 with how it reads HTTP dates and header names (P21) and who waits after a `Retry-After` (§4.5), in step 3.3 with the error bodies of Substrate (S9), and in step 3.4 with how a refresh hands over the tasks due today (§4.4). The icon was redrawn after step 1.3 on the To Do logo's proportions (§3.4).
+Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A. Corrected on 2026-12-02 in step 1.1 with how Xcode 27.2 really creates a project (P3, P15, §5B), in step 1.2 with how it links a local package (P17, B10), in step 1.3 with the icon's SVG (§3.4, M14) and what the panel does (M6, M15), in step 1.4 with how the settings window behaves and looks (M16, §3.3), in step 1.5 with what `xcodebuild` does to the string catalog (P6, P18, §4.8), in step 2.1 with Microsoft's rules for token requests (A8 to A10) and a compiler crash (P19), in step 2.2 with how the keychain treats the app (M17, C1), in step 2.4 with SwiftUI's sign-in sheet (§4.3), in step 3.1 with how Foundation reads Microsoft's dates (P20) and the fields of `TodoTask`, in step 3.2 with how it reads HTTP dates and header names (P21) and who waits after a `Retry-After` (§4.5), in step 3.3 with the error bodies of Substrate (S9), in step 3.4 with how a refresh hands over the tasks due today (§4.4), and in step 3.5 with who keeps the snapshot cache and when it is deleted (§4.2, §4.3, §4.5). The icon was redrawn after step 1.3 on the To Do logo's proportions (§3.4).
 
 How to use this file: read §2 (decisions), validate the mockups in §3, do the manual setup in §5, then run the milestones in §6 in order. Tick each `- [ ]` when its acceptance criteria pass. Anything marked **[MANUAL]** needs you to click in Xcode or a web portal; everything else is done by the implementing model from the command line.
 
@@ -449,6 +449,7 @@ Local only, git-ignored: PLAN_PROMPT.md (the private brief), Config/Local.xcconf
         ▼
  TodayStore   @MainActor @Observable
         │ visibleTasks = overlay(pendingOps, snapshot)
+        ├─ SnapshotStore (snapshot.json): read at launch, written at each snapshot
         ▼
  SyncEngine   actor: one refresh at a time, one write at a time
    ├─ TodayProvider ──► MyDayFeedProvider ─► MyDayService ─► SubstrateAPI   (undocumented)
@@ -456,7 +457,7 @@ Local only, git-ignored: PLAN_PROMPT.md (the private brief), Config/Local.xcconf
    │                └► DueDateProvider ─────► DueTaskSweep ───────► GraphAPI (official)
    ├─ writes: complete / create ───────────────────────────► GraphAPI        (official)
    │          add to My Day ───────────► MyDayService ─────► SubstrateAPI   (undocumented)
-   ├─ SnapshotStore (snapshot.json)   Outbox (outbox.json)
+   ├─ Outbox (outbox.json)
    └─ AccessTokenProvider (actor) ─► OAuthClient ─► TokenStore (Keychain)
         ▼
  AuthorizedClient: bearer per API, host allow-list, one retry on 401 ─► RetryPolicy (classify, Retry-After)
@@ -483,7 +484,7 @@ If Microsoft breaks it, either write another `MyDayService` or let the app fall 
 - The client ID comes from the build: `Config/Local.xcconfig` → build setting `MS_CLIENT_ID` → `Info.plist` key `MSClientID` → `AppConfig`. When it is empty or still the placeholder, the app shows "No client ID configured" and sends nothing.
 - Scopes at sign-in: `openid profile offline_access https://graph.microsoft.com/Tasks.ReadWrite https://outlook.office.com/Tasks.ReadWrite`. One consent covers both APIs; access tokens are then requested per API with the refresh token (A3). Confirmed in M0 (E1, E2).
 - `ASWebAuthenticationSession` through SwiftUI's `WebAuthenticationSession` (the `webAuthenticationSession` environment action), with `.customScheme(<bundle identifier>)` and the `.ephemeral` browser session, presented over the settings window. No URL scheme entry is needed in `Info.plist`.
-- Storage: only the refresh token is persisted, as a generic-password item in the login keychain whose service is the bundle identifier (no access group, no data-protection keychain, so no entitlement). Access tokens live in memory. No token is ever written to a file, to `UserDefaults` or to a log. The account's username (`preferred_username`), shown in the settings, is kept in `UserDefaults` while signed in: it is not a secret, and the keychain item holds the token only.
+- Storage: only the refresh token is persisted, as a generic-password item in the login keychain whose service is the bundle identifier (no access group, no data-protection keychain, so no entitlement). Access tokens live in memory. No token is ever written to a file, to `UserDefaults` or to a log. The account's username (`preferred_username`), shown in the settings, is kept in `UserDefaults` while signed in: it is not a secret, and the keychain item holds the token only. The tasks of the snapshot cache (§4.5) exist only while someone is signed in too: Sign Out deletes `snapshot.json` once the token is deleted, and so does a launch that finds no token (step 3.5).
 - `AccessTokenProvider` is an actor: it caches one access token per resource, refreshes 5 minutes before expiry, serializes refreshes, and always saves the rotated refresh token before returning.
 - **The school account can never be used**, by four independent guards:
   1. the app registration accepts personal accounts only;
@@ -510,7 +511,7 @@ If Microsoft breaks it, either write another `MyDayService` or let the app fall 
 - Every request has a 15 s timeout. Requests are serial, with one exception: the due-today sweep sends two at a time (decision 29). Even with a refresh and a write running at the same moment, that is 4 at most, the mailbox limit (G9, G15).
 - Backoff on failure: 2 s, 5 s, 15 s, 60 s, then every 5 minutes; `Retry-After` wins when present. `AuthorizedClient` reads it on 429 and 503, caps it at 60 s and hands it on with the error; it does not wait itself (step 3.2).
 - Watchdog: if the machine is online and the last success is older than 10 minutes, the indicator turns orange. With no persistent sync state there is nothing to repair: the next successful request is a full resync.
-- Launch: `snapshot.json` is loaded synchronously so the panel has content on first open, then a refresh starts. A snapshot from another day is shown greyed until the first refresh.
+- Launch: `snapshot.json` is loaded synchronously so the panel has content on first open, then a refresh starts. A snapshot from another day is shown greyed until the first refresh. `TodayStore` owns the file: it reads it at launch and writes each snapshot it is given, on the main actor (0.3 ms for 45 tasks, step 3.5), so one writer can never save an older snapshot over a newer one. A file that cannot be decoded is deleted.
 
 ### 4.6 Writes, optimistic UI, offline, conflicts
 
@@ -812,13 +813,13 @@ Learning notes: `Codable` with messy JSON, `@Observable`, `List`, structured con
   - Order: §4.4 (ordered tasks descending, then the others, oldest first). Attach list names from the cached lists; refresh lists when an unknown list ID appears.
   - Tasks due today: the sweep of §4.4 (needs `GraphAPI.openTasks(listID:dueFrom:dueTo:)`, reused by step 6.2), two requests at a time, behind the "Include tasks due today" preference, on by default.
   - Tests: order matches the fixture's expected order; completed tasks are kept and flagged; unknown list triggers one list refresh; a task due today that is absent from the feed is added once, and one present in both is not duplicated.
-- [ ] **3.5 Snapshot cache and store.**
-  - Files: `Sync/SnapshotStore.swift`, `Store/TodayStore.swift`, tests using a temporary directory.
-  - `snapshot.json` in Application Support, written atomically. `TodayStore` exposes `openTasks`, `completedTasks`, `remainingCount`, `status`, `isStale` (snapshot from another day).
-  - Tests: round trip; a corrupt file is ignored and deleted; a snapshot from yesterday is marked stale.
+- [x] **3.5 Snapshot cache and store.**
+  - Files: `Sync/SnapshotStore.swift`, `Store/TodayStore.swift`, `Models/` (`Codable` on `TodoTask`, `TaskList`, `TodaySnapshot`), `Store/AccountStore.swift` (forgets local data), `Store/AccessCheck.swift` (file errors in the log), `AppEnvironment.swift` (builds the store; nothing fills it before step 3.6), tests using a temporary directory.
+  - `snapshot.json` in Application Support, in a folder named after the bundle identifier, written atomically. `TodayStore` loads it at launch, saves each snapshot given to `show(_:)`, and exposes `snapshot`, `openTasks`, `completedTasks`, `remainingCount`, `isStale` (snapshot of another day than `today`, which the engine moves on at midnight). `status` moved to step 3.6, which defines `SyncStatus`. Sign Out deletes the file (`TodayStore.forget()`, called by `AccountStore`), and so does a launch that finds no refresh token.
+  - Tests: round trip; a corrupt file is ignored and deleted; a snapshot from yesterday is marked stale. Also: a snapshot of tomorrow is stale too; midnight makes the snapshot on screen stale; a snapshot that cannot be saved is still shown; forgetting clears the screen and the file; sign-out forgets, a failed sign-out does not.
 - [ ] **3.6 `SyncEngine`.**
-  - Files: `Sync/SyncEngine.swift`, `Models/SyncStatus.swift`, `Platform/SystemTriggers.swift` (wake, network, day change), tests with a fake provider and an injected clock.
-  - Everything in §4.5.
+  - Files: `Sync/SyncEngine.swift`, `Models/SyncStatus.swift`, `Store/TodayStore.swift` (`status`, moved from step 3.5), `Platform/SystemTriggers.swift` (wake, network, day change), tests with a fake provider and an injected clock.
+  - Everything in §4.5. The engine hands each snapshot to `TodayStore.show(_:)` and sets `TodayStore.today` when the day changes. A snapshot that arrives after a sign-out must not be shown or saved, or the cache comes back.
   - Tests: two overlapping refreshes make one provider call; backoff sequence; status transitions (ok → syncing → ok, → offline, → error); the watchdog fires after 10 minutes; a day change forces a refresh.
 - [ ] **3.7 Panel, read-only.**
   - Files: `Panel/PanelView.swift`, `Panel/TaskRow.swift`, `Panel/CompletedSection.swift`, `Panel/SyncIndicator.swift`, `Panel/EmptyStates.swift`, `Platform/ToDoAppLauncher.swift`.
