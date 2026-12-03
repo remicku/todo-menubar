@@ -50,8 +50,12 @@ struct AccountStoreTests {
 
     @Test("The first answer comes from the remembered username")
     func firstAnswer() {
-        #expect(Harness(rememberedUsername: Self.username).account.state == .signedIn(username: Self.username))
-        #expect(Harness().account.state == .signedOut)
+        let remembered = Harness(rememberedUsername: Self.username).account
+        #expect(remembered.state == .signedIn(username: Self.username))
+        #expect(remembered.isSignedIn)
+        let signedOut = Harness().account
+        #expect(signedOut.state == .signedOut)
+        #expect(!signedOut.isSignedIn)
     }
 
     @Test("At launch, a refresh token in the Keychain means signed in")
@@ -123,6 +127,7 @@ struct AccountStoreTests {
         #expect(harness.account.state == .signedOut)
         #expect(harness.account.problem == nil)
         #expect(await harness.http.requests.isEmpty)
+        #expect(!harness.account.isSignedIn)
     }
 
     @Test("A failed sign-in leaves the app signed out, stores nothing and says why", arguments: [

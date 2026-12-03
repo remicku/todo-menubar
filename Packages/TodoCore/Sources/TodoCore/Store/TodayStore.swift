@@ -12,8 +12,9 @@ import os
 /// greyed until a refresh brings today's.
 ///
 /// `@MainActor @Observable`, like `AccountStore`: the views read it, and
-/// SwiftUI redraws them when `snapshot` or `today` changes. The sync engine
-/// (step 3.6) hands it the snapshots and moves `today` on at midnight.
+/// SwiftUI redraws them when `snapshot`, `today` or `status` changes.
+/// `SyncEngine` hands it the snapshots, moves `today` on at midnight and
+/// sets `status`; nothing else writes them.
 @MainActor
 @Observable
 public final class TodayStore {
@@ -24,8 +25,11 @@ public final class TodayStore {
     /// The day of the person at the Mac, from `LocalDay(date:calendar:)`.
     /// Stored rather than read from the clock, so that SwiftUI sees it
     /// change: a snapshot becomes stale at midnight even when no refresh
-    /// can run. The sync engine sets it when the day changes (step 3.6).
-    public var today: LocalDay
+    /// can run. `SyncEngine` sets it when the day changes.
+    public internal(set) var today: LocalDay
+
+    /// What the sync indicator says (§3.1). `SyncEngine` sets it.
+    public internal(set) var status: SyncStatus = .idle
 
     private let cache: SnapshotStore
 

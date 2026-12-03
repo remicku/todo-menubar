@@ -123,4 +123,40 @@ struct RetryPolicyTests {
     func unreadable(value: String) {
         #expect(RetryPolicy.retryAfter(value, now: Self.now) == nil)
     }
+
+    // MARK: Backoff (§4.5)
+
+    @Test("Backoff: 2 s, 5 s, 15 s, 60 s, then every 5 minutes")
+    func backoff() {
+        #expect((1...7).map { RetryPolicy.backoff(afterFailures: $0) } == [2, 5, 15, 60, 300, 300, 300].map { .seconds($0) })
+    }
+
+    @Test("The server's wait wins over the backoff, shorter or longer")
+    func retryAfterWins() {
+        #expect(RetryPolicy.delay(after: .transient(retryAfter: .seconds(30)), failures: 1) == .seconds(30))
+        #expect(RetryPolicy.delay(after: .transient(retryAfter: .seconds(10)), failures: 6) == .seconds(10))
+        #expect(RetryPolicy.delay(after: .transient(retryAfter: nil), failures: 3) == .seconds(15))
+        #expect(RetryPolicy.delay(after: .structural, failures: 2) == .seconds(5))
+    }
+
+    @Test("No wait helps a refusal that needs a sign-in, nor work that was dropped")
+    func noDelay() {
+        #expect(RetryPolicy.delay(after: .auth, failures: 1) == nil)
+        #expect(RetryPolicy.delay(after: .cancelled, failures: 1) == nil)
+    }
+
+    @Test("Only the lack of a connection means offline", arguments: [
+        (URLError(.notConnectedToInternet) as any Error, true),
+        (URLError(.networkConnectionLost), true),
+        (URLError(.dataNotAllowed), true),
+        (URLError(.internationalRoamingOff), true),
+        (URLError(.timedOut), false),
+        (URLError(.cannotFindHost), false),
+        (URLError(.secureConnectionFailed), false),
+        (APIError.status(503), false),
+        (CancellationError(), false),
+    ])
+    func offline(error: any Error, expected: Bool) {
+        #expect(RetryPolicy.isOffline(error) == expected)
+    }
 }

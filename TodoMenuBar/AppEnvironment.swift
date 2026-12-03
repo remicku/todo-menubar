@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import TodoCore
 
 /// Builds the app's long-lived objects from `TodoCore` once, at launch, and
@@ -14,12 +15,17 @@ final class AppEnvironment {
     /// Proves that both tokens work (step 2.5). `nil` with `account`.
     let accessCheck: AccessCheck?
     /// Reads today's tasks: My Day, plus the tasks due today (§4.4). `nil`
-    /// with `account`. Nothing asks it yet: the sync engine will (step 3.6).
+    /// with `account`. The sync engine asks it; step 6.3 gives it the
+    /// "Include tasks due today" setting.
     let provider: MyDayFeedProvider?
-    /// Today's tasks as the panel will show them, starting with the snapshot
-    /// the last session saved (step 3.5). `nil` with `account`. Nothing
-    /// fills it yet: the sync engine will (step 3.6).
+    /// Today's tasks as the panel will show them (step 3.7), starting with
+    /// the snapshot the last session saved. `nil` with `account`.
     let today: TodayStore?
+    /// Keeps `today` fresh while someone is signed in (§4.5). `nil` with
+    /// `account`. The panel tells it when it opens and closes (step 3.7).
+    let sync: SyncEngine?
+    /// Hands the Mac's wake, day and network events to `sync`.
+    private let triggers: SystemTriggers?
 
     init() {
         guard let configuration = AppConfig.oauth else {
@@ -27,6 +33,8 @@ final class AppEnvironment {
             accessCheck = nil
             provider = nil
             today = nil
+            sync = nil
+            triggers = nil
             return
         }
         // Read now, synchronously, so that the panel has content the first
@@ -55,7 +63,26 @@ final class AppEnvironment {
         let graph = GraphAPI(client: api)
         accessCheck = AccessCheck(graph: graph, tokens: tokens)
         // The only place the app names the undocumented endpoint (§4.2).
-        provider = MyDayFeedProvider(myDay: SubstrateMyDayService(client: api), graph: graph)
+        let provider = MyDayFeedProvider(myDay: SubstrateMyDayService(client: api), graph: graph)
+        self.provider = provider
+        // Asked on the main actor before each snapshot is shown: once a
+        // sign-out has begun, nothing more reaches the panel or the cache.
+        let sync = SyncEngine(provider: provider, store: today, isSignedIn: { account.isSignedIn })
+        self.sync = sync
+        triggers = SystemTriggers(engine: sync)
+        // Sync exactly while someone is signed in. `Observations` (macOS 26)
+        // gives the value now, then again each time it changes: at launch,
+        // after a sign-in, at sign-out, and when the Keychain turns out to
+        // hold no token.
+        Task {
+            for await isSignedIn in Observations({ account.isSignedIn }) {
+                if isSignedIn {
+                    await sync.start()
+                } else {
+                    await sync.stop()
+                }
+            }
+        }
         // Checks the Keychain in the background; until then the account
         // shows what the last launch left.
         Task { await account.loadSavedAccount() }

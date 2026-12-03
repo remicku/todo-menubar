@@ -87,6 +87,43 @@ public enum RetryPolicy {
         }
     }
 
+    /// The waits after one, two, three and four failures in a row (§4.5).
+    static let backoffSteps: [Duration] = [.seconds(2), .seconds(5), .seconds(15), .seconds(60)]
+    /// The wait after five failures in a row or more: every five minutes.
+    static let slowestBackoff: Duration = .seconds(5 * 60)
+
+    /// How long to wait before trying again after `failures` failures in a
+    /// row (one or more): 2 s, 5 s, 15 s, 60 s, then every 5 minutes (§4.5).
+    /// A `Retry-After` the server sent wins over it (`delay(after:failures:)`).
+    public static func backoff(afterFailures failures: Int) -> Duration {
+        backoffSteps.indices.contains(failures - 1) ? backoffSteps[failures - 1] : slowestBackoff
+    }
+
+    /// The wait before trying again after a failure of `kind`, the
+    /// `failures`-th in a row: the server's `Retry-After` when it sent one,
+    /// otherwise the backoff. `nil` when waiting is not the answer: only a
+    /// sign-in helps (`.auth`), or nothing failed (`.cancelled`).
+    public static func delay(after kind: FailureKind, failures: Int) -> Duration? {
+        switch kind {
+        case .transient(let retryAfter?):
+            retryAfter
+        case .transient(nil), .structural:
+            backoff(afterFailures: failures)
+        case .auth, .cancelled:
+            nil
+        }
+    }
+
+    /// Whether `error` says that the Mac has no connection at all, rather
+    /// than that Microsoft did not answer: the indicator then says "Offline"
+    /// (grey) instead of "Error" (orange) (§3.1). A timeout or a host that
+    /// cannot be found is an error: the Mac may well be online.
+    public static func isOffline(_ error: any Error) -> Bool {
+        guard let error = error as? URLError else { return false }
+        return [.notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff]
+            .contains(error.code)
+    }
+
     /// The kind of an HTTP error status. A 401 reaches this point only after
     /// `AuthorizedClient` has retried with a new token.
     static func classify(status: Int, retryAfter: Duration?) -> FailureKind {

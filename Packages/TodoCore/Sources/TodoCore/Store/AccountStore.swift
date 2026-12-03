@@ -45,6 +45,12 @@ public final class AccountStore {
     public private(set) var state: State
     public private(set) var problem: Problem?
 
+    /// Whether someone is signed in: the sync engine runs exactly then, and
+    /// shows no snapshot otherwise (step 3.6).
+    public var isSignedIn: Bool {
+        if case .signedIn = state { true } else { false }
+    }
+
     private let client: OAuthClient
     private let tokens: AccessTokenProvider
     private let store: any TokenStore
