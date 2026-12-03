@@ -6,7 +6,11 @@ import Foundation
 /// `Net/GraphDTO.swift` from Graph: nothing here depends on either wire
 /// format. The title is kept as Microsoft returns it; the app shows it and
 /// never translates it (§3.5).
-public struct TodoTask: Identifiable, Hashable, Sendable {
+///
+/// `Codable` for the snapshot cache (`Sync/SnapshotStore.swift`): the file
+/// uses these property names, so renaming one makes the old cache unreadable,
+/// which only costs it (the store deletes it, the next refresh writes another).
+public struct TodoTask: Identifiable, Hashable, Sendable, Codable {
     /// The same value in both APIs (PLAN.md S1). It changes when the task
     /// moves to another list (G6).
     public let id: String
@@ -36,8 +40,9 @@ public struct TodoTask: Identifiable, Hashable, Sendable {
     /// (S10, decision 24), and for the tasks of the official fallback (§4.4).
     public let isInMyDay: Bool
 
-    /// The star of To Do is `high`; the other two look the same.
-    public enum Importance: Hashable, Sendable {
+    /// The star of To Do is `high`; the other two look the same. The raw
+    /// values are the cache's: it writes `"high"`, not a nested object.
+    public enum Importance: String, Hashable, Sendable, Codable {
         case low, normal, high
     }
 }

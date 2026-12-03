@@ -3,8 +3,9 @@ import Foundation
 /// What "today" held at one moment: the result of one refresh (PLAN.md §4.4).
 ///
 /// The panel shows the last one at once, but it is never a source of truth:
-/// the next refresh replaces it whole (decision 3).
-public struct TodaySnapshot: Hashable, Sendable {
+/// the next refresh replaces it whole (decision 3). `Codable`: the last one
+/// is kept in `snapshot.json` (`SnapshotStore`) for the next launch (§4.5).
+public struct TodaySnapshot: Hashable, Sendable, Codable {
     /// The day the tasks were asked for. A snapshot of a day other than today
     /// is stale (§4.5).
     public let day: LocalDay
@@ -21,7 +22,7 @@ public struct TodaySnapshot: Hashable, Sendable {
     /// the time of the answer that defines the day: the feed's in Mode A.
     public let fetchedAt: Date
 
-    public enum Source: Hashable, Sendable {
+    public enum Source: String, Hashable, Sendable, Codable {
         /// My Day, read through the undocumented feed (Mode A), with the tasks
         /// due today added from Graph.
         case myDay

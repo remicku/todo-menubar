@@ -63,3 +63,20 @@ final class TemporaryDefaults {
         defaults.removePersistentDomain(forName: name)
     }
 }
+
+/// A folder of its own in the temporary directory, deleted with everything in
+/// it when the test lets go of it. `url` itself does not exist until
+/// something creates it, as the app's Application Support folder at first launch.
+final class TemporaryDirectory {
+    let url = FileManager.default.temporaryDirectory
+        .appending(path: "TodoCoreTests.\(UUID().uuidString)", directoryHint: .isDirectory)
+
+    /// What the folder holds, file names only; empty when it does not exist.
+    var fileNames: [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: url.path(percentEncoded: false)).sorted()) ?? []
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: url)
+    }
+}
