@@ -49,6 +49,9 @@ public final class AccountStore {
     private let tokens: AccessTokenProvider
     private let store: any TokenStore
     private let defaults: UserDefaults
+    /// Deletes what the app keeps of the account's data, the snapshot cache
+    /// (`TodayStore.forget()`) and later the outbox (step 4.4).
+    private let forgetLocalData: @MainActor () -> Void
 
     /// The `UserDefaults` key of the signed-in account's username.
     ///
@@ -58,13 +61,25 @@ public final class AccountStore {
     /// is not a secret, and it leaves with Sign Out.
     static let usernameKey = "signedInUsername"
 
-    /// - Parameter defaults: where the username is remembered. Tests pass a
-    ///   suite of their own.
-    public init(client: OAuthClient, tokens: AccessTokenProvider, store: any TokenStore, defaults: UserDefaults = .standard) {
+    /// - Parameters:
+    ///   - defaults: where the username is remembered. Tests pass a suite of
+    ///     their own.
+    ///   - forgetLocalData: deletes the account's data kept on this Mac. It
+    ///     runs once the account is gone: after a sign-out, and at launch
+    ///     when the Keychain holds no token. Local data then exists only
+    ///     while someone is signed in, like the remembered username.
+    public init(
+        client: OAuthClient,
+        tokens: AccessTokenProvider,
+        store: any TokenStore,
+        defaults: UserDefaults = .standard,
+        forgetLocalData: @escaping @MainActor () -> Void = {}
+    ) {
         self.client = client
         self.tokens = tokens
         self.store = store
         self.defaults = defaults
+        self.forgetLocalData = forgetLocalData
         // A first answer without waiting for the Keychain: a username is
         // remembered exactly while someone is signed in. `loadSavedAccount()`
         // checks it against the Keychain.
@@ -86,6 +101,8 @@ public final class AccountStore {
         guard state != .signingIn else { return }
         if refreshToken == nil {
             defaults.removeObject(forKey: Self.usernameKey)
+            // Left by a session whose token was deleted some other way.
+            forgetLocalData()
             state = .signedOut
         } else if state == .signedOut {
             // A token without a remembered username: still signed in.
@@ -118,8 +135,9 @@ public final class AccountStore {
         }
     }
 
-    /// Forgets the account: the refresh token and the access tokens, and the
-    /// username. The settings show "signed out" at once.
+    /// Forgets the account: the refresh token and the access tokens, the
+    /// username, and the data kept on this Mac. The settings show "signed
+    /// out" at once.
     public func signOut() async {
         guard case .signedIn(let username) = state else { return }
         state = .signedOut
@@ -127,6 +145,9 @@ public final class AccountStore {
         remember(username: nil)
         do {
             try await tokens.signOut()
+            // After the token, not before: if it cannot be deleted, the
+            // account stays, and so do its tasks.
+            forgetLocalData()
         } catch {
             // The refresh token is still in the Keychain, so the next launch
             // would find the account signed in: say so now. The provider has

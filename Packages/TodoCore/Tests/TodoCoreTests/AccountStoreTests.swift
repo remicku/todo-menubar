@@ -19,6 +19,7 @@ struct AccountStoreTests {
         let http: FakeHTTPClient
         let store: TestTokenStore
         let temporaryDefaults = TemporaryDefaults()
+        let localData = LocalData()
         let account: AccountStore
 
         var defaults: UserDefaults { temporaryDefaults.defaults }
@@ -34,7 +35,10 @@ struct AccountStoreTests {
             defaults.set(rememberedUsername, forKey: AccountStore.usernameKey)
             let client = OAuthClient(configuration: OAuthClientTests.configuration, http: http)
             let tokens = AccessTokenProvider(client: client, store: store)
-            account = AccountStore(client: client, tokens: tokens, store: store, defaults: defaults)
+            let localData = localData
+            account = AccountStore(client: client, tokens: tokens, store: store, defaults: defaults) {
+                localData.forgotten += 1
+            }
         }
 
         var rememberedUsername: String? {
@@ -60,6 +64,9 @@ struct AccountStoreTests {
         let unnamed = Harness(store: TestTokenStore())
         await unnamed.account.loadSavedAccount()
         #expect(unnamed.account.state == .signedIn(username: nil))
+
+        // The account's tasks stay for the panel.
+        #expect(remembered.localData.forgotten == 0 && unnamed.localData.forgotten == 0)
     }
 
     @Test("At launch, no refresh token means signed out, and the username is forgotten")
@@ -68,6 +75,8 @@ struct AccountStoreTests {
         await harness.account.loadSavedAccount()
         #expect(harness.account.state == .signedOut)
         #expect(harness.rememberedUsername == nil)
+        // A snapshot left behind belongs to no one now.
+        #expect(harness.localData.forgotten == 1)
     }
 
     @Test("At launch, a Keychain that cannot be read changes nothing")
@@ -76,6 +85,7 @@ struct AccountStoreTests {
         await harness.account.loadSavedAccount()
         #expect(harness.account.state == .signedIn(username: Self.username))
         #expect(harness.rememberedUsername == Self.username)
+        #expect(harness.localData.forgotten == 0)
     }
 
     // MARK: Signing in
@@ -146,7 +156,7 @@ struct AccountStoreTests {
 
     // MARK: Signing out
 
-    @Test("Signing out forgets the refresh token and the username")
+    @Test("Signing out forgets the refresh token, the username and the local data")
     func signOut() async {
         let harness = Harness(store: TestTokenStore(), rememberedUsername: Self.username)
 
@@ -155,6 +165,7 @@ struct AccountStoreTests {
         #expect(harness.account.state == .signedOut)
         #expect(await harness.store.current == nil)
         #expect(harness.rememberedUsername == nil)
+        #expect(harness.localData.forgotten == 1)
     }
 
     @Test("If the refresh token cannot be deleted, the app stays signed in and says so")
@@ -166,7 +177,14 @@ struct AccountStoreTests {
         #expect(harness.account.state == .signedIn(username: Self.username))
         #expect(harness.account.problem == .signOutFailed)
         #expect(harness.rememberedUsername == Self.username)
+        #expect(harness.localData.forgotten == 0)
     }
+}
+
+/// Counts the calls of `AccountStore`'s `forgetLocalData`.
+@MainActor
+final class LocalData {
+    var forgotten = 0
 }
 
 // MARK: - Helpers

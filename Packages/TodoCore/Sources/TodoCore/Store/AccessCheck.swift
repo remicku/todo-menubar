@@ -56,14 +56,18 @@ public final class AccessCheck {
     }
 
     /// An error as the log shows it: the case of the app's own errors (an
-    /// OAuth error code, an HTTP status), only the code of a network error.
-    /// A `URLError` describes itself with the URL it failed on, and URLs of
-    /// later steps hold list and task IDs.
+    /// OAuth error code, an HTTP status), only the code of a network or a
+    /// file error. A `URLError` describes itself with the URL it failed on,
+    /// and URLs hold list and task IDs; a `CocoaError` with the file's path,
+    /// which holds the Mac's user name (the snapshot cache, step 3.5).
     // `nonisolated`: a pure function, which the providers' logs use too,
     // away from the main actor that the rest of the class lives on.
     nonisolated static func summary(of error: any Error) -> String {
         if let error = error as? URLError {
             return "URLError \(error.code.rawValue)"
+        }
+        if let error = error as? CocoaError {
+            return "CocoaError \(error.code.rawValue)"
         }
         return String(describing: error)
     }

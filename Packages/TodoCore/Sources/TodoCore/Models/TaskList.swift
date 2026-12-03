@@ -1,7 +1,8 @@
 import Foundation
 
-/// A To Do list, as the app keeps it (PLAN.md G5).
-public struct TaskList: Identifiable, Hashable, Sendable {
+/// A To Do list, as the app keeps it (PLAN.md G5). `Codable` for the snapshot
+/// cache, like `TodoTask`.
+public struct TaskList: Identifiable, Hashable, Sendable, Codable {
     /// 104 characters of letters, digits, `-`, `_` and `=` (G17); the same in
     /// both APIs (S1).
     public let id: String
@@ -14,7 +15,7 @@ public struct TaskList: Identifiable, Hashable, Sendable {
     public let wellKnown: WellKnown?
 
     /// Graph's `wellknownListName`, without `none`.
-    public enum WellKnown: Hashable, Sendable {
+    public enum WellKnown: String, Hashable, Sendable, Codable {
         /// The built-in "Tasks" list.
         case defaultList
         /// The list of emails flagged in Outlook.
