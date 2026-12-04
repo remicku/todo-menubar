@@ -756,3 +756,59 @@ The real app, launched with the owner's account signed in: the engine started by
 - Step 4.2: call `writeSucceeded()` after each write.
 - Step 6.2: three structural failures of the feed switch to the fallback; a consent error of Substrate alone is classified `.auth`, which stops the timer here.
 - Step 6.3: "Refresh" needs a reason (a manual refresh should not be held by a past failure's backoff, but should be by `Retry-After`); "Last sync: …" needs the last success while the status is an error, which only `synced` and `stalled` carry today.
+
+## 2026-12-04 — Step 3.7, panel, read-only (Claude Code, Claude Opus 5.5)
+
+**Done.** In the app: `Panel/TaskRow.swift`, `Panel/CompletedSection.swift`, `Panel/SyncIndicator.swift`, `Panel/EmptyStates.swift`, `Platform/ToDoAppLauncher.swift`, and `PanelView` rewritten around them; `AppConfig.interfaceLocale` (the open point of step 1.3: three views now need it); `AppEnvironment.setPanelVisible(_:)`, called from `onAppear` and `onDisappear` on the panel's content in `TodoMenuBarApp`, which also hands the panel the `TodayStore`. In `TodoCore`: `Models/TaskDetails.swift` (what a row's second line shows, as values), `Formatting/TimeText.swift` (a reminder's time, "12 sec. ago", "in 30 sec."), `LocalDay(validating:calendar:)` (a day that never traps, for a date read from Microsoft; `init(date:calendar:)` now uses it), public initializers on `TodoTask`, `TaskList` and `TodaySnapshot` (the open point of step 3.1), and a debug line when the panel opens or closes. Twelve new strings with their French: ten of §3.5 ("Due %@", "Flagged email", "Completed (%lld)", "My Day is empty.", "All done for today!", "Synced %@", "Syncing…", "Offline", "Error · retrying %@", "Sign-in required") and two new ones, "Not synced yet" and "Important", now in §3.5. "%lld remaining", entered by hand in step 1.5, is now used by the panel; "Last sync: %@" by the panel too. Tests: `TaskDetailsTests.swift` (9 tests), `TimeTextTests.swift` (5), one more in `LocalDayTests`; 237 tests in all, 15 of them new.
+
+Verified: `make build`, `make test`, `make check`, `make check-signing` (entitlements unchanged), with no compiler warnings. Thirteen bugs were put in one at a time, in a scratch copy of the package, and each made at least one test fail: a completed task overdue; today overdue; a reminder of an earlier day shown; a reminder that is off shown; a reminder's day read in UTC; the default list named; the flagged-email list hidden; a later reminder hidden; the numeric presentation ("in 0 sec."); the anchor inverted; the time zone of the calendar ignored; wide units; no era check. The UTC one did not count at first: a new Gregorian calendar takes the Mac's own time zone, so the planted bug changed nothing; planted again with a UTC calendar, it failed two tests. A second `make build` leaves the catalog as it is.
+
+The panel was drawn off-screen, as the settings were in step 1.4: a scratch package (deleted afterwards) compiled copies of the panel's files against `TodoCore`, drove the real `TodayStore` and `SyncEngine` with a fake provider and made-up tasks, and rendered PNGs with the built app's string tables, in English and French, light and dark: the mockup's rows, "all done", an empty My Day, sixteen tasks (the panel stops at 480 pt and scrolls), a snapshot of yesterday with an error, no snapshot with an error, and every state of the indicator.
+
+**Where reality differed from the plan** (`PLAN.md` P7, M18, S12, §3.1, §3.5, §4.1, steps 3.7 and 4.3 corrected):
+
+- *The bottom bar cut the French error* ("Erreur · nouvel essai dan…"). The stack's spacing (12 pt) also applies on both sides of each `Spacer`: four gaps, which left the indicator 144 pt, where its longest French texts measure 166 to 173 pt ("Dernière synchro : il y a 12 min", "Erreur · nouvel essai maintenant"; English at most 136). The gaps are now the spacers' minimum length: 176 pt. A text still too long is drawn up to 15 % smaller rather than cut (`minimumScaleFactor`).
+- *`DisclosureGroup` indents and spaces out its content on macOS*: the completed rows did not line up with the open ones. The group keeps the title, with the system's triangle that VoiceOver reads as collapsed or expanded; the rows are drawn below it.
+- *An empty `Group` takes its `frame` away with it*: "no snapshot yet, and an error" drew a list area 0 pt tall. It is now `Color.clear` with the spinner as an overlay.
+- *The catalog's sync left "%lld remaining" as a manual key*, with the catalog's comment, once the code used it (the open point of step 1.5). The agent removed `"manual"` and the old comment: the next sync took the code's comment and kept the key as an extracted one, plural forms included. The generated `LocalizedStringResource.remaining(_:)` went away with it; nothing used it.
+- *`MenuBarExtra` has no `isPresented` binding* in the macOS 27.2 SDK (read in SwiftUI's interface file), only `isInserted`. The panel's opening and closing are its content's `onAppear` and `onDisappear`, and they do run at each one (`PLAN.md` M18).
+- *French writes the relative time with a no-break space* between number and unit ("il y a 12 s") and the short time without a leading zero ("8:00"). The first test expectations were wrong, not the code.
+
+The owner checked by hand, comparing with To Do on the web: opening the panel refreshes it each time; tasks already in a list and added to My Day, and a task created in My Day, all appear in the panel in the web's order; a task ticked on the web is ticked in the panel. A live `log stream --level debug` of the app's subsystem showed "panel opened" and "panel closed" at each of seven openings, a refresh at each opening, a poll every 15 s while open and about every 60 s while closed, and a task added on the web reaching the app 14 s after the panel closed.
+
+The owner then confirmed the rest of the step's checks: "Open To Do", the lid, the offline relaunch, both languages. The log shows the offline relaunch: a new process, three "no connection" failures (`URLError` -1009), one of them at the panel's opening, the next 5 s later as the backoff says, then a refresh that worked 7 s later, before the 15 s the backoff would have waited: the network's return started it. The log shows no sleep (polling never paused for more than 63 s). The owner closed the lid again afterwards: `pmset -g log` records a clamshell sleep from 01:26:10 to 01:26:15, but no live stream was running then, and macOS does not keep the debug-level "refresh ok" lines, so the refresh at wake rests on the owner's confirmation, not on a log. A greyed snapshot needs a cache of an earlier day: on the day of the step it was seen only in the off-screen render.
+
+**Seen on the way.** The official Mac app, open at the same time, never showed in My Day the three existing tasks the owner added to it on the web, while it showed the task created in My Day there and its completion. The panel, the web and the server agreed. It completes `PLAN.md` S12: the staleness this project exists to escape, and the reason checks compare with the phone or the web, never with the Mac app.
+
+**Choices.**
+
+- *The watchdog's words* (`SyncStatus.stalled`, left to this step by step 3.6): "Last sync: 12 min. ago", the settings' own string, in orange; "Not synced yet" when nothing has worked since launch. It says how old the tasks on screen are, which is what ten minutes without a sync means to the person.
+- *"Syncing…" waits a second after a success* (open point of step 3.6): with the panel open the feed is read every 15 s in about 50 ms, and the words would flash at each poll. After a failure, or before any success, it shows at once: then it is news. Done in the view (`.task(id:)` with a sleep that a new state cancels), because it is display, not sync logic; the engine's states and their tests stay as step 3.6 made them.
+- *Times count every second* (`TimelineView`), as the mockup's "12 sec. ago". Within a second the text is "now" ("Synced now", "Error · retrying now"): the named presentation; the numeric one writes "in 0 sec.". A retry that is due reads "now", never "1 sec. ago".
+- *A reminder shows its time when it rings today, its day when later, and nothing once it rang on an earlier day* (open point of step 3.1). Microsoft leaves a reminder on after it rings; a time alone would read as today's.
+- *The rules of the second line are a `TodoCore` type*, `TaskDetails`, tested in Paris around midnight, with values only: the due day, whether it is overdue (open tasks only), the reminder, the list (none for the default list). The app writes the words and the colour.
+- *A stale snapshot greys its count too* (open point of step 3.5): the count is of the tasks shown. *The header's date is `TodayStore.today`* while signed in (open point of step 3.6), so it follows midnight with the panel open; signed out, nothing moves `today`, so the clock's day.
+- *"Add your first task below." waits for the add field*: before step 4.3 there is nothing below. Step 4.3 now says so.
+- *Completed rows have no star*, as in the mockup, and keep their second line, never red.
+- *The inert checkbox is an image*, hidden from VoiceOver (the section already says whether a task is done); step 4.2 makes it a control with a label. *The filled star has a VoiceOver label*, "Important" ("Importante", agreeing with "tâche"); the empty one is hidden.
+- *Previews with made-up tasks* for the row, the indicator and the empty states, which is why the three models got public initializers. The whole panel has no preview with tasks: it needs a signed-in `AccountStore`.
+- *The UI locale is read once, at launch* (`static let`), like the UI language itself.
+- *"Open To Do"* asks Launch Services for the To Do app by its bundle identifier, and opens My Day on the web without it; both are allowed from the sandbox.
+- *`setPanelVisible` goes through a `Task` made on the main actor*: a view's `onAppear` cannot wait, and such tasks start in the order they are made, so an opening and its closing reach the engine in that order.
+- *The list area grows with its rows up to 380 pt* (about 480 pt for the panel, §3), measured with `onGeometryChange`, because a scroll view takes the height it is offered whatever its content; it bounces only once it scrolls.
+- *A debug log line when the panel opens or closes*, like "refresh ok": the panel cannot be opened from a script (M6), so a live `log stream --level debug` is the way to see that the app noticed.
+
+**Considered and rejected.**
+
+- *`ViewThatFits` to shrink "Open To Do" to its icon when the indicator needs the room*: the indicator's width changes every second with its digits, and the button could flip between its two forms.
+- *Shorter French* ("Erreur · réessai dans 30 s"): not needed once the spacing was fixed, and §3.5 has the owner's French.
+- *A custom `DisclosureGroupStyle`*: more code to rebuild what VoiceOver gets from the system's triangle.
+- *SwiftUI's own counter* (`Text(date, style: .relative)`): it writes "12 sec" without "ago", follows the environment's locale rather than the UI locale of §4.8, and cannot be tested in `TodoCore`.
+- *A `List` for the rows*, which step 6.1 names for keyboard navigation: a list has no height of its own, and the panel must be as tall as its rows. Step 6.1 decides, with the keyboard in hand.
+
+**Open points.**
+
+- Step 4.2: the checkbox becomes a control; a task due today, once ticked, leaves the sweep (open point of step 3.4).
+- Step 4.5: "Sign-in required" opens the settings.
+- Step 6.3: "Show completed tasks" hides `CompletedSection`; "Last sync: %@" in the settings can use `TimeText.relative`.
+- Step 6.5: `ToDoAppLauncher` gets the search for a title.

@@ -2,7 +2,7 @@
 
 Planning date: 2026-11-14. Machine checked that day: macOS 27.2.1, Xcode 27.2, Swift 6.4.2, Apple Silicon.
 Planner: Claude Fable 5.2. Implementer: Claude Fable 5.2 for M0, then Claude Opus, one step per session (see `CLAUDE.md`).
-Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A. Corrected on 2026-12-02 in step 1.1 with how Xcode 27.2 really creates a project (P3, P15, §5B), in step 1.2 with how it links a local package (P17, B10), in step 1.3 with the icon's SVG (§3.4, M14) and what the panel does (M6, M15), in step 1.4 with how the settings window behaves and looks (M16, §3.3), in step 1.5 with what `xcodebuild` does to the string catalog (P6, P18, §4.8), in step 2.1 with Microsoft's rules for token requests (A8 to A10) and a compiler crash (P19), in step 2.2 with how the keychain treats the app (M17, C1), in step 2.4 with SwiftUI's sign-in sheet (§4.3), in step 3.1 with how Foundation reads Microsoft's dates (P20) and the fields of `TodoTask`, in step 3.2 with how it reads HTTP dates and header names (P21) and who waits after a `Retry-After` (§4.5), in step 3.3 with the error bodies of Substrate (S9), in step 3.4 with how a refresh hands over the tasks due today (§4.4), in step 3.5 with who keeps the snapshot cache and when it is deleted (§4.2, §4.3, §4.5), and in step 3.6 with how the sync engine coalesces, waits and reports (§3.1, §4.5). The icon was redrawn after step 1.3 on the To Do logo's proportions (§3.4).
+Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A. Corrected on 2026-12-02 in step 1.1 with how Xcode 27.2 really creates a project (P3, P15, §5B), in step 1.2 with how it links a local package (P17, B10), in step 1.3 with the icon's SVG (§3.4, M14) and what the panel does (M6, M15), in step 1.4 with how the settings window behaves and looks (M16, §3.3), in step 1.5 with what `xcodebuild` does to the string catalog (P6, P18, §4.8), in step 2.1 with Microsoft's rules for token requests (A8 to A10) and a compiler crash (P19), in step 2.2 with how the keychain treats the app (M17, C1), in step 2.4 with SwiftUI's sign-in sheet (§4.3), in step 3.1 with how Foundation reads Microsoft's dates (P20) and the fields of `TodoTask`, in step 3.2 with how it reads HTTP dates and header names (P21) and who waits after a `Retry-After` (§4.5), in step 3.3 with the error bodies of Substrate (S9), in step 3.4 with how a refresh hands over the tasks due today (§4.4), in step 3.5 with who keeps the snapshot cache and when it is deleted (§4.2, §4.3, §4.5), in step 3.6 with how the sync engine coalesces, waits and reports (§3.1, §4.5), and in step 3.7 with what the panel shows (§3.1, §3.5), how the relative time reads (P7), how the app sees the panel open (M18) and what the Mac app misses (S12). The icon was redrawn after step 1.3 on the To Do logo's proportions (§3.4).
 
 How to use this file: read §2 (decisions), validate the mockups in §3, do the manual setup in §5, then run the milestones in §6 in order. Tick each `- [ ]` when its acceptance criteria pass. Anything marked **[MANUAL]** needs you to click in Xcode or a web portal; everything else is done by the implementing model from the command line.
 
@@ -96,7 +96,7 @@ Decision log:
 | S9 | Response shapes drift, according to third parties: collections as `value`, `Value` or a bare array; dates as an object, a bare string or null. Seen in M0: `Value` on both read paths; `DueDateTime` as an object or null, `DueDate` as a string or null. Errors are `{"error": {"code", "message"}}`, plus `innerError` on a 500; codes seen: `invalidRequest` (400: an unknown route, a refused filter) and `generalException` (500). The message can quote the request's path: an unknown route answers 400 "Endpoint not supported: v1/myDayFeed". Exchange throttles on concurrency (G15). | 🟡/🔍 | [dszp client][s-dszp-client]; M0, error bodies read again in step 3.3 |
 | S10 | To Do has a setting that auto-shows tasks due today in My Day. **You have it on.** The feed does **not** return those tasks (checked before and after UTC midnight): the official apps add them themselves and show them last among the open tasks. `UncommittedDue` was false on every task seen; its purpose is unknown. | 🔍 | M0 E12 |
 | S11 | Microsoft can change or remove this endpoint without notice. | ✅ (by nature) | every source above |
-| S12 | The official Mac app can show stale data: after a manual sync it still showed an old My Day order, and was right only after a relaunch. The phone and the web app always agreed with the server. | 🔍 | M0 E10 |
+| S12 | The official Mac app can show stale data: after a manual sync it still showed an old My Day order, and was right only after a relaunch. The phone and the web app always agreed with the server. In step 3.7, three existing tasks added to My Day on the web never reached My Day in the Mac app, while a task created in My Day there did, and so did its completion. | 🔍 | M0 E10, step 3.7 |
 
 ### 1.3 Authentication
 
@@ -134,6 +134,7 @@ Decision log:
 | M15 | The `.window` panel of `MenuBarExtra` closes on Esc and on a click outside with no code in the app. The status item's accessibility name is the image's asset name ("MenuBarIcon") unless the label sets one. | 🔍 | step 1.3 |
 | M16 | A switch of activation policy shows at once in `lsappinfo info -app <bundle id>`: `type="UIElement"` for `.accessory`, `type="Foreground"` for `.regular`. `NSApp.activate()` called outside a user action (a timer at launch) leaves the other app in front, while `openWindow` still shows the window: activation is granted only to the app the user is acting in. From the panel's gear it is granted: the window opens in front and the panel closes by itself. A `Window` scene opened twice keeps one window, `onDisappear` on its content runs when it closes, and with `.windowResizability(.contentSize)` and a fixed-size view the zoom button is disabled and the size cannot be set. | 🔍 | step 1.4 |
 | M17 | The sandboxed app, signed by the Personal Team with no keychain entitlement, writes and reads a generic password in the login keychain (the file-based one) **without any prompt**: the app that creates an item is on its access list, and a rebuild with `make run` and a relaunch read it silently. The access list records the code signature's designated requirement (bundle identifier and certificate), not the exact binary. | 🔍 | step 2.2 |
+| M18 | The content of a `.window` `MenuBarExtra` gets `onAppear` at each opening of the panel and `onDisappear` at each closing: seven openings and seven closings in a live log in step 3.7. The macOS 27.2 SDK gives `MenuBarExtra` no `isPresented` binding, only `isInserted`. | 🔍 | step 3.7 |
 
 ### 1.5 Project configuration, localization, publishing
 
@@ -145,7 +146,7 @@ Decision log:
 | P4 | On macOS the Finder shows a bundle's file-system name unless it matches `CFBundleDisplayName`. The name people see is therefore the `.app` file name, which is `PRODUCT_NAME`. | 🟡 (archived Apple reference) | [Info.plist key reference][x-plistkeys] |
 | P5 | A String Catalog (`Localizable.xcstrings`) is updated by Xcode on each build with the strings found in code. Languages are added in the catalog editor or in Project → Info → Localizations. Plural variants are defined per language. | ✅ | [string catalogs][x-xcstrings] |
 | P6 | `xcrun xcstringstool` is installed, with subcommands `sync`, `extract`, `print`, `compile`, `generate-symbols` and `installloc`. The catalog file is JSON. **A plain `xcodebuild` build does not write new strings into the catalog**: it compiles the catalog as it is. `xcstringstool sync <catalog> --stringsdata <files>`, given the `.stringsdata` files the compiler writes during the build (`SWIFT_EMIT_LOC_STRINGS`), does what Xcode does after a build: it adds new keys with no translation; takes comments from `comment:` in the code, and keeps a comment written in the catalog when the code has none; marks a translated key the code no longer uses `"extractionState": "stale"` and deletes an untranslated one; keeps keys entered by hand (`"manual"`); and leaves the file untouched, date included, when nothing changed. When a source file is deleted, the build deletes its `.stringsdata`. | 🔍 | this Mac, step 1.5 |
-| P7 | System formatters give the right text in both languages (run on this Mac). `Date.FormatStyle` with weekday, day, month: "Saturday, November 14" and "samedi 14 novembre" ("Samedi…" with `capitalizationContext = .beginningOfSentence`). `Date.RelativeFormatStyle(allowedFields: [.day], presentation: .named)`: "yesterday, today, tomorrow" and "hier, aujourd’hui, demain", plus "avant-hier" for two days ago. Hour and minute: "2:00 PM" and "14:00". Trap: the `.narrow` relative style prints "-12 s" in French, while `.abbreviated` prints "il y a 1 min". Second trap, found in step 1.2: `Date.AnchoredRelativeFormatStyle(anchor:)` describes its **anchor** as seen from the date it formats, so with the anchor on tomorrow, `format(today)` gives "tomorrow"; the reverse gives "yesterday". With noon of each day, it stays right across both summer-time changes in Paris. | 🔍 | this Mac |
+| P7 | System formatters give the right text in both languages (run on this Mac). `Date.FormatStyle` with weekday, day, month: "Saturday, November 14" and "samedi 14 novembre" ("Samedi…" with `capitalizationContext = .beginningOfSentence`). `Date.RelativeFormatStyle(allowedFields: [.day], presentation: .named)`: "yesterday, today, tomorrow" and "hier, aujourd’hui, demain", plus "avant-hier" for two days ago. Hour and minute: "2:00 PM" and "14:00". Trap: the `.narrow` relative style prints "-12 s" in French, while `.abbreviated` prints "il y a 1 min". Second trap, found in step 1.2: `Date.AnchoredRelativeFormatStyle(anchor:)` describes its **anchor** as seen from the date it formats, so with the anchor on tomorrow, `format(today)` gives "tomorrow"; the reverse gives "yesterday". With noon of each day, it stays right across both summer-time changes in Paris. Found in step 3.7: with `presentation: .named` and `.abbreviated` units, a time within a second of now reads "now" and "maintenant", where `.numeric` writes "in 0 sec."; otherwise "12 sec. ago", "in 30 sec.", "il y a 12 s", "dans 30 s". French puts a no-break space (U+00A0) between the number and the unit, and writes the short time "8:00", without a leading zero. | 🔍 | this Mac |
 | P8 | RFC 8252 §7.1: for a private-use redirect scheme, native apps "MUST use a URI scheme based on a domain name under their control, expressed in reverse order", for example `com.example.app:/oauth2redirect/example-provider`. | ✅ | [RFC 8252][a-rfc8252] |
 | P9 | GitHub "user push protection" is on by default and stops pushes of *supported* secret types to public repositories. It does not know every token format and does not look for personal data, so it is a second net, not the guard. | ✅ | [push protection][x-ghpush] |
 | P10 | Git history is published with the repository: a file committed once and deleted later stays readable. | ✅ (by nature) | |
@@ -246,9 +247,10 @@ The mockups show the English (base) text. §3.5 lists every string with its Fren
 ```
 
 - Order: as in the official apps. Tasks ordered in My Day first; tasks that are only due today come last among the open tasks (§4.4). A task added from the panel appears at the top (decision 27).
-- Second line of a row appears only when there is something to show: due date (if set), reminder time (if on), list name (if not the default list).
+- Second line of a row appears only when there is something to show: due date (if set), reminder (if on), list name (if not the default list). The reminder shows its time when it rings today, its day ("tomorrow", "Fri, Nov 20") when it rings later, and nothing once it has rung on an earlier day: Microsoft leaves a reminder on after it rings, and the reminders of the M0 feed rang months before (step 3.7). Completed rows have no star.
 - The due date reads "Due yesterday", "Due today" or "Due tomorrow" for those three days, otherwise a short date ("Due Fri, Nov 20", in French "Échéance : ven. 20 nov.").
 - The star is display-only in V1.
+- A snapshot of an earlier day (the cache at launch, or the tasks on screen at midnight) is greyed, the "remaining" count with it, until a refresh brings today's. The header's date is today's.
 - Checking a task strikes it through at once, leaves it in place for 1.5 s, then moves it to "Completed". Unchecking there brings it back.
 - Clicking a title opens the To Do app on a search for that title (decision 30): M0 found no link that opens a task directly.
 
@@ -272,9 +274,11 @@ Other states of the list area:
 └────────────────────────────────┘      └────────────────────────────────┘
 ```
 
+"Add your first task below." appears with the add field (step 4.3); until then the empty state is the first line only. Before the first snapshot after a sign-in, the area shows a spinner while the indicator says "Syncing…".
+
 One more state, seen only on a fresh clone: when no client ID is configured, the panel shows "No client ID configured. See the README." instead of the sign-in button.
 
-Sync indicator states (bottom bar): `● Synced 12 sec. ago` (green) · `◌ Syncing…` · `● Offline` (grey) · `● Error · retrying in 30 sec.` (orange) · `● Sign-in required` (red, click opens settings). The watchdog of §4.5 is orange too (`SyncStatus.stalled`): its text is chosen in step 3.7.
+Sync indicator states (bottom bar): `● Synced 12 sec. ago` (green) · `◌ Syncing…` · `● Offline` (grey) · `● Error · retrying in 30 sec.` (orange) · `● Sign-in required` (red, click opens settings from step 4.5). The watchdog of §4.5 (`SyncStatus.stalled`) is orange too: `● Last sync: 12 min. ago`, the words of the settings, or `● Not synced yet` when nothing has worked since launch (chosen in step 3.7). The times count every second; a time within a second reads "now" ("Synced now", "Error · retrying now"). After a success, "Syncing…" shows only once a refresh has lasted a second: the poll every 15 s takes about 50 ms and would make it flash.
 
 Keyboard: ↑/↓ move the selection, Space checks or unchecks, Return searches for the task in the To Do app, Tab jumps to the add field, Esc closes. Focus starts on the first task.
 
@@ -343,6 +347,7 @@ The String Catalog key is the English text. `%@` is filled by a system formatter
 | Panel header | %lld remaining | %lld restante · %lld restantes |
 | Task row | Due %@ | Échéance : %@ |
 | Task row | Not in My Day | Pas dans Ma journée |
+| Task row, VoiceOver label of the star | Important | Importante |
 | Task row | Could not save | Échec de l’enregistrement |
 | Task row | Retry | Réessayer |
 | Built-in list names | Tasks | Tâches |
@@ -366,6 +371,8 @@ The String Catalog key is the English text. `%@` is filled by a system formatter
 | Bottom bar | Offline | Hors ligne |
 | Bottom bar | Error · retrying %@ | Erreur · nouvel essai %@ |
 | Bottom bar | Sign-in required | Reconnexion requise |
+| Bottom bar, watchdog | Last sync: %@ | Dernière synchro : %@ |
+| Bottom bar, watchdog | Not synced yet | Pas encore synchronisé |
 | Notice | A change older than 24 hours could not be sent | Une modification de plus de 24 h n’a pas pu être envoyée |
 | Quick add | New task for today… | Nouvelle tâche pour aujourd’hui… |
 | Quick add | Add to My Day | Ajouter à Ma journée |
@@ -423,8 +430,8 @@ The French addresses the user as "vous" (your choice), and uses the infinitive f
 │   └── Localizable.xcstrings       every user-visible string, English + French
 ├── Packages/TodoCore/              pure logic: no SwiftUI, no AppKit, no user-visible string
 │   ├── Sources/TodoCore/
-│   │   ├── Models/                 TodoTask, TaskList, LocalDay, TodaySnapshot, SyncStatus
-│   │   ├── Formatting/             DayText: system formatters with an injected locale; InterfaceLocale
+│   │   ├── Models/                 TodoTask, TaskList, LocalDay, TodaySnapshot, SyncStatus, TaskDetails
+│   │   ├── Formatting/             DayText, TimeText: system formatters with an injected locale; InterfaceLocale
 │   │   ├── Auth/                   PKCE, OAuthClient, OAuthModels, TokenStore, AccessTokenProvider
 │   │   ├── Net/                    HTTPClient, AuthorizedClient, RetryPolicy, GraphAPI, GraphDTO, WireValues
 │   │   ├── Substrate/              SubstrateAPI, SubstrateDTO   ← all undocumented code
@@ -822,8 +829,8 @@ Learning notes: `Codable` with messy JSON, `@Observable`, `List`, structured con
   - Files: `Sync/SyncEngine.swift`, `Models/SyncStatus.swift`, `Store/TodayStore.swift` (`status`, moved from step 3.5), `Net/RetryPolicy.swift` (the backoff, "offline"), `Store/AccountStore.swift` (`isSignedIn`), `Platform/SystemTriggers.swift` (wake, network, day change), `AppEnvironment.swift` (builds the engine, starts and stops it with the account), tests with a fake provider and a clock moved by hand (`FakeSync.swift`).
   - Everything in §4.5. The engine hands each snapshot to `TodayStore.show(_:)` and sets `TodayStore.today` when the day changes, and at each refresh. A snapshot that arrives after a sign-out is neither shown nor saved. The 1.5 s refresh after a write is `writeSucceeded()`, which step 4.2 calls. The panel's opening and closing (`setPanelVisible(_:)`) are wired in step 3.7.
   - Tests: two overlapping refreshes make one provider call; backoff sequence; status transitions (ok → syncing → ok, → offline, → error); the watchdog fires after 10 minutes; a day change forces a refresh. Also: the follow-up refresh for a write, a day or the panel; the intervals with the panel open and closed; `Retry-After`; "Sign-in required"; stop and sign-out; each snapshot shown; the day read again at each refresh.
-- [ ] **3.7 Panel, read-only.**
-  - Files: `Panel/PanelView.swift`, `Panel/TaskRow.swift`, `Panel/CompletedSection.swift`, `Panel/SyncIndicator.swift`, `Panel/EmptyStates.swift`, `Platform/ToDoAppLauncher.swift`.
+- [x] **3.7 Panel, read-only.**
+  - Files: `Panel/PanelView.swift`, `Panel/TaskRow.swift`, `Panel/CompletedSection.swift`, `Panel/SyncIndicator.swift`, `Panel/EmptyStates.swift`, `Platform/ToDoAppLauncher.swift`, `AppConfig.swift` (the UI locale, moved from the panel), `AppEnvironment.swift`, `TodoMenuBarApp.swift`. In `TodoCore`: `Models/TaskDetails.swift` (what a row's second line shows, as values), `Formatting/TimeText.swift` (the reminder's time, "12 sec. ago"), `LocalDay(validating:calendar:)` (a day that cannot trap), public initializers on `TodoTask`, `TaskList` and `TodaySnapshot` for SwiftUI previews, and a debug log line when the panel opens or closes; their tests.
   - §3.1 without interaction: checkboxes inert, no add field yet. "Open To Do" opens `com.microsoft.to-do-mac`, or `https://to-do.live.com/tasks/myday` if the app is absent. Opening the panel triggers a refresh: `SyncEngine.setPanelVisible(true)`, and `false` when it closes. The indicator shows `TodayStore.status`, the watchdog's `stalled` included.
   - Check: the panel lists the same tasks in the same order as My Day on the phone, tasks due today included. Compare with the phone or the web app, never with the official Mac app (S12). Quit, go offline, relaunch: yesterday's content appears at once, marked stale, indicator "Offline". Add a task to My Day on the phone, open the panel: it is there within 2 s. Leave the panel closed, complete a task on the phone: the count updates within about a minute (visible once 6.3 adds the badge; until then check the log). Close the lid for a minute and reopen: a refresh runs.
 
@@ -843,6 +850,7 @@ Learning notes: pure reducers, optimistic UI, state machines.
   - Check: tick a task → struck through at once, done on the phone within 10 s. Untick it in "Completed" → back in the list and open on the phone. Tick with Wi-Fi off → stays ticked, indicator "Offline"; Wi-Fi on → done on the phone without touching anything. Delete a task on the phone, tick it on the Mac before the next refresh → it disappears quietly. Tick a recurring task → note what the phone shows (the server creates the next occurrence, G16), untick it, and write what happened in `docs/journal.md`.
 - [ ] **4.3 Add a task.**
   - Files: `Net/GraphAPI.swift` (`createTask`), `Substrate/SubstrateAPI.swift` (`setCommittedDay`), `Today/MyDayService.swift` (`setMyDay`), `Today/SubstrateMyDayService.swift`, `Sync/SyncEngine.swift`, `Panel/AddTaskField.swift`, tests.
+  - The empty state of §3.1 gets its second line, "Add your first task below." (`Panel/EmptyStates.swift`): the field it points to exists from this step.
   - a. Graph create in the default list. b. (Mode A) one Substrate `PATCH`: `CommittedDay` = today at send time, `PostponedDay` = null, `CommittedOrder` = top of My Day plus one hour (decision 27). In Mode B, instead create with `dueDateTime` = today.
   - Check: type a title, Return → row appears at once, field clears and keeps focus; the task is at the top of My Day on the phone within 10 s and in your default list. An empty or whitespace title does nothing. Two quick adds keep their order.
 - [ ] **4.4 Outbox.**
