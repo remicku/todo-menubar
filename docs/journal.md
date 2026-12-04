@@ -816,3 +816,38 @@ The owner then confirmed the rest of the step's checks: "Open To Do", the lid, t
 ## 2026-12-04 — Step 3.7, the refresh at wake seen in the log (Claude Code, Claude Opus 5.5)
 
 Corrects the entry of step 3.7, which said that the refresh at wake rested on the owner's confirmation only. With a live `log stream --level debug` running, the owner closed the lid again: `pmset -g log` records a clamshell sleep from 01:39:55 to 01:41:03, and the app logged "refresh ok" at 01:41:03, the second of the wake, 60 s after the refresh before it. All session the polls came 61 to 67 s apart, since the timer restarts only once a refresh's slow part has ended, so this one was not the timer: the wake started it, or the network coming back with it; the log does not say which.
+
+## 2026-12-04 — Step 4.1, pending operations (Claude Code, Claude Opus 5.5)
+
+**Done.** In `TodoCore`: `Sync/PendingOperation.swift` (`complete`, `uncomplete`, `create`, `addToMyDay`, each with an ID and the moment the person acted; `PendingOperation.create(title:at:)` makes the temporary ID), `Sync/Overlay.swift` (the snapshot with the operations applied, and which tasks are pending), and `TodoTask.isCompleted` and `isInMyDay` made `public internal(set) var`. Tests: `OverlayTests.swift` (13 tests); 250 tests in all. Nothing uses the overlay yet: step 4.2 wires it into `TodayStore`. The app target is untouched, so the catalog does not change. The step has no hand checks, and no request went to Microsoft.
+
+Verified: `make build`, `make test`, `make check`, with no compiler warnings (clean build of a scratch copy of the package, tests included). Fourteen bugs were put in one at a time, in that copy, and each made at least one test fail: a tick that flips instead of sets; an untick that flips (missed at first: a test now unticks a task already open); a created task at the bottom; the newest operation first; an operation on a missing task counted as pending; no split between open and completed tasks; a task added to My Day left in place; a task already in My Day moved; the same create shown twice; a temporary ID without its colon; a created task without date; a created task not in My Day; a created task not pending; no created task without a snapshot.
+
+**Departures from the plan** (`PLAN.md` step 4.1, §4.1, §4.2, §4.6 corrected). The plan wrote `overlay(ops, snapshot) -> [TodoTask]` and asked for "a pending flag" on a created task, which `TodoTask` cannot hold well: it is what the APIs return and the cache keeps, where "pending" means nothing, and a field there would change the cache's format for nothing. `Overlay(operations, on: snapshot)` holds `tasks` and, beside them, `pendingIDs`.
+
+**Choices.**
+
+- *Each change sets a value, none flips one*: `complete` and `uncomplete`, no "toggle". An operation applied to a snapshot that already has it changes nothing, so a refresh may land before or after the server acts and the row shows the same. Ticking then unticking gives the snapshot back.
+- *A ticked task keeps its place*: it becomes the first of the completed tasks, and an unticked one the last of the open tasks. The overlay does not sort: the order is the provider's (§4.4), and Mode B's (step 6.2) is not My Day's. The refresh after the write puts the task where Microsoft does. The 1.5 s a ticked task stays among the open ones (§3.1) is the panel's, step 4.2.
+- *A created task goes to the top, the newer of two above*, where decision 27 asks the server to put it; so does a task added to My Day, unless it is there already, in which case the server's place stands.
+- *An operation on a task that is not shown changes nothing and is not pending*: the task was deleted, moved to another list (G6), or is no longer today's. A create whose ID is already shown is skipped: SwiftUI needs each ID once.
+- *Temporary IDs are `local:` and a UUID.* Microsoft's IDs are letters, digits, `-`, `_` and `=` (G17): with a colon, a temporary ID can never be one of them, which a test checks. An operation on a created task uses its temporary ID, so the overlay already lets a created task be ticked before the server has it.
+- *A created task has no list yet*: `listID` is empty, which names no list, so the row shows none. Step 4.3 creates it in the default list, which `TodayStore` may not know (the snapshot holds only the lists of its tasks). Its creation date is the moment of the action.
+- *Each operation has an ID and a date*, the caller's clock giving the date: the outbox removes the operation that succeeded even when two are alike, and gives one up after 24 hours (§4.6).
+- *`isCompleted` and `isInMyDay` became `var`*, settable inside `TodoCore` only, so that the overlay changes a copy. The other way was to rebuild a task through its twelve-argument initializer for each field changed.
+- *`addToMyDay` takes the task's list and ID*, like `complete`: both APIs address a task by both. In V1 it is only the second half of a create (§4.6).
+
+**Considered and rejected.**
+
+- *A pending flag in `TodoTask`*: see the departure above.
+- *Sorting the result with the provider's order*, a created task getting a `myDayOrder` above the top one: it would force Mode A's order on every snapshot, and move a ticked task to "Completed" with no room for the delay of §3.1.
+- *Dropping a tick and its untick from the queue here*: only the engine knows whether the tick has gone out.
+- *`Codable` now*: step 4.4 writes `outbox.json`, as step 3.1 left `Codable` to step 3.5.
+
+**Open points.**
+
+- Step 4.2: `TodayStore` keeps the operations and shows `Overlay(operations, on: snapshot)`; `openTasks` and `completedTasks` split its `tasks`. A tick and its untick both still queued can be dropped together, unless the tick has gone out: two requests saved and, on a recurring task, no occurrence created by the server (G16). Where the phone puts a task unticked in My Day is not known (by `CommittedOrder`?): the check of step 4.2 can tell.
+- Step 4.3: if the create leaves the queue at the 2xx of its second half, its row disappears until the refresh 1.5 s later. Keeping it until a snapshot holds the real ID needs that ID in the operation, and `Overlay` would then show the snapshot's task instead of the local one. Operations queued on a temporary ID need the real one before they are sent.
+- Step 4.4: `PendingOperation` needs `Codable`.
+- Step 6.2: in Mode B the created task gets today as due date (step 4.3); its local row has none.
+- Step 6.3: if the list of a new task is chosen when it is typed, `create` carries it, and the row can name it.

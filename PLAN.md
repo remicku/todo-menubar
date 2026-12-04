@@ -2,7 +2,7 @@
 
 Planning date: 2026-11-14. Machine checked that day: macOS 27.2.1, Xcode 27.2, Swift 6.4.2, Apple Silicon.
 Planner: Claude Fable 5.2. Implementer: Claude Fable 5.2 for M0, then Claude Opus, one step per session (see `CLAUDE.md`).
-Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A. Corrected on 2026-12-02 in step 1.1 with how Xcode 27.2 really creates a project (P3, P15, §5B), in step 1.2 with how it links a local package (P17, B10), in step 1.3 with the icon's SVG (§3.4, M14) and what the panel does (M6, M15), in step 1.4 with how the settings window behaves and looks (M16, §3.3), in step 1.5 with what `xcodebuild` does to the string catalog (P6, P18, §4.8), in step 2.1 with Microsoft's rules for token requests (A8 to A10) and a compiler crash (P19), in step 2.2 with how the keychain treats the app (M17, C1), in step 2.4 with SwiftUI's sign-in sheet (§4.3), in step 3.1 with how Foundation reads Microsoft's dates (P20) and the fields of `TodoTask`, in step 3.2 with how it reads HTTP dates and header names (P21) and who waits after a `Retry-After` (§4.5), in step 3.3 with the error bodies of Substrate (S9), in step 3.4 with how a refresh hands over the tasks due today (§4.4), in step 3.5 with who keeps the snapshot cache and when it is deleted (§4.2, §4.3, §4.5), in step 3.6 with how the sync engine coalesces, waits and reports (§3.1, §4.5), and in step 3.7 with what the panel shows (§3.1, §3.5), how the relative time reads (P7), how the app sees the panel open (M18) and what the Mac app misses (S12). The icon was redrawn after step 1.3 on the To Do logo's proportions (§3.4).
+Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A. Corrected on 2026-12-02 in step 1.1 with how Xcode 27.2 really creates a project (P3, P15, §5B), in step 1.2 with how it links a local package (P17, B10), in step 1.3 with the icon's SVG (§3.4, M14) and what the panel does (M6, M15), in step 1.4 with how the settings window behaves and looks (M16, §3.3), in step 1.5 with what `xcodebuild` does to the string catalog (P6, P18, §4.8), in step 2.1 with Microsoft's rules for token requests (A8 to A10) and a compiler crash (P19), in step 2.2 with how the keychain treats the app (M17, C1), in step 2.4 with SwiftUI's sign-in sheet (§4.3), in step 3.1 with how Foundation reads Microsoft's dates (P20) and the fields of `TodoTask`, in step 3.2 with how it reads HTTP dates and header names (P21) and who waits after a `Retry-After` (§4.5), in step 3.3 with the error bodies of Substrate (S9), in step 3.4 with how a refresh hands over the tasks due today (§4.4), in step 3.5 with who keeps the snapshot cache and when it is deleted (§4.2, §4.3, §4.5), in step 3.6 with how the sync engine coalesces, waits and reports (§3.1, §4.5), in step 3.7 with what the panel shows (§3.1, §3.5), how the relative time reads (P7), how the app sees the panel open (M18) and what the Mac app misses (S12), and in step 4.1 with what the overlay returns (§4.2, §4.6). The icon was redrawn after step 1.3 on the To Do logo's proportions (§3.4).
 
 How to use this file: read §2 (decisions), validate the mockups in §3, do the manual setup in §5, then run the milestones in §6 in order. Tick each `- [ ]` when its acceptance criteria pass. Anything marked **[MANUAL]** needs you to click in Xcode or a web portal; everything else is done by the implementing model from the command line.
 
@@ -437,7 +437,7 @@ The French addresses the user as "vous" (your choice), and uses the infinitive f
 │   │   ├── Substrate/              SubstrateAPI, SubstrateDTO   ← all undocumented code
 │   │   ├── Today/                  MyDayService and SubstrateMyDayService, TodayProvider and its two
 │   │   │                           implementations, DueTaskSweep (the due-today sweep, two lists at a time)
-│   │   ├── Sync/                   SyncEngine, PendingOperation, Outbox, SnapshotStore
+│   │   ├── Sync/                   SyncEngine, PendingOperation, Overlay, Outbox, SnapshotStore
 │   │   └── Store/                  AccountStore, TodayStore (@Observable, @MainActor)
 │   └── Tests/TodoCoreTests/        Swift Testing + Fixtures/*.json
 ├── spike/                          M0 Python script and sanitized fixtures
@@ -455,7 +455,7 @@ Local only, git-ignored: PLAN_PROMPT.md (the private brief), Config/Local.xcconf
         │ read state, call intents (toggle, add, refresh)
         ▼
  TodayStore   @MainActor @Observable
-        │ visibleTasks = overlay(pendingOps, snapshot)
+        │ visible = Overlay(pendingOps, on: snapshot): the tasks, and which are pending
         ├─ SnapshotStore (snapshot.json): read at launch, written at each snapshot
         ▼
  SyncEngine   actor: one refresh at a time, one write at a time
@@ -523,7 +523,7 @@ If Microsoft breaks it, either write another `MyDayService` or let the app fall 
 
 ### 4.6 Writes, optimistic UI, offline, conflicts
 
-- Every user action becomes a `PendingOperation` (`complete`, `uncomplete`, `create`, `addToMyDay`) in the outbox, and the UI applies it at once through the pure function `overlay(ops, snapshot)`. A refresh that lands while an operation is in flight cannot make the row flicker, because the overlay is re-applied on the new snapshot.
+- Every user action becomes a `PendingOperation` (`complete`, `uncomplete`, `create`, `addToMyDay`) in the outbox, and the UI applies it at once through `Overlay(ops, on: snapshot)`, a pure function that also says which rows are pending. A refresh that lands while an operation is in flight cannot make the row flicker, because the overlay is re-applied on the new snapshot.
 - Operations run one at a time, oldest first.
 - `create` is two steps: Graph `POST` into the default list (official, so the task can never be lost), then `addToMyDay` through Substrate: one `PATCH` with `CommittedDay` (the local day, `YYYY-MM-DD`), `PostponedDay: null` and `CommittedOrder` (decision 27). M0 wrote the day and the order in separate calls; step 4.3 checks them together. If the second step fails for good, the task exists in the default list and the row says "Not in My Day".
 - Result handling:
@@ -840,10 +840,10 @@ Outcome: the app is usable for the day: tick tasks, add tasks, with instant feed
 
 Learning notes: pure reducers, optimistic UI, state machines.
 
-- [ ] **4.1 Pending operations.**
-  - Files: `Sync/PendingOperation.swift`, `Sync/Overlay.swift`, tests.
-  - `overlay(ops, snapshot) -> [TodoTask]` as a pure function; temporary IDs for created tasks.
-  - Tests: complete then refresh with the old server state keeps the row completed; complete then uncomplete cancels out; a created task appears at the top with a pending flag; an operation on a task missing from the snapshot is ignored.
+- [x] **4.1 Pending operations.**
+  - Files: `Sync/PendingOperation.swift`, `Sync/Overlay.swift`, `Models/TodoTask.swift` (`isCompleted` and `isInMyDay` settable inside `TodoCore`), tests.
+  - `Overlay(ops, on: snapshot)` as a pure function: the tasks to show (`tasks`) and which of them are pending (`pendingIDs`), next to the tasks rather than in `TodoTask`, which holds what the APIs and the cache hold. Each operation sets a value (`complete`, `uncomplete`), never flips one. Temporary IDs for created tasks: `local:` and a UUID, a colon that Microsoft's IDs never have (G17). Nothing uses the overlay before step 4.2.
+  - Tests: complete then refresh with the old server state keeps the row completed; complete then uncomplete cancels out; a created task appears at the top with a pending flag; an operation on a task missing from the snapshot is ignored. Also: an operation the server already applied changes nothing; a ticked task becomes the first completed one; two creates put the newer on top; a task added to My Day goes to the top; created tasks show without a snapshot; temporary IDs are unique.
 - [ ] **4.2 Complete and uncomplete.**
   - Files: `Net/GraphAPI.swift` (`setCompleted`), `Sync/SyncEngine.swift`, `Store/TodayStore.swift`, `Panel/TaskRow.swift`, `Panel/CompletedSection.swift`, tests.
   - Behaviour of §3.1 (strike, 1.5 s, move) and the result table of §4.6.
