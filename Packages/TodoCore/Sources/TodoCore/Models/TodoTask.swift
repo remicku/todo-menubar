@@ -45,4 +45,35 @@ public struct TodoTask: Identifiable, Hashable, Sendable, Codable {
     public enum Importance: String, Hashable, Sendable, Codable {
         case low, normal, high
     }
+
+    /// Public so that the app's SwiftUI previews can show made-up tasks; the
+    /// tasks the app shows come from the two mappings. Swift writes this
+    /// initializer by itself, but only for the module (`internal`).
+    public init(
+        id: String,
+        listID: String,
+        title: String,
+        isCompleted: Bool,
+        importance: Importance,
+        dueDay: LocalDay?,
+        reminderDate: Date?,
+        isReminderOn: Bool,
+        createdAt: Date?,
+        myDayOrder: Date?,
+        isRecurring: Bool,
+        isInMyDay: Bool
+    ) {
+        self.id = id
+        self.listID = listID
+        self.title = title
+        self.isCompleted = isCompleted
+        self.importance = importance
+        self.dueDay = dueDay
+        self.reminderDate = reminderDate
+        self.isReminderOn = isReminderOn
+        self.createdAt = createdAt
+        self.myDayOrder = myDayOrder
+        self.isRecurring = isRecurring
+        self.isInMyDay = isInMyDay
+    }
 }

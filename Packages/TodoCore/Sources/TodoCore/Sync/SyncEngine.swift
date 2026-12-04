@@ -208,6 +208,10 @@ public actor SyncEngine {
     /// The panel opened or closed. Open, it refreshes at once, then every
     /// 15 s instead of 60 (from the next refresh on).
     public func setPanelVisible(_ visible: Bool) async {
+        // Debug level, like "refresh ok": the panel cannot be opened from a
+        // script (PLAN.md M6), so a live `log stream --level debug` is how
+        // one sees that the app noticed it open and close.
+        Self.logger.debug("panel \(visible ? "opened" : "closed", privacy: .public)")
         isPanelVisible = visible
         if visible {
             await refresh(reason: .panelOpened)

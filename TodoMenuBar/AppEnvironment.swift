@@ -18,11 +18,12 @@ final class AppEnvironment {
     /// with `account`. The sync engine asks it; step 6.3 gives it the
     /// "Include tasks due today" setting.
     let provider: MyDayFeedProvider?
-    /// Today's tasks as the panel will show them (step 3.7), starting with
-    /// the snapshot the last session saved. `nil` with `account`.
+    /// Today's tasks as the panel shows them, starting with the snapshot the
+    /// last session saved. `nil` with `account`.
     let today: TodayStore?
     /// Keeps `today` fresh while someone is signed in (§4.5). `nil` with
-    /// `account`. The panel tells it when it opens and closes (step 3.7).
+    /// `account`. The panel tells it when it opens and closes
+    /// (`setPanelVisible(_:)`).
     let sync: SyncEngine?
     /// Hands the Mac's wake, day and network events to `sync`.
     private let triggers: SystemTriggers?
@@ -86,6 +87,18 @@ final class AppEnvironment {
         // Checks the Keychain in the background; until then the account
         // shows what the last launch left.
         Task { await account.loadSavedAccount() }
+    }
+
+    /// The panel opened or closed: the engine refreshes when it opens, and
+    /// polls faster while it is open (§4.5).
+    ///
+    /// The call to the engine runs in a task, since a view's `onAppear`
+    /// cannot wait. Tasks made here start in the order they are made, on
+    /// the main actor, and reach the engine in that order: an opening and
+    /// the closing that follows it are never swapped.
+    func setPanelVisible(_ visible: Bool) {
+        guard let sync else { return }
+        Task { await sync.setPanelVisible(visible) }
     }
 
     /// Where the app keeps `snapshot.json`: a folder named after the bundle

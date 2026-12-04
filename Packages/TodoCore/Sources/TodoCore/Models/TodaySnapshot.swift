@@ -31,6 +31,15 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
         case dueDate
     }
 
+    /// Public for the app's SwiftUI previews, like `TodoTask.init`.
+    public init(day: LocalDay, tasks: [TodoTask], lists: [TaskList], source: Source, fetchedAt: Date) {
+        self.day = day
+        self.tasks = tasks
+        self.lists = lists
+        self.source = source
+        self.fetchedAt = fetchedAt
+    }
+
     /// The list `task` belongs to, if the snapshot knows it.
     public func list(of task: TodoTask) -> TaskList? {
         lists.first { $0.id == task.listID }

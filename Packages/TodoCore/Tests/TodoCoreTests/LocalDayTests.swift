@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import TodoCore
+@testable import TodoCore
 
 @Suite("LocalDay")
 struct LocalDayTests {
@@ -144,6 +144,18 @@ struct LocalDayTests {
         #expect(throws: DecodingError.self) {
             try JSONDecoder().decode([LocalDay].self, from: Data(json.utf8))
         }
+    }
+
+    @Test("A date read from an API gives the same day as now would, or none outside years 1 to 9999")
+    func validating() throws {
+        let paris = try calendar("Europe/Paris")
+        let night = try instant("2026-11-14T23:30:00Z")
+        #expect(LocalDay(validating: night, calendar: paris) == LocalDay(date: night, calendar: paris))
+        // Year 1 at 00:30 in UTC is still year 0 (1 BC) west of UTC.
+        let firstNight = try instant("0001-01-01T00:30:00Z")
+        #expect(LocalDay(validating: firstNight, calendar: try calendar("America/New_York")) == nil)
+        // About year 14 700.
+        #expect(LocalDay(validating: Date(timeIntervalSinceReferenceDate: 400_000_000_000), calendar: paris) == nil)
     }
 }
 

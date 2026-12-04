@@ -30,6 +30,19 @@ enum AppConfig {
         return identifier
     }()
 
+    /// The locale dates and times are written in: the UI language, which
+    /// macOS picked among the app's translations, with the user's region and
+    /// preferences (PLAN.md §4.8). The two differ when the system language
+    /// is one the app has no translation for: on a German Mac the UI falls
+    /// back to English, and the dates must too ("Due yesterday", not "Due
+    /// gestern").
+    ///
+    /// Read once, at launch, like the UI language itself.
+    static let interfaceLocale: Locale =
+        Bundle.main.preferredLocalizations.first.map {
+            Locale(interfaceLanguage: $0, regionalSettings: .current)
+        } ?? .current
+
     /// What the app tells Microsoft's sign-in server, or `nil` when no usable
     /// client ID is configured: the app then shows "No client ID configured"
     /// and sends nothing (step 2.4).
