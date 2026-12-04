@@ -29,4 +29,22 @@ public protocol TodayProvider: Sendable {
     ///   error means. A failure of the slow part is not reported: its last
     ///   result stays, and a later refresh tries again.
     func snapshots(for day: LocalDay, panelOpened: Bool) -> AsyncThrowingStream<TodaySnapshot, any Error>
+
+    /// A write of the app reached Microsoft and changed the task `taskID`
+    /// (§4.6). A provider that keeps tasks from an earlier read applies it to
+    /// them, so that its next snapshot does not show the task as it was.
+    ///
+    /// Mode A keeps the tasks due today between two sweeps, five minutes
+    /// apart (§4.4): without this, a task due today ticked in the panel
+    /// would come back unticked with the next refresh, and stay so until
+    /// the next sweep.
+    func apply(_ update: TaskUpdate, toTask taskID: String) async
+}
+
+/// What a write taught the app about a task (`TodayProvider.apply(_:toTask:)`).
+public enum TaskUpdate: Hashable, Sendable {
+    /// The task is now completed (`true`) or open (`false`).
+    case setCompleted(Bool)
+    /// The task no longer exists: Microsoft answered 404 to the write.
+    case deleted
 }

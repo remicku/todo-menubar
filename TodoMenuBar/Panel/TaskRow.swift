@@ -5,60 +5,81 @@ import TodoCore
 /// and a second line with the due day, the reminder and the list when there
 /// is something to show.
 ///
-/// Read-only for now: the checkbox becomes a control in step 4.2, a click on
-/// the title opens To Do in step 6.5, and the star stays display-only in V1.
+/// The checkbox ticks and unticks the task. A click on the title opens To
+/// Do in step 6.5, and the star stays display-only in V1.
 struct TaskRow: View {
     let task: TodoTask
     /// What the second line shows, computed in `TodoCore` (`TaskDetails`).
     let details: TaskDetails
     /// The day of the person at the Mac, for "Due yesterday", "Due today"…
     let today: LocalDay
+    /// Called when the checkbox is clicked; the panel ticks or unticks.
+    let toggle: () -> Void
 
     private let dayText = DayText(locale: AppConfig.interfaceLocale, calendar: .current)
     private let timeText = TimeText(locale: AppConfig.interfaceLocale, calendar: .current)
 
-    init(task: TodoTask, list: TaskList?, today: LocalDay) {
+    init(task: TodoTask, list: TaskList?, today: LocalDay, toggle: @escaping () -> Void) {
         self.task = task
         self.today = today
+        self.toggle = toggle
         details = TaskDetails(task: task, list: list, today: today, calendar: .current)
     }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             checkbox
-            VStack(alignment: .leading, spacing: 2) {
-                // A `String`, not a literal: shown as Microsoft returns it,
-                // never looked up in the string catalog.
-                Text(task.title)
-                    .strikethrough(task.isCompleted)
-                    .foregroundStyle(task.isCompleted ? .secondary : .primary)
-                    .lineLimit(3)
-                if !details.isEmpty {
-                    detailLine
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    // A `String`, not a literal: shown as Microsoft returns
+                    // it, never looked up in the string catalog.
+                    Text(task.title)
+                        .strikethrough(task.isCompleted)
+                        .foregroundStyle(task.isCompleted ? .secondary : .primary)
+                        .lineLimit(3)
+                    if !details.isEmpty {
+                        detailLine
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // Completed tasks have no star in the mockup.
+                if !task.isCompleted {
+                    star
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // Completed tasks have no star in the mockup.
-            if !task.isCompleted {
-                star
-            }
+            // VoiceOver reads the task as one item, the title then the
+            // details, after the checkbox, which is a button of its own.
+            .accessibilityElement(children: .combine)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 5)
-        // VoiceOver reads the row as one item: the title, then the details.
-        .accessibilityElement(children: .combine)
     }
 
     // MARK: Parts
 
-    /// A circle, filled with a check once the task is completed. Not a
-    /// control yet (step 4.2), so VoiceOver skips it: the section the row is
-    /// in already says whether the task is done.
+    /// A circle, filled with a check once the task is completed: a click
+    /// ticks or unticks the task (§3.1).
     private var checkbox: some View {
-        Image(systemName: task.isCompleted ? "checkmark.circle.fill" : "circle")
-            .foregroundStyle(task.isCompleted ? Color.accentColor : .secondary)
-            .imageScale(.large)
-            .accessibilityHidden(true)
+        Button(action: toggle) {
+            Image(systemName: task.isCompleted ? "checkmark.circle.fill" : "circle")
+                .foregroundStyle(task.isCompleted ? Color.accentColor : .secondary)
+                .imageScale(.large)
+                // The whole circle takes the click, not only its stroke.
+                .contentShape(Circle())
+        }
+        // The image alone, without a button's bezel.
+        .buttonStyle(.plain)
+        // VoiceOver reads the label, and a pointer that rests on the circle
+        // shows it as a tooltip.
+        .accessibilityLabel(checkboxLabel)
+        .help(checkboxLabel)
+    }
+
+    /// What a click on the checkbox does, in words.
+    private var checkboxLabel: Text {
+        task.isCompleted
+            ? Text("Mark as not completed", comment: "Tooltip and VoiceOver label of the checkbox of a completed task: a click opens the task again.")
+            : Text("Mark as completed", comment: "Tooltip and VoiceOver label of the checkbox of an open task: a click completes the task.")
     }
 
     /// Filled for an important task, as in To Do; display-only (§3.1).
@@ -172,10 +193,10 @@ struct TaskRow: View {
         )
     }
     return VStack(alignment: .leading, spacing: 0) {
-        TaskRow(task: task("Hand in the compilers assignment", due: -1, list: school.id), list: school, today: today)
-        TaskRow(task: task("Email the internship supervisor", important: true, due: 0, reminder: .now), list: nil, today: today)
-        TaskRow(task: task("Book a doctor's appointment"), list: nil, today: today)
-        TaskRow(task: task("Buy coffee", completed: true), list: nil, today: today)
+        TaskRow(task: task("Hand in the compilers assignment", due: -1, list: school.id), list: school, today: today) {}
+        TaskRow(task: task("Email the internship supervisor", important: true, due: 0, reminder: .now), list: nil, today: today) {}
+        TaskRow(task: task("Book a doctor's appointment"), list: nil, today: today) {}
+        TaskRow(task: task("Buy coffee", completed: true), list: nil, today: today) {}
     }
     .frame(width: 340)
     .padding(.vertical)

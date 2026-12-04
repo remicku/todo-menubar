@@ -3,8 +3,8 @@ import Foundation
 /// The official Microsoft Graph v1.0 API, for To Do (PLAN.md §1.1, §4.2).
 ///
 /// It reads the lists (step 2.5) and the open tasks due in a window (step
-/// 3.4); writes come in M4. The bearer token, the host check and the retry
-/// after a 401 belong to `AuthorizedClient` (step 3.2).
+/// 3.4), and ticks and unticks a task (step 4.2). The bearer token, the host
+/// check and the retry after a 401 belong to `AuthorizedClient` (step 3.2).
 public struct GraphAPI: Sendable {
     /// The force unwrap is on fixed text that is a valid URL.
     static let baseURL = URL(string: "https://graph.microsoft.com/v1.0")!
@@ -45,6 +45,40 @@ public struct GraphAPI: Sendable {
         let tasks: [GraphTask] = try await collection(at: url)
         // Graph's tasks do not name their list: the request does.
         return tasks.map { TodoTask(graph: $0, listID: listID) }
+    }
+
+    /// Ticks or unticks the task `taskID` of the list `listID`:
+    /// `PATCH /me/todo/lists/{listId}/tasks/{taskId}` with
+    /// `{"status": "completed"}`, or `"notStarted"` to untick (PLAN.md G3).
+    ///
+    /// Only the status is sent: a change of one field never undoes a change
+    /// of another field made on another device (§4.6). No completed date
+    /// either: Graph records the day itself (decision 33). Setting a value
+    /// rather than flipping it makes the request safe to send again after a
+    /// timeout.
+    ///
+    /// Graph answers with the whole task, which is not read: the refresh
+    /// that follows a write reads the task as My Day has it.
+    ///
+    /// - Throws: `APIError.status(404)` when the task no longer exists:
+    ///   deleted on another device, or moved to another list, which gives it
+    ///   a new ID (G6).
+    public func setCompleted(_ isCompleted: Bool, taskID: String, listID: String) async throws {
+        let url = Self.baseURL
+            .appending(path: "me/todo/lists")
+            .appending(idSegment: listID)
+            .appending(path: "tasks")
+            .appending(idSegment: taskID)
+        let body = try JSONEncoder().encode(["status": isCompleted ? "completed" : "notStarted"])
+        _ = try await client.send(
+            HTTPRequest(
+                method: .patch,
+                url: url,
+                headers: ["Content-Type": "application/json", "Accept": "application/json"],
+                body: body
+            ),
+            to: .graph
+        )
     }
 
     /// An instant as the filters of M0 wrote it: `2026-11-14T12:00:00Z`, in

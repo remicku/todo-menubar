@@ -206,6 +206,28 @@
         }
       }
     },
+    "Mark as completed" : {
+      "comment" : "Tooltip and VoiceOver label of the checkbox of an open task: a click completes the task.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marquer comme terminée"
+          }
+        }
+      }
+    },
+    "Mark as not completed" : {
+      "comment" : "Tooltip and VoiceOver label of the checkbox of a completed task: a click opens the task again.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marquer comme non terminée"
+          }
+        }
+      }
+    },
     "Microsoft account" : {
       "localizations" : {
         "fr" : {

@@ -1,9 +1,11 @@
 import Foundation
+import Observation
 import os
 
 /// Keeps today's tasks fresh (PLAN.md §4.5): runs the refreshes, one at a
 /// time, on a timer and when something happens, hands each snapshot to
-/// `TodayStore`, and tells it what to say in the sync indicator.
+/// `TodayStore`, and tells it what to say in the sync indicator. It also
+/// sends the changes made in the panel (§4.6).
 ///
 /// **When it refreshes.** At `start()`; every 15 s while the panel is open
 /// and every 60 s while it is closed; when the panel opens, the Mac wakes,
@@ -21,6 +23,28 @@ import os
 /// running refresh read the feed) and a new day (the running one reads the
 /// old day). So does the panel opening during a refresh that does not know
 /// it is open, since an opening panel sweeps sooner (§4.4).
+///
+/// **Writes.** The engine watches the store's queue of pending operations
+/// and sends them one at a time, oldest first, while refreshes go on. What
+/// it does with each answer is the table of §4.6:
+///
+/// - **Done**: the operation stays on screen until a refresh that starts
+///   after the answer brings its snapshot; one comes 1.5 s later.
+/// - **404**: the task was deleted on another device. Nothing to send any
+///   more; a refresh comes at once, and the task leaves with it.
+/// - **No network, 429, 5xx, a timeout**: the operation stays first in the
+///   queue and is tried again after the backoff of refreshes, counted
+///   apart (2 s, 5 s, 15 s, 60 s, then every 5 minutes), or the server's
+///   `Retry-After`. A write that failed for lack of a network goes at once
+///   when the network comes back, or when a refresh works.
+/// - **401 after a new token**: the operation stays, and the indicator says
+///   "Sign-in required"; an event that refreshes tries again.
+/// - **Another 4xx**: the operation is dropped and the row goes back to
+///   what the snapshot says. Step 4.5 shows the error on the row.
+///
+/// Each confirmed write is also handed to the provider
+/// (`TodayProvider.apply(_:toTask:)`), which may keep tasks from an
+/// earlier read.
 ///
 /// **Signing out.** `stop()` cancels everything and forgets what it knew.
 /// A snapshot that comes back afterwards, from a request sent before, is
@@ -40,7 +64,7 @@ public actor SyncEngine {
         case wake
         /// The calendar day changed (`NSCalendarDayChanged`).
         case dayChanged
-        /// A write succeeded 1.5 s ago (`writeSucceeded()`).
+        /// A write succeeded 1.5 s ago, or found its task deleted.
         case write
     }
 
@@ -56,6 +80,8 @@ public actor SyncEngine {
     // MARK: Dependencies
 
     private let provider: any TodayProvider
+    /// Sends the pending operations: `GraphAPI` in the app.
+    private let writer: any TaskWriter
     private let store: TodayStore
     private let isSignedIn: @MainActor @Sendable () -> Bool
     /// Makes the waits, on the clock given to `init` (`sleeper(for:)`).
@@ -101,6 +127,21 @@ public actor SyncEngine {
     private var watchdog: Task<Void, Never>?
     private var afterWrite: Task<Void, Never>?
 
+    // MARK: Writes (§4.6)
+
+    /// Watches the store, and starts the writes when the panel queues one.
+    private var queueWatcher: Task<Void, Never>?
+    /// The write loop, while it runs.
+    private var writing: Task<Void, Never>?
+    /// Writes were asked for while the write loop ran: it looks at the
+    /// queue again before it ends.
+    private var writesRequested = false
+    /// Failed writes in a row, for their backoff.
+    private var writeFailures = 0
+    /// The wait after a failed write. `offline`: it failed for lack of a
+    /// network, and a sign that the network works ends the wait early.
+    private var writeRetry: (task: Task<Void, Never>, offline: Bool)?
+
     /// How many `refresh(reason:)` calls wait for a refresh to end. Tests
     /// read it to know that a call has joined one.
     private(set) var waiters = 0
@@ -114,7 +155,8 @@ public actor SyncEngine {
 
     /// - Parameters:
     ///   - provider: reads today's tasks: `MyDayFeedProvider` in the app.
-    ///   - store: shows them, and the indicator.
+    ///   - writer: sends the changes made in the panel: `GraphAPI` in the app.
+    ///   - store: shows the tasks and the indicator, and holds the changes.
     ///   - isSignedIn: asked on the main actor before each snapshot is
     ///     shown: `AccountStore.isSignedIn` in the app.
     ///   - clock: what the timers wait on. Tests pass one they move by hand.
@@ -125,6 +167,7 @@ public actor SyncEngine {
     ///     zone when it changes.
     public init<C: Clock<Duration>>(
         provider: any TodayProvider,
+        writer: any TaskWriter,
         store: TodayStore,
         isSignedIn: @escaping @MainActor @Sendable () -> Bool,
         clock: C = ContinuousClock(),
@@ -132,6 +175,7 @@ public actor SyncEngine {
         calendar: Calendar = .autoupdatingCurrent
     ) {
         self.provider = provider
+        self.writer = writer
         self.store = store
         self.isSignedIn = isSignedIn
         // The deadline is read from the clock when the wait is made, on the
@@ -147,8 +191,9 @@ public actor SyncEngine {
 
     // MARK: Lifecycle
 
-    /// Starts syncing: a refresh at once, then the timer. The app calls it
-    /// when someone is signed in. Does nothing if already started.
+    /// Starts syncing: a refresh at once, then the timer; and the writes
+    /// still queued, then each one the panel adds. The app calls it when
+    /// someone is signed in. Does nothing if already started.
     ///
     /// Returns once the refresh has started, not when it ends.
     public func start() {
@@ -156,6 +201,7 @@ public actor SyncEngine {
         isStarted = true
         armWatchdog()
         startRun(forPanel: false)
+        watchQueue()
     }
 
     /// Stops syncing and forgets everything: the app calls it at sign-out.
@@ -164,7 +210,7 @@ public actor SyncEngine {
         guard isStarted else { return }
         isStarted = false
         session += 1
-        for task in [current?.task, queued, timer, watchdog, afterWrite] {
+        for task in [current?.task, queued, timer, watchdog, afterWrite, queueWatcher, writing, writeRetry?.task] {
             task?.cancel()
         }
         current = nil
@@ -173,6 +219,11 @@ public actor SyncEngine {
         timer = nil
         watchdog = nil
         afterWrite = nil
+        queueWatcher = nil
+        writing = nil
+        writesRequested = false
+        writeFailures = 0
+        writeRetry = nil
         isRefreshing = false
         lastSuccess = nil
         failures = 0
@@ -230,16 +281,25 @@ public actor SyncEngine {
         if returned, holdUntil.map({ now() >= $0 }) ?? true {
             _ = requestRun(forPanel: false, needsFreshRead: false)
         }
+        if returned {
+            endOfflineWriteWait()
+        }
         await publishStatus()
     }
 
     /// A write reached Microsoft: refresh 1.5 s later (§4.5), so that the
     /// panel shows what the server made of it. Writes close together make
     /// one refresh, 1.5 s after the last.
-    public func writeSucceeded() {
+    func writeSucceeded() {
+        refreshAfterWrite(in: Self.refreshDelayAfterWrite)
+    }
+
+    /// A refresh for a write, `delay` from now, in place of one already
+    /// planned: a later one reads everything the earlier one would have.
+    private func refreshAfterWrite(in delay: Duration) {
         guard isStarted else { return }
         afterWrite?.cancel()
-        let sleep = sleeper(for: Self.refreshDelayAfterWrite)
+        let sleep = sleeper(for: delay)
         afterWrite = Task {
             do { try await sleep() } catch { return }
             await self.refresh(reason: .write)
@@ -310,7 +370,7 @@ public actor SyncEngine {
         await publishStatus()
         guard session == self.session else { return }
 
-        let outcome = await read(day, forPanel: forPanel, session: session)
+        let outcome = await read(day, forPanel: forPanel, run: id, session: session)
         guard session == self.session else { return }
         isRefreshing = false
         if current?.id == id {
@@ -333,11 +393,11 @@ public actor SyncEngine {
     /// first one makes the refresh a success: the provider throws only
     /// before it (`TodayProvider`), and the rest of the stream is the
     /// slow part, which the indicator does not wait for.
-    private func read(_ day: LocalDay, forPanel: Bool, session: Int) async -> Outcome {
+    private func read(_ day: LocalDay, forPanel: Bool, run: Int, session: Int) async -> Outcome {
         var delivered = false
         do {
             for try await snapshot in provider.snapshots(for: day, panelOpened: forPanel) {
-                guard session == self.session, await deliver(snapshot), session == self.session else {
+                guard session == self.session, await deliver(snapshot, run: run), session == self.session else {
                     return delivered ? .delivered : .nothing
                 }
                 if !delivered {
@@ -368,6 +428,10 @@ public actor SyncEngine {
         holdUntil = nil
         watchdogTripped = false
         armWatchdog()
+        // Microsoft answers: a write waiting for the network, or for a
+        // sign-in, may go now.
+        endOfflineWriteWait()
+        sendWrites()
     }
 
     private func recordFailure(_ error: any Error) {
@@ -431,6 +495,182 @@ public actor SyncEngine {
         Self.logger.error("watchdog: no refresh has worked for ten minutes")
         await publishStatus()
     }
+
+    // MARK: Writes
+
+    /// Starts the writes now, then again each time the panel queues an
+    /// operation. `Observations` (macOS 26) gives the value now, then again
+    /// after each change, on the main actor where the store changes it.
+    private func watchQueue() {
+        let store = store
+        queueWatcher = Task {
+            for await _ in Observations({ @MainActor in store.operationsAdded }) {
+                guard !Task.isCancelled else { return }
+                self.sendWrites()
+            }
+        }
+    }
+
+    /// Starts the write loop, unless it runs already (it then looks at the
+    /// queue again before it ends) or a failed write waits.
+    private func sendWrites() {
+        guard isStarted, writeRetry == nil else { return }
+        guard writing == nil else {
+            writesRequested = true
+            return
+        }
+        let session = session
+        writing = Task { await self.runWrites(session: session) }
+    }
+
+    /// Sends the queued operations one at a time, oldest first, until the
+    /// queue is empty or a write must wait.
+    private func runWrites(session: Int) async {
+        let store = store
+        while session == self.session {
+            writesRequested = false
+            let next = await MainActor.run { store.nextOperationToSend() }
+            guard session == self.session else { return }
+            guard let operation = next else {
+                // Writes were asked for while the store was asked: ask again.
+                if writesRequested { continue }
+                writing = nil
+                return
+            }
+            let error = await send(operation)
+            guard session == self.session else { return }
+            guard await handle(error, of: operation) else {
+                writing = nil
+                // Asked for while the failure was handled: a new change, or
+                // a refresh that worked. After a refusal that only a sign-in
+                // fixes, that is worth one more try; a write that waits
+                // after another failure keeps waiting (`sendWrites()`).
+                if writesRequested {
+                    sendWrites()
+                }
+                return
+            }
+        }
+    }
+
+    /// Sends one operation. Returns the error, `nil` when it is done.
+    private func send(_ operation: PendingOperation) async -> (any Error)? {
+        do {
+            switch operation.change {
+            case .complete(let taskID, let listID):
+                try await writer.setCompleted(true, taskID: taskID, listID: listID)
+            case .uncomplete(let taskID, let listID):
+                try await writer.setCompleted(false, taskID: taskID, listID: listID)
+            case .create, .addToMyDay:
+                // The store queues ticks and unticks only, until step 4.3.
+                preconditionFailure("Creating a task and adding it to My Day come with step 4.3")
+            }
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    /// Does what the answer to `operation` calls for (§4.6, and the type's
+    /// description). Returns whether the next operation may go now.
+    private func handle(_ error: (any Error)?, of operation: PendingOperation) async -> Bool {
+        let store = store
+        guard let error else {
+            writeFailures = 0
+            if let update = operation.taskUpdate {
+                await provider.apply(update, toTask: operation.taskID)
+            }
+            await settle(operation)
+            writeSucceeded()
+            return true
+        }
+        if let error = error as? APIError, case .status(404, _, _) = error {
+            // Deleted on another device, or moved to another list, which
+            // changes its ID (G6). The row stays as the person left it
+            // until the refresh, at once, that no longer has the task.
+            writeFailures = 0
+            await provider.apply(.deleted, toTask: operation.taskID)
+            await settle(operation)
+            refreshAfterWrite(in: .zero)
+            return true
+        }
+        let kind = RetryPolicy.classify(error)
+        switch kind {
+        case .structural:
+            writeFailures = 0
+            Self.logger.error("write refused, dropped: \(AccessCheck.summary(of: error), privacy: .public)")
+            await MainActor.run { store.dropSending(operation.id) }
+            return true
+        case .transient:
+            writeFailures += 1
+            await MainActor.run { store.requeueSending(operation.id) }
+            let delay = RetryPolicy.delay(after: kind, failures: writeFailures) ?? RetryPolicy.backoff(afterFailures: writeFailures)
+            scheduleWriteRetry(in: delay, offline: RetryPolicy.isOffline(error))
+            Self.logger.error("write failed (\(self.writeFailures, privacy: .public) in a row): \(AccessCheck.summary(of: error), privacy: .public)")
+            return false
+        case .auth:
+            // No timer: an event that refreshes (the panel opening, a wake,
+            // the network) tries again, and so does a new change.
+            await MainActor.run { store.requeueSending(operation.id) }
+            signInRequired = true
+            Self.logger.notice("write refused, sign-in required: \(AccessCheck.summary(of: error), privacy: .public)")
+            await publishStatus()
+            return false
+        case .cancelled:
+            await MainActor.run { store.requeueSending(operation.id) }
+            return false
+        }
+    }
+
+    /// Hands the operation Microsoft answered for good back to the store,
+    /// which shows it until a refresh started after now brings a snapshot.
+    private func settle(_ operation: PendingOperation) async {
+        let store = store
+        // The refreshes started so far may have read before the answer.
+        let lastRefresh = lastRunID
+        await MainActor.run { store.settleSending(operation.id, lastRefresh: lastRefresh) }
+    }
+
+    private func scheduleWriteRetry(in delay: Duration, offline: Bool) {
+        writeRetry?.task.cancel()
+        let sleep = sleeper(for: delay)
+        let session = session
+        let task = Task {
+            do { try await sleep() } catch { return }
+            self.writeRetryFired(session: session)
+        }
+        writeRetry = (task, offline)
+    }
+
+    private func writeRetryFired(session: Int) {
+        // Cancelled by `endOfflineWriteWait()` after its wait ended: that
+        // one has started the writes already.
+        guard session == self.session, !Task.isCancelled else { return }
+        writeRetry = nil
+        sendWrites()
+    }
+
+    /// The network works again: a write that failed for lack of it goes now.
+    private func endOfflineWriteWait() {
+        guard let writeRetry, writeRetry.offline else { return }
+        writeRetry.task.cancel()
+        self.writeRetry = nil
+        sendWrites()
+    }
+
+    /// Whether a failed write waits for its next try. Read by tests, which
+    /// must not move the clock before the wait is set.
+    var isWaitingToWrite: Bool {
+        writeRetry != nil
+    }
+
+    /// Whether the write loop runs. Read by tests: once it has ended, the
+    /// refresh after the last write is planned, and the clock may move.
+    var isWriting: Bool {
+        writing != nil
+    }
+
+    // MARK: Waits
 
     /// A wait of `delay` from now, as a function to call later.
     private func sleeper(for delay: Duration) -> @Sendable () async throws -> Void {
@@ -498,14 +738,32 @@ public actor SyncEngine {
         }
     }
 
-    /// Shows `snapshot`, unless the account signed out meanwhile. Checked on
-    /// the main actor, where `AccountStore` changes its state: a sign-out
-    /// that has begun is always seen.
-    private func deliver(_ snapshot: TodaySnapshot) async -> Bool {
+    /// Shows `snapshot`, the answer of the refresh numbered `run`, unless the
+    /// account signed out meanwhile. Checked on the main actor, where
+    /// `AccountStore` changes its state: a sign-out that has begun is always
+    /// seen.
+    ///
+    /// The writes Microsoft confirmed before that refresh started are in
+    /// the snapshot: the store stops applying them, in the same turn of the
+    /// main actor, so the panel never draws one without the other.
+    private func deliver(_ snapshot: TodaySnapshot, run: Int) async -> Bool {
         await MainActor.run { [store, isSignedIn] in
             guard isSignedIn() else { return false }
             store.show(snapshot)
+            store.clearSettled(before: run)
             return true
+        }
+    }
+}
+
+extension PendingOperation {
+    /// What this operation, once confirmed, changed in its task, for the
+    /// provider (`TodayProvider.apply(_:toTask:)`).
+    var taskUpdate: TaskUpdate? {
+        switch change {
+        case .complete: .setCompleted(true)
+        case .uncomplete: .setCompleted(false)
+        case .create, .addToMyDay: nil
         }
     }
 }

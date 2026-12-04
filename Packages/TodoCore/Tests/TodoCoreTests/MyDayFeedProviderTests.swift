@@ -441,6 +441,100 @@ struct MyDayFeedProviderTests {
         #expect(offAgain[0].tasks.map(\.id) == Self.fixtureOrder)
     }
 
+    // MARK: The app's writes
+
+    @Test("A task due today ticked in the panel shows ticked until the next sweep, which leaves it out")
+    func dueTaskTicked() async throws {
+        let harness = try Harness(tasks: ["fake-id-0002": [FakeGraph.TaskEntry(id: "fake-id-0100")]])
+        #expect(try await harness.refreshed().tasks.first { $0.id == "fake-id-0100" }?.isCompleted == false)
+
+        // The panel's tick reached Microsoft.
+        harness.wait(10)
+        await harness.provider.apply(.setCompleted(true), toTask: "fake-id-0100")
+        harness.graph.change { $0.tasks["fake-id-0002"]?[0].status = "completed" }
+
+        // The refresh 1.5 s later does not sweep: the task due today comes
+        // from the last sweep, ticked, among the completed ones.
+        harness.wait(1.5)
+        let refreshed = try await harness.refresh()
+        #expect(refreshed.count == 1)
+        let ticked = try #require(refreshed[0].tasks.first { $0.id == "fake-id-0100" })
+        #expect(ticked.isCompleted)
+        #expect(refreshed[0].tasks.last?.id == "fake-id-0100")
+
+        // Unticked again: open again.
+        await harness.provider.apply(.setCompleted(false), toTask: "fake-id-0100")
+        harness.graph.change { $0.tasks["fake-id-0002"]?[0].status = "notStarted" }
+        #expect(try await harness.refreshed().tasks.first { $0.id == "fake-id-0100" }?.isCompleted == false)
+
+        // Ticked, then the next sweep: it keeps open tasks only (§4.4).
+        await harness.provider.apply(.setCompleted(true), toTask: "fake-id-0100")
+        harness.graph.change { $0.tasks["fake-id-0002"]?[0].status = "completed" }
+        harness.wait(5 * 60)
+        #expect(try await harness.refreshed().tasks.contains { $0.id == "fake-id-0100" } == false)
+    }
+
+    @Test("A task due today deleted elsewhere leaves at once")
+    func dueTaskDeleted() async throws {
+        let harness = try Harness(tasks: ["fake-id-0002": [FakeGraph.TaskEntry(id: "fake-id-0100")]])
+        _ = try await harness.refresh()
+
+        await harness.provider.apply(.deleted, toTask: "fake-id-0100")
+
+        #expect(try await harness.refreshed().tasks.contains { $0.id == "fake-id-0100" } == false)
+    }
+
+    @Test("A tick confirmed while a sweep runs is applied over its result; the sweep after that decides")
+    func tickDuringSweep() async throws {
+        let harness = try Harness(tasks: ["fake-id-0002": [FakeGraph.TaskEntry(id: "fake-id-0100")]])
+        _ = try await harness.refresh()
+        harness.wait(5 * 60)
+        // The token and the lists are still good: the requests from now on
+        // are the sweep's, and they wait.
+        let before = await harness.http.requests.count
+        await harness.http.hold()
+        var snapshots = harness.provider.snapshots(for: Harness.today, panelOpened: false).makeAsyncIterator()
+        _ = try await snapshots.next()
+        await harness.http.waitForRequests(before + 2)
+
+        // Graph still has the task open when the sweep reads its list.
+        harness.wait(2)
+        await harness.provider.apply(.setCompleted(true), toTask: "fake-id-0100")
+        await harness.http.release()
+
+        let swept = try #require(try await snapshots.next())
+        #expect(swept.tasks.first { $0.id == "fake-id-0100" }?.isCompleted == true)
+        #expect(try await snapshots.next() == nil)
+
+        // The phone unticks it; the next sweep, started after the tick, reads it so.
+        harness.wait(5 * 60)
+        #expect(try await harness.refreshed().tasks.first { $0.id == "fake-id-0100" }?.isCompleted == false)
+    }
+
+    @Test("A task of My Day is as the feed says: the write changes only the tasks kept from the sweep")
+    func feedTaskTicked() async throws {
+        let harness = try Harness()
+        _ = try await harness.refresh()
+
+        // Ticked in the panel, but the feed still has it open (it was
+        // unticked on the phone since, say).
+        await harness.provider.apply(.setCompleted(true), toTask: "fake-id-0036")
+
+        #expect(try await harness.refreshed().tasks.first { $0.id == "fake-id-0036" }?.isCompleted == false)
+    }
+
+    @Test("With the setting off, writes are not kept")
+    func writesWithSettingOff() async throws {
+        let harness = try Harness(tasks: ["fake-id-0002": [FakeGraph.TaskEntry(id: "fake-id-0100")]])
+        _ = try await harness.refresh()
+        await harness.provider.setIncludesDueTasks(false)
+        await harness.provider.apply(.deleted, toTask: "fake-id-0100")
+
+        // Back on, the sweep at once brings the task, whatever was said.
+        await harness.provider.setIncludesDueTasks(true)
+        #expect(try await harness.refreshed().tasks.contains { $0.id == "fake-id-0100" })
+    }
+
     // MARK: Failures
 
     @Test("When the feed fails, the refresh fails with its error, and Graph is not asked")

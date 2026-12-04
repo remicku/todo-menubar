@@ -2,8 +2,9 @@ import Foundation
 import Observation
 import os
 
-/// Today's tasks as the panel shows them (PLAN.md §4.2): the last snapshot,
-/// split into open and completed tasks.
+/// Today's tasks as the panel shows them (PLAN.md §4.2): the last snapshot
+/// with the changes made in the panel applied over it (`Overlay`), split
+/// into open and completed tasks.
 ///
 /// At launch it shows the snapshot the last session saved, read
 /// synchronously so that the panel has content the first time it opens
@@ -11,10 +12,18 @@ import os
 /// A snapshot of another day than `today` is stale: the panel shows it
 /// greyed until a refresh brings today's.
 ///
+/// A tick or an untick (`setCompleted(_:for:)`) shows at once and joins the
+/// queue of pending operations, which `SyncEngine` sends one at a time,
+/// oldest first (§4.6). An operation leaves the screen only once a refresh
+/// that started after Microsoft's answer has brought a new snapshot: until
+/// then, the snapshot on screen may predate the change, and the row would
+/// flicker back.
+///
 /// `@MainActor @Observable`, like `AccountStore`: the views read it, and
-/// SwiftUI redraws them when `snapshot`, `today` or `status` changes.
-/// `SyncEngine` hands it the snapshots, moves `today` on at midnight and
-/// sets `status`; nothing else writes them.
+/// SwiftUI redraws them when the snapshot, the operations, `today` or
+/// `status` change. `SyncEngine` hands it the snapshots, moves `today` on at
+/// midnight, sets `status` and takes the operations it sends; the panel
+/// adds operations.
 @MainActor
 @Observable
 public final class TodayStore {
@@ -31,7 +40,25 @@ public final class TodayStore {
     /// What the sync indicator says (§3.1). `SyncEngine` sets it.
     public internal(set) var status: SyncStatus = .idle
 
+    // MARK: Pending operations, oldest first (§4.6)
+
+    /// Answered by Microsoft for good, each with the number of the last
+    /// refresh that had started then: shown until a later refresh brings a
+    /// snapshot (`clearSettled(before:)`).
+    private(set) var settled: [(operation: PendingOperation, lastRefresh: Int)] = []
+    /// The operation `SyncEngine` is sending.
+    private(set) var sending: PendingOperation?
+    /// The operations not sent yet.
+    private(set) var queued: [PendingOperation] = []
+    /// How many operations the panel has queued so far. `SyncEngine`
+    /// watches it to send them: a count that only the panel moves, so that
+    /// the engine's own changes to the queue (taking an operation, putting
+    /// one back after a failure) do not wake it again.
+    private(set) var operationsAdded = 0
+
     private let cache: SnapshotStore
+    /// Dates the operations.
+    private let now: @Sendable () -> Date
 
     /// The subsystem is the app's bundle identifier (decision 22). Lines hold
     /// the kind of an error only.
@@ -41,28 +68,66 @@ public final class TodayStore {
     )
 
     /// Shows the snapshot saved in `cache`, if there is one.
-    public init(cache: SnapshotStore, today: LocalDay) {
+    ///
+    /// - Parameter now: the clock that dates the operations; tests pass
+    ///   their own.
+    public init(cache: SnapshotStore, today: LocalDay, now: @escaping @Sendable () -> Date = { Date() }) {
         self.cache = cache
         self.today = today
+        self.now = now
         snapshot = cache.load()
     }
 
     // MARK: What the panel shows
 
-    /// The open tasks, in the order of My Day (§4.4).
+    /// The open tasks, in the order of My Day (§4.4), with the changes made
+    /// in the panel.
     public var openTasks: [TodoTask] {
-        snapshot?.tasks.filter { !$0.isCompleted } ?? []
+        overlay.tasks.filter { !$0.isCompleted }
     }
 
     /// The completed tasks, for the "Completed" section, in the order the
-    /// snapshot has them.
+    /// snapshot has them; a task just ticked comes first.
     public var completedTasks: [TodoTask] {
-        snapshot?.tasks.filter(\.isCompleted) ?? []
+        overlay.tasks.filter(\.isCompleted)
+    }
+
+    /// The open tasks as the panel lists them while some ticks are fresh
+    /// (§3.1): the tasks of `ticked` that are now completed stay among the
+    /// open ones, where they were before their tick. The panel keeps a
+    /// ticked task there for 1.5 s, struck through, then lets it go.
+    public func openTasks(keeping ticked: Set<String>) -> [TodoTask] {
+        guard !ticked.isEmpty else { return openTasks }
+        // The same overlay without these ticks: the tasks are still open
+        // there, in their place.
+        let unticked = Overlay(operations.filter { !$0.ticks(oneOf: ticked) }, on: snapshot).tasks
+        let current = Dictionary(overlay.tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return unticked.filter { !$0.isCompleted }.compactMap { current[$0.id] }
+    }
+
+    /// The completed tasks without those `openTasks(keeping:)` lists among
+    /// the open ones.
+    public func completedTasks(keeping ticked: Set<String>) -> [TodoTask] {
+        guard !ticked.isEmpty else { return completedTasks }
+        let listedAsOpen = Set(openTasks(keeping: ticked).map(\.id))
+        return completedTasks.filter { !listedAsOpen.contains($0.id) }
     }
 
     /// "3 remaining" in the header (§3.1): the open tasks shown, stale or not.
+    /// A ticked task no longer counts, even while it stays in its place.
     public var remainingCount: Int {
         openTasks.count
+    }
+
+    /// Every operation applied over the snapshot, oldest first.
+    private var operations: [PendingOperation] {
+        settled.map(\.operation) + (sending.map { [$0] } ?? []) + queued
+    }
+
+    /// The snapshot with the operations applied. Computed again at each
+    /// read: a few dozen tasks and a handful of operations.
+    private var overlay: Overlay {
+        Overlay(operations, on: snapshot)
     }
 
     /// Whether the snapshot shown is of another day than `today`: the cache
@@ -71,6 +136,80 @@ public final class TodayStore {
     public var isStale: Bool {
         guard let snapshot else { return false }
         return snapshot.day != today
+    }
+
+    // MARK: What the panel does
+
+    /// Ticks or unticks `task` (§3.1): the panel shows it at once, and
+    /// `SyncEngine` sends it to Microsoft.
+    ///
+    /// A change that undoes one still waiting to be sent removes it instead
+    /// of joining the queue: a tick and its untick made offline then send
+    /// nothing, and the server creates no new occurrence of a recurring task
+    /// (G16). Unless the snapshot changed meanwhile: then removing it would
+    /// not show what the person asked for, and the new change is queued.
+    public func setCompleted(_ isCompleted: Bool, for task: TodoTask) {
+        guard let shown = overlay.tasks.first(where: { $0.id == task.id }), shown.isCompleted != isCompleted else {
+            // Not shown, or already so: a second click before the redraw.
+            return
+        }
+        if let index = queued.lastIndex(where: { $0.taskID == task.id }), queued[index].isCompletionChange {
+            var without = queued
+            without.remove(at: index)
+            let undone = Overlay(settled.map(\.operation) + (sending.map { [$0] } ?? []) + without, on: snapshot)
+            if undone.tasks.first(where: { $0.id == task.id })?.isCompleted == isCompleted {
+                queued = without
+                return
+            }
+        }
+        let change: PendingOperation.Change =
+            isCompleted
+            ? .complete(taskID: task.id, listID: task.listID)
+            : .uncomplete(taskID: task.id, listID: task.listID)
+        queued.append(PendingOperation(change, at: now()))
+        operationsAdded += 1
+    }
+
+    // MARK: What the sync engine does
+
+    /// The operation to send next: the one being sent, if the engine stopped
+    /// before its answer (a sign-out that failed stops it and starts it
+    /// again), otherwise the oldest one queued, which becomes the one being
+    /// sent. Sending one again is safe: each sets a value (§4.6).
+    func nextOperationToSend() -> PendingOperation? {
+        if let sending { return sending }
+        guard !queued.isEmpty else { return nil }
+        sending = queued.removeFirst()
+        return sending
+    }
+
+    /// Microsoft has answered `id` for good: done, or the task is gone. It
+    /// stays on screen until a refresh numbered above `lastRefresh` brings
+    /// a snapshot: the one on screen, and one being read, may predate it.
+    func settleSending(_ id: UUID, lastRefresh: Int) {
+        guard let operation = sending, operation.id == id else { return }
+        sending = nil
+        settled.append((operation, lastRefresh))
+    }
+
+    /// Microsoft refused `id`: forgotten, and the row shows what the
+    /// snapshot says.
+    func dropSending(_ id: UUID) {
+        guard sending?.id == id else { return }
+        sending = nil
+    }
+
+    /// `id` will be tried again: back to the front of the queue.
+    func requeueSending(_ id: UUID) {
+        guard let operation = sending, operation.id == id else { return }
+        sending = nil
+        queued.insert(operation, at: 0)
+    }
+
+    /// A snapshot of the refresh numbered `refresh` is on screen: the
+    /// operations settled before that refresh started are in it.
+    func clearSettled(before refresh: Int) {
+        settled.removeAll { $0.lastRefresh < refresh }
     }
 
     // MARK: Changes
@@ -91,14 +230,33 @@ public final class TodayStore {
         }
     }
 
-    /// Forgets the tasks, on screen and on disk: the account signed out
-    /// (`AccountStore`), and they are not for whoever signs in next.
+    /// Forgets the tasks, on screen and on disk, and the changes not sent:
+    /// the account signed out (`AccountStore`), and they are not for whoever
+    /// signs in next.
     public func forget() {
         snapshot = nil
+        settled = []
+        sending = nil
+        queued = []
         do {
             try cache.delete()
         } catch {
             Self.logger.error("snapshot not deleted: \(AccessCheck.summary(of: error), privacy: .public)")
         }
+    }
+}
+
+extension PendingOperation {
+    /// A tick or an untick, as opposed to a create or a change of My Day.
+    var isCompletionChange: Bool {
+        switch change {
+        case .complete, .uncomplete: true
+        case .create, .addToMyDay: false
+        }
+    }
+
+    /// Whether this ticks one of the tasks `ids`.
+    func ticks(oneOf ids: Set<String>) -> Bool {
+        if case .complete(let taskID, _) = change { ids.contains(taskID) } else { false }
     }
 }
