@@ -28,14 +28,27 @@ public struct LocalDay: Hashable, Sendable {
     /// Only the time zone of `calendar` is used. The components are read with a
     /// Gregorian calendar, because the system calendar can be another one: with
     /// the Japanese calendar, 2026 is year 8.
+    ///
+    /// Traps when the day falls outside the years 1 to 9999, which "now"
+    /// never does. A date read from Microsoft goes through
+    /// `init?(validating:calendar:)` instead.
     public init(date: Date, calendar: Calendar) {
-        var gregorian = Calendar(identifier: .gregorian)
-        gregorian.timeZone = calendar.timeZone
-        let parts = gregorian.dateComponents([.year, .month, .day], from: date)
-        guard let year = parts.year, let month = parts.month, let day = parts.day,
-              let localDay = LocalDay(year: year, month: month, day: day)
+        guard let localDay = LocalDay(validating: date, calendar: calendar)
         else { preconditionFailure("A Gregorian calendar returned no valid day for \(date)") }
         self = localDay
+    }
+
+    /// The day `date` falls on in `calendar`'s time zone, or `nil` when that
+    /// day is outside the years 1 to 9999: for dates that come from an API,
+    /// such as a reminder's.
+    init?(validating date: Date, calendar: Calendar) {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        let parts = gregorian.dateComponents([.era, .year, .month, .day], from: date)
+        // Era 0 is before year 1, which would otherwise read as a year after it.
+        guard parts.era == 1, let year = parts.year, let month = parts.month, let day = parts.day
+        else { return nil }
+        self.init(year: year, month: month, day: day)
     }
 
     /// Reads the day at the start of a date string: `2026-11-14` or

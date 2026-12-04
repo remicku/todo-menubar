@@ -21,4 +21,11 @@ public struct TaskList: Identifiable, Hashable, Sendable, Codable {
         /// The list of emails flagged in Outlook.
         case flaggedEmails
     }
+
+    /// Public for the app's SwiftUI previews, like `TodoTask.init`.
+    public init(id: String, name: String, wellKnown: WellKnown?) {
+        self.id = id
+        self.name = name
+        self.wellKnown = wellKnown
+    }
 }

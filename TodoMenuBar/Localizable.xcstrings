@@ -49,8 +49,7 @@
       }
     },
     "%lld remaining" : {
-      "comment" : "Panel header: how many of today's tasks are not completed yet. Entered by hand: the panel shows it from step 3.7.",
-      "extractionState" : "manual",
+      "comment" : "Panel header: how many of today's tasks are not completed yet.",
       "localizations" : {
         "fr" : {
           "variations" : {
@@ -88,6 +87,28 @@
         }
       }
     },
+    "All done for today!" : {
+      "comment" : "The panel when every task of today is completed.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout est fait pour aujourd’hui !"
+          }
+        }
+      }
+    },
+    "Completed (%lld)" : {
+      "comment" : "Title of the section of today's completed tasks. %lld is how many.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminées (%lld)"
+          }
+        }
+      }
+    },
     "Display" : {
       "comment" : "Settings section title: what the panel shows.",
       "localizations" : {
@@ -95,6 +116,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Affichage"
+          }
+        }
+      }
+    },
+    "Due %@" : {
+      "comment" : "Second line of a task: when it is due. %@ is \"yesterday\", \"today\", \"tomorrow\" or a short date such as \"Fri, Nov 20\".",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échéance : %@"
           }
         }
       }
@@ -110,12 +142,45 @@
         }
       }
     },
+    "Error · retrying %@" : {
+      "comment" : "Sync indicator: the last sync failed. %@ is when the app tries again, for instance \"in 30 sec.\", or \"now\".",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erreur · nouvel essai %@"
+          }
+        }
+      }
+    },
+    "Flagged email" : {
+      "comment" : "The name of Microsoft To Do's built-in list of emails flagged in Outlook, as the To Do apps write it in this language.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Courrier signalé"
+          }
+        }
+      }
+    },
     "General" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Général"
+          }
+        }
+      }
+    },
+    "Important" : {
+      "comment" : "VoiceOver label of the star on a task marked as important in Microsoft To Do.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importante"
           }
         }
       }
@@ -184,6 +249,17 @@
         }
       }
     },
+    "My Day is empty." : {
+      "comment" : "The panel when Microsoft To Do's My Day view holds no task today.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ma journée est vide."
+          }
+        }
+      }
+    },
     "New tasks go to" : {
       "localizations" : {
         "fr" : {
@@ -201,6 +277,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aucun identifiant client configuré. Voir le README."
+          }
+        }
+      }
+    },
+    "Not synced yet" : {
+      "comment" : "Sync indicator: for ten minutes or more, no sync with Microsoft To Do has worked since the app started.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas encore synchronisé"
+          }
+        }
+      }
+    },
+    "Offline" : {
+      "comment" : "Sync indicator: the Mac has no network connection.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hors ligne"
           }
         }
       }
@@ -350,6 +448,17 @@
         }
       }
     },
+    "Sign-in required" : {
+      "comment" : "Sync indicator: Microsoft no longer accepts the app's sign-in; the person must sign in again in the settings.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnexion requise"
+          }
+        }
+      }
+    },
     "Sign-out failed. Try again." : {
       "comment" : "The app could not delete its sign-in from the keychain, so it is still signed in.",
       "localizations" : {
@@ -357,6 +466,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Échec de la déconnexion. Réessayez."
+          }
+        }
+      }
+    },
+    "Synced %@" : {
+      "comment" : "Sync indicator: the tasks shown are fresh. %@ is how long ago, for instance \"12 sec. ago\", or \"now\".",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchronisé %@"
+          }
+        }
+      }
+    },
+    "Syncing…" : {
+      "comment" : "Sync indicator: the app is asking Microsoft To Do for today's tasks.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchronisation…"
           }
         }
       }
