@@ -21,9 +21,9 @@ final class AppEnvironment {
     /// Today's tasks as the panel shows them, starting with the snapshot the
     /// last session saved. `nil` with `account`.
     let today: TodayStore?
-    /// Keeps `today` fresh while someone is signed in (§4.5). `nil` with
-    /// `account`. The panel tells it when it opens and closes
-    /// (`setPanelVisible(_:)`).
+    /// Keeps `today` fresh while someone is signed in (§4.5), and sends the
+    /// ticks the panel queues in `today` (§4.6). `nil` with `account`. The
+    /// panel tells it when it opens and closes (`setPanelVisible(_:)`).
     let sync: SyncEngine?
     /// Hands the Mac's wake, day and network events to `sync`.
     private let triggers: SystemTriggers?
@@ -68,7 +68,8 @@ final class AppEnvironment {
         self.provider = provider
         // Asked on the main actor before each snapshot is shown: once a
         // sign-out has begun, nothing more reaches the panel or the cache.
-        let sync = SyncEngine(provider: provider, store: today, isSignedIn: { account.isSignedIn })
+        // Ticks go through the official API (§4.2).
+        let sync = SyncEngine(provider: provider, writer: graph, store: today, isSignedIn: { account.isSignedIn })
         self.sync = sync
         triggers = SystemTriggers(engine: sync)
         // Sync exactly while someone is signed in. `Observations` (macOS 26)

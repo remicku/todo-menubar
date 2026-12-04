@@ -23,18 +23,25 @@ struct SyncEngineTests {
 
         let clock = ManualClock(startDate: start)
         let provider: FakeTodayProvider
+        let writer: FakeTaskWriter
         let folder = TemporaryDirectory()
         let signedIn = SignedInFlag()
         let store: TodayStore
         let engine: SyncEngine
 
-        init(_ script: [FakeTodayProvider.Answer] = [], fallback: FakeTodayProvider.Answer = .snapshots(1)) {
+        init(
+            _ script: [FakeTodayProvider.Answer] = [],
+            fallback: FakeTodayProvider.Answer = .snapshots(1),
+            writes: [FakeTaskWriter.Answer] = []
+        ) {
             provider = FakeTodayProvider(script, fallback: fallback)
-            store = TodayStore(cache: SnapshotStore(directory: folder.url), today: Self.today)
+            writer = FakeTaskWriter(writes)
             let clock = clock
+            store = TodayStore(cache: SnapshotStore(directory: folder.url), today: Self.today, now: { clock.date })
             let signedIn = signedIn
             engine = SyncEngine(
                 provider: provider,
+                writer: writer,
                 store: store,
                 isSignedIn: { signedIn.value },
                 clock: clock,
@@ -454,5 +461,244 @@ struct SyncEngineTests {
         #expect(harness.provider.calls.last?.day == Harness.tomorrow)
         #expect(harness.store.today == Harness.tomorrow)
         #expect(!harness.store.isStale)
+    }
+
+    // MARK: Writes (§4.6)
+
+    /// A harness whose snapshots hold two open tasks, started, with its
+    /// first refresh done.
+    private func withTasks(writes: [FakeTaskWriter.Answer] = []) async -> Harness {
+        let harness = Harness(writes: writes)
+        harness.provider.setTasks([sampleTask("open-1"), sampleTask("open-2")])
+        await harness.started()
+        return harness
+    }
+
+    @Test("A tick is sent at once, and a refresh follows 1.5 s after the answer")
+    func tickSent() async {
+        let harness = await withTasks()
+
+        harness.store.setCompleted(true, for: sampleTask("open-1"))
+
+        #expect(await eventually { harness.writer.writes == [.init(isCompleted: true, taskID: "open-1")] })
+        // The refresh's 1.5 s count from the moment the engine plans it.
+        #expect(await eventually { await !harness.engine.isWriting })
+        #expect(harness.store.settled.count == 1)
+        #expect(harness.provider.updates == [.init(update: .setCompleted(true), taskID: "open-1")])
+        await harness.advanceQuietly(1)
+        harness.provider.setTasks([sampleTask("open-2"), sampleTask("open-1", completed: true)])
+        await harness.advance(0.5, untilCall: 2)
+        #expect(harness.store.settled.isEmpty)
+        #expect(harness.store.completedTasks.map(\.id) == ["open-1"])
+    }
+
+    @Test("An untick sends the open status")
+    func untickSent() async {
+        let harness = Harness()
+        harness.provider.setTasks([sampleTask("done-1", completed: true)])
+        await harness.started()
+
+        harness.store.setCompleted(false, for: sampleTask("done-1", completed: true))
+
+        #expect(await eventually { harness.writer.writes == [.init(isCompleted: false, taskID: "done-1")] })
+        #expect(harness.store.openTasks.map(\.id) == ["done-1"])
+    }
+
+    @Test("A refresh that started before the answer does not bring the old state back")
+    func noFlicker() async {
+        let harness = await withTasks(writes: [.hold])
+        harness.store.setCompleted(true, for: sampleTask("open-1"))
+        #expect(await eventually { harness.writer.heldCount == 1 })
+        // The timer's refresh starts while the write is out, and reads the
+        // feed before the server has the tick.
+        harness.provider.script(.hold)
+        harness.clock.advance(by: .seconds(60))
+        #expect(await eventually { harness.provider.heldCount == 1 })
+
+        harness.writer.release(with: .ok)
+        #expect(await eventually { harness.store.settled.count == 1 })
+        harness.provider.release(with: .snapshots(1))
+        await harness.engine.settled()
+
+        #expect(harness.provider.calls.count == 2)
+        #expect(harness.store.completedTasks.map(\.id) == ["open-1"])
+        #expect(harness.store.settled.count == 1)
+    }
+
+    @Test("Writes go one at a time, oldest first")
+    func oneAtATime() async {
+        let harness = await withTasks(writes: [.hold])
+
+        harness.store.setCompleted(true, for: sampleTask("open-1"))
+        #expect(await eventually { harness.writer.heldCount == 1 })
+        harness.store.setCompleted(true, for: sampleTask("open-2"))
+        await giveWay()
+        #expect(harness.writer.writes.map(\.taskID) == ["open-1"])
+
+        harness.writer.release(with: .ok)
+        #expect(await eventually { harness.writer.writes.map(\.taskID) == ["open-1", "open-2"] })
+        #expect(await eventually { harness.store.settled.count == 2 })
+    }
+
+    @Test("Offline, the tick stays; it goes as soon as the network comes back")
+    func offlineThenBack() async {
+        let harness = await withTasks(writes: [.fail(URLError(.notConnectedToInternet))])
+        await harness.engine.networkChanged(isOnline: false)
+
+        harness.store.setCompleted(true, for: sampleTask("open-1"))
+
+        await harness.writeFailed(1)
+        #expect(harness.store.queued.count == 1)
+        #expect(harness.store.completedTasks.map(\.id) == ["open-1"])
+        #expect(harness.store.status == .offline)
+        await giveWay()
+        #expect(harness.writer.writes.count == 1)
+
+        // No wait for the backoff's 2 s, even if the refresh that the
+        // network's return starts fails: the network itself is back.
+        harness.provider.script(.fail(APIError.status(503)))
+        await harness.engine.networkChanged(isOnline: true)
+        #expect(await eventually { harness.writer.writes.count == 2 })
+        #expect(await eventually { harness.provider.calls.count == 2 })
+        #expect(await eventually { harness.store.settled.count == 1 })
+    }
+
+    @Test("A write that failed for lack of a network goes when a refresh works")
+    func offlineThenRefresh() async {
+        let harness = await withTasks(writes: [.fail(URLError(.notConnectedToInternet))])
+        harness.store.setCompleted(true, for: sampleTask("open-1"))
+        await harness.writeFailed(1)
+
+        await harness.engine.refresh(reason: .panelOpened)
+
+        #expect(await eventually { harness.writer.writes.count == 2 })
+    }
+
+    @Test("Other failures wait for the backoff: 2 s, then 5 s; Retry-After wins")
+    func writeBackoff() async {
+        let harness = await withTasks(writes: [
+            .fail(APIError.status(503)),
+            .fail(URLError(.timedOut)),
+            .fail(APIError.status(429, retryAfter: .seconds(30), code: "activityLimitReached")),
+        ])
+        harness.store.setCompleted(true, for: sampleTask("open-1"))
+        await harness.writeFailed(1)
+
+        // A refresh that works does not end this wait: the network was fine.
+        await harness.engine.refresh(reason: .panelOpened)
+        await harness.advanceQuietlyForWrites(1.5)
+        harness.clock.advance(by: .seconds(0.5))
+        await harness.writeFailed(2)
+        await harness.advanceQuietlyForWrites(4.5)
+        harness.clock.advance(by: .seconds(0.5))
+        await harness.writeFailed(3)
+        // Retry-After: 30 s, not the 15 s of the backoff. A new tick does not
+        // cut it short.
+        harness.store.setCompleted(true, for: sampleTask("open-2"))
+        await harness.advanceQuietlyForWrites(29)
+        harness.clock.advance(by: .seconds(1))
+        #expect(await eventually { harness.writer.writes.count == 5 })
+        #expect(harness.writer.writes.map(\.taskID) == ["open-1", "open-1", "open-1", "open-1", "open-2"])
+        #expect(await eventually { harness.store.settled.count == 2 })
+    }
+
+    @Test("A task deleted on the phone leaves quietly: no error, a refresh at once")
+    func deletedTask() async {
+        let harness = await withTasks(writes: [.fail(APIError.status(404, code: "ErrorItemNotFound"))])
+        // The phone deleted it.
+        harness.provider.setTasks([sampleTask("open-2")])
+
+        harness.store.setCompleted(true, for: sampleTask("open-1"))
+
+        // The refresh comes without waiting 1.5 s, and the task is gone.
+        #expect(await eventually { harness.provider.calls.count == 2 })
+        await harness.engine.settled()
+        #expect(harness.store.openTasks.map(\.id) == ["open-2"])
+        #expect(harness.store.completedTasks.isEmpty)
+        #expect(harness.store.settled.isEmpty && harness.store.queued.isEmpty)
+        #expect(harness.provider.updates == [.init(update: .deleted, taskID: "open-1")])
+        #expect(harness.store.status == .synced(at: Harness.start))
+    }
+
+    @Test("A write refused for another reason is dropped, the row goes back, and the next one goes")
+    func refusedWrite() async {
+        let harness = await withTasks(writes: [.fail(APIError.status(400, code: "invalidRequest"))])
+
+        harness.store.setCompleted(true, for: sampleTask("open-1"))
+        harness.store.setCompleted(true, for: sampleTask("open-2"))
+
+        #expect(await eventually { harness.writer.writes.map(\.taskID) == ["open-1", "open-2"] })
+        #expect(await eventually { harness.store.settled.count == 1 })
+        #expect(harness.store.queued.isEmpty)
+        #expect(harness.store.openTasks.map(\.id) == ["open-1"])
+        #expect(harness.provider.updates == [.init(update: .setCompleted(true), taskID: "open-2")])
+    }
+
+    @Test("Refused after a new token: Sign-in required, the tick stays; a refresh that works sends it")
+    func writeNeedsSignIn() async {
+        let harness = await withTasks(writes: [.fail(OAuthError.reauthenticationRequired)])
+
+        harness.store.setCompleted(true, for: sampleTask("open-1"))
+
+        #expect(await eventually { harness.store.status == .signInRequired })
+        #expect(await eventually { harness.store.queued.count == 1 })
+        #expect(harness.store.completedTasks.map(\.id) == ["open-1"])
+        // No try of its own: no timer, and putting the tick back in the
+        // queue does not wake the engine.
+        await giveWay()
+        #expect(harness.writer.writes.count == 1)
+        #expect(!(await harness.engine.isWaitingToWrite))
+        await harness.advance(60, untilCall: 2)
+        #expect(await eventually { harness.writer.writes.count == 2 })
+        #expect(await eventually { harness.store.settled.count == 1 })
+    }
+
+    @Test("Ticks made before the start are sent at the start")
+    func queuedBeforeStart() async {
+        let harness = Harness()
+        harness.store.show(FakeTodayProvider.snapshot(day: Harness.today, call: 0, tasks: [sampleTask("open-1")]))
+        harness.store.setCompleted(true, for: sampleTask("open-1"))
+        await giveWay()
+        #expect(harness.writer.writes.isEmpty)
+
+        await harness.engine.start()
+
+        #expect(await eventually { harness.writer.writes.count == 1 })
+    }
+
+    @Test("Stopped while a write is out: nothing more happens, and the write goes again at the next start")
+    func stopDuringWrite() async {
+        let harness = await withTasks(writes: [.hold])
+        harness.store.setCompleted(true, for: sampleTask("open-1"))
+        #expect(await eventually { harness.writer.heldCount == 1 })
+
+        await harness.engine.stop()
+        harness.writer.release(with: .ok)
+        await giveWay()
+        #expect(harness.store.settled.isEmpty)
+        #expect(harness.provider.updates.isEmpty)
+
+        await harness.engine.start()
+        #expect(await eventually { harness.writer.writes.count == 2 })
+        #expect(await eventually { harness.store.settled.count == 1 })
+        #expect(Set(harness.writer.writes) == [.init(isCompleted: true, taskID: "open-1")])
+    }
+}
+
+extension SyncEngineTests.Harness {
+    /// Waits until the `count`-th write has failed and its retry waits. The
+    /// clock must not move before: the wait starts from the clock's time
+    /// when the engine sets it.
+    func writeFailed(_ count: Int) async {
+        #expect(await eventually { writer.writes.count == count }, "write \(count)")
+        #expect(await eventually { await engine.isWaitingToWrite }, "wait after write \(count)")
+    }
+
+    /// Moves the clock forward, and checks that no write comes of it.
+    func advanceQuietlyForWrites(_ seconds: Double) async {
+        let count = writer.writes.count
+        clock.advance(by: .seconds(seconds))
+        await giveWay()
+        #expect(writer.writes.count == count, "no write after \(seconds) s")
     }
 }

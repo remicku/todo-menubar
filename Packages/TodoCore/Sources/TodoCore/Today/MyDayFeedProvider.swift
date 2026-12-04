@@ -23,6 +23,10 @@ import os
 /// The feed thus never waits for the sweep (§4.4: the sweep gives way to the
 /// feed): a task added to My Day on the phone shows as soon as the feed has it.
 ///
+/// Between two sweeps, the tasks due today are those of the last one, with
+/// the app's own writes applied over them (`apply(_:toTask:)`): a task due
+/// today ticked in the panel shows ticked, not as the last sweep saw it.
+///
 /// An actor, because it keeps state between refreshes: the lists, the last
 /// sweep and when it ran. Run one refresh at a time (`TodayProvider`).
 public actor MyDayFeedProvider: TodayProvider {
@@ -60,6 +64,11 @@ public actor MyDayFeedProvider: TodayProvider {
     private var lastSweep: (day: LocalDay, tasks: [TodoTask], at: Date)?
     /// When the last sweep started, whatever came of it.
     private var lastSweepStart: (day: LocalDay, at: Date)?
+    /// What the app's writes changed, by task ID, and when Microsoft
+    /// confirmed it. Applied over the result of every sweep that started
+    /// before that moment, which may not have seen the change; a sweep that
+    /// starts later replaces it.
+    private var updates: [String: (update: TaskUpdate, at: Date)] = [:]
 
     /// The subsystem is the app's bundle identifier (decision 22). Lines hold
     /// the kind of an error only: never a title, an ID or a URL.
@@ -94,7 +103,19 @@ public actor MyDayFeedProvider: TodayProvider {
         if !include {
             lastSweep = nil
             lastSweepStart = nil
+            updates = [:]
         }
+    }
+
+    /// A write of the app changed the task `taskID`: the tasks due today
+    /// kept from the last sweep show the change until the next sweep, which
+    /// reads them again (§4.4). A task due today that is ticked thus moves
+    /// to the completed ones, then leaves with the next sweep, which keeps
+    /// open tasks only. Tasks of My Day need nothing: the feed is read at
+    /// every refresh.
+    public func apply(_ update: TaskUpdate, toTask taskID: String) {
+        guard includesDueTasks else { return }
+        updates[taskID] = (update, now())
     }
 
     // MARK: Refresh
@@ -126,7 +147,7 @@ public actor MyDayFeedProvider: TodayProvider {
         let fetchedAt = now()
 
         await readListsIfNeeded(for: Set(feed.map(\.listID)))
-        let kept = lastSweep?.day == day ? lastSweep?.tasks ?? [] : []
+        let kept = lastSweep?.day == day ? applyingUpdates(to: lastSweep?.tasks ?? []) : []
         output.yield(snapshot(of: day, feed: feed, due: kept, fetchedAt: fetchedAt))
 
         // A cancelled refresh starts no sweep.
@@ -224,10 +245,12 @@ public actor MyDayFeedProvider: TodayProvider {
         return panelOpened || !isRecent(lastSweep.at, within: Self.sweepInterval)
     }
 
-    /// The open tasks due on `day`, or `nil` when the sweep failed or the
-    /// setting was turned off meanwhile.
+    /// The open tasks due on `day`, with the writes confirmed since the sweep
+    /// started applied over them; `nil` when the sweep failed or the setting
+    /// was turned off meanwhile.
     private func sweepDueTasks(on day: LocalDay) async -> [TodoTask]? {
-        lastSweepStart = (day, now())
+        let start = now()
+        lastSweepStart = (day, start)
         let window = DueTaskSweep.window(dueOn: day)
         // Whether the official apps show flagged emails due today is not
         // known (§4.4): the app leaves that list out.
@@ -240,12 +263,33 @@ public actor MyDayFeedProvider: TodayProvider {
             // 31), whatever the filter does at the edges of the window.
             let due = found.filter { !$0.isCompleted && $0.dueDay == day }
             lastSweep = (day, due, now())
-            return due
+            // This sweep saw the writes confirmed before it started. A write
+            // confirmed while it ran may have come too late for its list.
+            updates = updates.filter { $0.value.at >= start }
+            return applyingUpdates(to: due)
         } catch {
             if RetryPolicy.classify(error) != .cancelled {
                 Self.logger.error("due-today sweep failed: \(AccessCheck.summary(of: error), privacy: .public)")
             }
             return nil
+        }
+    }
+
+    /// `tasks` with the app's writes applied: a task ticked or unticked
+    /// takes its new state, a deleted one is left out.
+    private func applyingUpdates(to tasks: [TodoTask]) -> [TodoTask] {
+        guard !updates.isEmpty else { return tasks }
+        return tasks.compactMap { task in
+            switch updates[task.id]?.update {
+            case nil:
+                return task
+            case .setCompleted(let isCompleted):
+                var task = task
+                task.isCompleted = isCompleted
+                return task
+            case .deleted:
+                return nil
+            }
         }
     }
 

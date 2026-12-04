@@ -4,8 +4,8 @@ import TodoCore
 /// The panel that opens from the menu-bar icon (PLAN.md §3.1).
 ///
 /// The header (My Day, how many tasks remain, today's date), today's tasks,
-/// and the bottom bar ("Open To Do", the sync indicator, the gear). Read-only
-/// until M4: the checkboxes do nothing yet, and the add field is not there.
+/// and the bottom bar ("Open To Do", the sync indicator, the gear). A click
+/// on a checkbox ticks or unticks the task; the add field comes in step 4.3.
 /// Signed out, the list area says how to sign in instead.
 struct PanelView: View {
     /// Opens a window of one of the app's scenes by its identifier.
@@ -22,6 +22,14 @@ struct PanelView: View {
     /// The height of the rows, measured, so that the list area is exactly
     /// as tall as they are, up to `maxListHeight`.
     @State private var rowsHeight: CGFloat = 0
+    /// The tasks ticked in the last 1.5 s, by ID: they stay struck through
+    /// where they were before moving to "Completed" (§3.1). Each with the
+    /// tick it stays for, so that a tick, untick and tick again stays its
+    /// full time.
+    @State private var lingering: [String: UUID] = [:]
+
+    /// How long a ticked task stays among the open ones (§3.1).
+    private static let lingerTime: Duration = .milliseconds(1500)
 
     private let dayText = DayText(locale: AppConfig.interfaceLocale, calendar: .current)
 
@@ -115,7 +123,7 @@ struct PanelView: View {
     private func tasks(of store: TodayStore) -> some View {
         if let snapshot = store.snapshot {
             Group {
-                if snapshot.tasks.isEmpty {
+                if store.openTasks.isEmpty && store.completedTasks.isEmpty {
                     EmptyMyDay()
                         .frame(height: Self.messageHeight)
                 } else {
@@ -145,23 +153,29 @@ struct PanelView: View {
     /// The open tasks in My Day's order, then "Completed". As tall as the
     /// rows, up to `maxListHeight`; beyond, it scrolls.
     private func scrollingRows(of store: TodayStore, snapshot: TodaySnapshot) -> some View {
-        ScrollView {
+        let kept = Set(lingering.keys)
+        let open = store.openTasks(keeping: kept)
+        let completed = store.completedTasks(keeping: kept)
+        return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if store.openTasks.isEmpty {
+                if open.isEmpty {
                     AllDone()
                 }
-                ForEach(store.openTasks) { task in
-                    TaskRow(task: task, list: snapshot.list(of: task), today: store.today)
+                ForEach(open) { task in
+                    TaskRow(task: task, list: snapshot.list(of: task), today: store.today) {
+                        setCompleted(!task.isCompleted, task, in: store)
+                    }
                 }
-                let completed = store.completedTasks
                 if !completed.isEmpty {
                     CompletedSection(
                         tasks: completed,
                         list: snapshot.list(of:),
                         today: store.today,
                         isExpanded: $showsCompleted
-                    )
-                    .padding(.top, store.openTasks.isEmpty ? 0 : 6)
+                    ) { task in
+                        setCompleted(false, task, in: store)
+                    }
+                    .padding(.top, open.isEmpty ? 0 : 6)
                 }
             }
             .padding(.vertical, 6)
@@ -176,6 +190,29 @@ struct PanelView: View {
         .frame(height: min(rowsHeight, Self.maxListHeight))
         // No rubber-band bounce while every row fits.
         .scrollBounceBehavior(.basedOnSize)
+    }
+
+    /// Ticks or unticks `task`: struck through at once, sent by the sync
+    /// engine. A ticked task stays in its place for 1.5 s before it moves
+    /// to "Completed" (§3.1); an unticked one goes back among the open
+    /// tasks at once.
+    private func setCompleted(_ isCompleted: Bool, _ task: TodoTask, in store: TodayStore) {
+        store.setCompleted(isCompleted, for: task)
+        guard isCompleted else {
+            lingering[task.id] = nil
+            return
+        }
+        let tick = UUID()
+        lingering[task.id] = tick
+        // On the main actor, like the view. A task, not a timer on the
+        // panel: each tick has its own end.
+        Task {
+            try? await Task.sleep(for: Self.lingerTime)
+            guard lingering[task.id] == tick else { return }
+            withAnimation {
+                lingering[task.id] = nil
+            }
+        }
     }
 
     // MARK: Bottom bar

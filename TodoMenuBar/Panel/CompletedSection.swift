@@ -11,6 +11,8 @@ struct CompletedSection: View {
     let today: LocalDay
     /// Kept by the panel, so that the section stays as it was left.
     @Binding var isExpanded: Bool
+    /// Unticks a task: the panel moves it back among the open ones.
+    let untick: (TodoTask) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -29,7 +31,9 @@ struct CompletedSection: View {
 
             if isExpanded {
                 ForEach(tasks) { task in
-                    TaskRow(task: task, list: list(task), today: today)
+                    TaskRow(task: task, list: list(task), today: today) {
+                        untick(task)
+                    }
                 }
             }
         }

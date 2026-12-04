@@ -147,6 +147,44 @@ struct GraphAPITests {
         #expect(tasks.allSatisfy { $0.listID == "fake-id-0001" && !$0.isInMyDay })
         #expect(await harness.graphRequests().map(\.url.absoluteString).last == next)
     }
+
+    // MARK: Tick and untick
+
+    @Test("A tick is a PATCH of the task's status, both IDs percent-encoded", arguments: [
+        (true, "completed"),
+        (false, "notStarted"),
+    ])
+    func setCompleted(isCompleted: Bool, status: String) async throws {
+        let harness = Harness([try tokenAnswer(), try .json(200, ["id": "fake-id-0036==", "status": status])])
+
+        try await harness.graph.setCompleted(isCompleted, taskID: "fake-id-0036==", listID: "fake-id-0001==")
+
+        let request = try #require(await harness.graphRequests().first)
+        #expect(request.method == .patch)
+        #expect(request.url.host() == "graph.microsoft.com")
+        #expect(request.url.path(percentEncoded: true) == "/v1.0/me/todo/lists/fake-id-0001%3D%3D/tasks/fake-id-0036%3D%3D")
+        #expect(request.url.query() == nil)
+        #expect(request.headers["Authorization"] == "Bearer fake-access-token")
+        #expect(request.headers["Content-Type"] == "application/json")
+        // The status, and nothing else: no completed date (decision 33).
+        let body = try JSONSerialization.jsonObject(with: try #require(request.body)) as? [String: String]
+        #expect(body == ["status": status])
+    }
+
+    @Test("A task deleted elsewhere answers 404, with Microsoft's code")
+    func setCompletedDeleted() async throws {
+        let harness = Harness([
+            try tokenAnswer(),
+            try .json(404, ["error": ["code": "ErrorItemNotFound", "message": "The specified object was not found in the store."]]),
+        ])
+
+        await #expect(throws: APIError.status(404, code: "ErrorItemNotFound")) {
+            try await harness.graph.setCompleted(true, taskID: "fake-id-0036", listID: "fake-id-0001")
+        }
+        #expect(RetryPolicy.classify(APIError.status(404, code: "ErrorItemNotFound")) == .structural)
+        // Sent once: a 404 is not retried.
+        #expect(await harness.graphRequests().count == 1)
+    }
 }
 
 // MARK: - Helpers

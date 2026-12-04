@@ -105,8 +105,8 @@ final class ManualClock: Clock {
 }
 
 /// A `TodayProvider` that answers what the test says, and records what it
-/// was asked. Its snapshots hold no task; each is told apart by its
-/// `fetchedAt` (`snapshot(day:call:index:)`).
+/// was asked. Its snapshots hold the tasks the test sets (none at first);
+/// each is told apart by its `fetchedAt` (`snapshot(day:call:index:)`).
 final class FakeTodayProvider: TodayProvider {
     struct Call: Equatable, Sendable {
         let day: LocalDay
@@ -139,6 +139,15 @@ final class FakeTodayProvider: TodayProvider {
         var fallback: Answer
         var held: [Held] = []
         var cancelled = 0
+        /// The tasks of every snapshot from now on.
+        var tasks: [TodoTask] = []
+        /// What `apply(_:toTask:)` was told, in order.
+        var updates: [Update] = []
+    }
+
+    struct Update: Equatable, Sendable {
+        let update: TaskUpdate
+        let taskID: String
     }
 
     private let state: Mutex<State>
@@ -161,6 +170,20 @@ final class FakeTodayProvider: TodayProvider {
         state.withLock { $0.cancelled }
     }
 
+    /// What the engine handed over with `apply(_:toTask:)`.
+    var updates: [Update] {
+        state.withLock { $0.updates }
+    }
+
+    /// The tasks of the snapshots from now on, held ones included.
+    func setTasks(_ tasks: [TodoTask]) {
+        state.withLock { $0.tasks = tasks }
+    }
+
+    func apply(_ update: TaskUpdate, toTask taskID: String) async {
+        state.withLock { $0.updates.append(Update(update: update, taskID: taskID)) }
+    }
+
     /// The answers to the calls to come, after those already scripted.
     func script(_ answers: Answer...) {
         state.withLock { $0.script += answers }
@@ -171,10 +194,10 @@ final class FakeTodayProvider: TodayProvider {
     }
 
     /// The snapshot number `index` of call number `call` (from 1).
-    static func snapshot(day: LocalDay, call: Int, index: Int = 0) -> TodaySnapshot {
+    static func snapshot(day: LocalDay, call: Int, index: Int = 0, tasks: [TodoTask] = []) -> TodaySnapshot {
         TodaySnapshot(
             day: day,
-            tasks: [],
+            tasks: tasks,
             lists: [],
             source: .myDay,
             fetchedAt: Date(timeIntervalSinceReferenceDate: Double(call * 10 + index))
@@ -205,17 +228,22 @@ final class FakeTodayProvider: TodayProvider {
         switch answer {
         case .snapshots(let count):
             for index in 0..<count {
-                continuation.yield(Self.snapshot(day: day, call: call, index: index))
+                continuation.yield(snapshot(day: day, call: call, index: index))
             }
             continuation.finish()
         case .fail(let error):
             continuation.finish(throwing: error)
         case .oneThenHold:
-            continuation.yield(Self.snapshot(day: day, call: call))
+            continuation.yield(snapshot(day: day, call: call))
         case .hold:
             break
         }
         return stream
+    }
+
+    /// `Self.snapshot(day:call:index:)` with the tasks set now.
+    private func snapshot(day: LocalDay, call: Int, index: Int = 0) -> TodaySnapshot {
+        Self.snapshot(day: day, call: call, index: index, tasks: state.withLock { $0.tasks })
     }
 
     /// Answers the oldest stream held: `.snapshots(n)` yields the next `n`
@@ -230,12 +258,92 @@ final class FakeTodayProvider: TodayProvider {
         switch answer {
         case .snapshots(let count):
             for index in held.nextIndex..<(held.nextIndex + count) {
-                held.continuation.yield(Self.snapshot(day: held.day, call: held.call, index: index))
+                held.continuation.yield(snapshot(day: held.day, call: held.call, index: index))
             }
             held.continuation.finish()
         case .fail(let error):
             held.continuation.finish(throwing: error)
         case .hold, .oneThenHold:
+            Issue.record("A release answers")
+        }
+    }
+}
+
+/// A `TaskWriter` that answers what the test says, and records each write.
+final class FakeTaskWriter: TaskWriter {
+    struct Write: Hashable, Sendable {
+        let isCompleted: Bool
+        let taskID: String
+    }
+
+    enum Answer: Sendable {
+        /// Done.
+        case ok
+        /// This error.
+        case fail(any Error)
+        /// Nothing until `release(with:)`.
+        case hold
+    }
+
+    private struct State {
+        var writes: [Write] = []
+        /// The answers to the next writes, in order; then `ok`.
+        var script: [Answer] = []
+        var held: [CheckedContinuation<Void, any Error>] = []
+    }
+
+    private let state: Mutex<State>
+
+    init(_ script: [Answer] = []) {
+        state = Mutex(State(script: script))
+    }
+
+    /// Every write asked for, in order, held ones included.
+    var writes: [Write] {
+        state.withLock { $0.writes }
+    }
+
+    /// Writes waiting for `release(with:)`.
+    var heldCount: Int {
+        state.withLock { $0.held.count }
+    }
+
+    /// The answers to the writes to come, after those already scripted.
+    func script(_ answers: Answer...) {
+        state.withLock { $0.script += answers }
+    }
+
+    func setCompleted(_ isCompleted: Bool, taskID: String, listID: String) async throws {
+        let answer = state.withLock { (state: inout State) -> Answer in
+            state.writes.append(Write(isCompleted: isCompleted, taskID: taskID))
+            return state.script.isEmpty ? .ok : state.script.removeFirst()
+        }
+        switch answer {
+        case .ok:
+            return
+        case .fail(let error):
+            throw error
+        case .hold:
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                state.withLock { $0.held.append(continuation) }
+            }
+        }
+    }
+
+    /// Answers the oldest write held.
+    func release(with answer: Answer) {
+        guard let held = state.withLock({ (state: inout State) -> CheckedContinuation<Void, any Error>? in
+            state.held.isEmpty ? nil : state.held.removeFirst()
+        }) else {
+            Issue.record("No write is held")
+            return
+        }
+        switch answer {
+        case .ok:
+            held.resume()
+        case .fail(let error):
+            held.resume(throwing: error)
+        case .hold:
             Issue.record("A release answers")
         }
     }
