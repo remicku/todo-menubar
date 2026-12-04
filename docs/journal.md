@@ -812,3 +812,7 @@ The owner then confirmed the rest of the step's checks: "Open To Do", the lid, t
 - Step 4.5: "Sign-in required" opens the settings.
 - Step 6.3: "Show completed tasks" hides `CompletedSection`; "Last sync: %@" in the settings can use `TimeText.relative`.
 - Step 6.5: `ToDoAppLauncher` gets the search for a title.
+
+## 2026-12-04 — Step 3.7, the refresh at wake seen in the log (Claude Code, Claude Opus 5.5)
+
+Corrects the entry of step 3.7, which said that the refresh at wake rested on the owner's confirmation only. With a live `log stream --level debug` running, the owner closed the lid again: `pmset -g log` records a clamshell sleep from 01:39:55 to 01:41:03, and the app logged "refresh ok" at 01:41:03, the second of the wake, 60 s after the refresh before it. All session the polls came 61 to 67 s apart, since the timer restarts only once a refresh's slow part has ended, so this one was not the timer: the wake started it, or the network coming back with it; the log does not say which.
