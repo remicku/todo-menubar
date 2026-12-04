@@ -17,7 +17,9 @@ public struct TodoTask: Identifiable, Hashable, Sendable, Codable {
     /// The list the task is in: a `TaskList.id`.
     public let listID: String
     public let title: String
-    public let isCompleted: Bool
+    /// `var`, like `isInMyDay`, so that `Overlay` can show a pending
+    /// operation on a copy; outside `TodoCore` both are read-only.
+    public internal(set) var isCompleted: Bool
     public let importance: Importance
     /// The day the task is due, `nil` without a due date. The two APIs write
     /// it differently and both give the same day (G12, decision 31).
@@ -38,7 +40,7 @@ public struct TodoTask: Identifiable, Hashable, Sendable, Codable {
     /// `true` for a task of My Day. `false` for a task shown only because it
     /// is due today, which the feed leaves out and the app adds from Graph
     /// (S10, decision 24), and for the tasks of the official fallback (§4.4).
-    public let isInMyDay: Bool
+    public internal(set) var isInMyDay: Bool
 
     /// The star of To Do is `high`; the other two look the same. The raw
     /// values are the cache's: it writes `"high"`, not a nested object.

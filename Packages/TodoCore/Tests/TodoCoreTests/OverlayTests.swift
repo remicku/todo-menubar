@@ -1,0 +1,192 @@
+import Foundation
+import Testing
+@testable import TodoCore
+
+@Suite("Overlay of pending operations")
+struct OverlayTests {
+    /// Two open tasks, in My Day's order, then a completed one: the shape of
+    /// a snapshot from the provider (§4.4).
+    private let snapshot = TodaySnapshot(
+        day: fixtureDay,
+        tasks: [task("open-1"), task("open-2"), task("done-1", completed: true)],
+        lists: [],
+        source: .myDay,
+        fetchedAt: Date(timeIntervalSinceReferenceDate: 816_000_000)
+    )
+
+    @Test("Without operations, the snapshot's tasks, none pending")
+    func noOperation() throws {
+        let overlay = Overlay([], on: snapshot)
+        #expect(overlay.tasks == snapshot.tasks)
+        #expect(overlay.pendingIDs.isEmpty)
+
+        // The same with every shape of task the M0 fixtures hold.
+        let real = try fixtureSnapshot()
+        #expect(Overlay([], on: real).tasks == real.tasks)
+    }
+
+    @Test("A ticked task stays ticked when a refresh brings the old server state")
+    func tickSurvivesRefresh() {
+        let operations = [operation(.complete(taskID: "open-1", listID: "fake-id-0001"))]
+        #expect(Overlay(operations, on: snapshot).tasks.first { $0.id == "open-1" }?.isCompleted == true)
+
+        // A refresh that read the feed before the server acted: the task is
+        // still open there, and a little later.
+        let refreshed = TodaySnapshot(
+            day: snapshot.day, tasks: snapshot.tasks, lists: [], source: .myDay,
+            fetchedAt: snapshot.fetchedAt.addingTimeInterval(15)
+        )
+        let overlay = Overlay(operations, on: refreshed)
+
+        #expect(overlay.tasks.first { $0.id == "open-1" }?.isCompleted == true)
+        #expect(overlay.pendingIDs == ["open-1"])
+    }
+
+    @Test("Once the server has the change, the operation changes nothing more")
+    func changeAlreadyOnServer() {
+        let tick = [operation(.complete(taskID: "done-1", listID: "fake-id-0001"))]
+        #expect(Overlay(tick, on: snapshot).tasks == snapshot.tasks)
+
+        let untick = [operation(.uncomplete(taskID: "open-1", listID: "fake-id-0001"))]
+        #expect(Overlay(untick, on: snapshot).tasks == snapshot.tasks)
+    }
+
+    @Test("Ticking then unticking cancels out")
+    func tickThenUntick() {
+        let operations = [
+            operation(.complete(taskID: "open-2", listID: "fake-id-0001")),
+            operation(.uncomplete(taskID: "open-2", listID: "fake-id-0001")),
+        ]
+        #expect(Overlay(operations, on: snapshot).tasks == snapshot.tasks)
+
+        // And the other way round, on a completed task.
+        let reversed = [
+            operation(.uncomplete(taskID: "done-1", listID: "fake-id-0001")),
+            operation(.complete(taskID: "done-1", listID: "fake-id-0001")),
+        ]
+        #expect(Overlay(reversed, on: snapshot).tasks == snapshot.tasks)
+    }
+
+    @Test("A ticked task becomes the first completed one, an unticked one the last open one")
+    func tickKeepsPlace() {
+        let ticked = Overlay([operation(.complete(taskID: "open-1", listID: "fake-id-0001"))], on: snapshot)
+        #expect(ticked.tasks.map(\.id) == ["open-2", "open-1", "done-1"])
+        #expect(ticked.tasks.map(\.isCompleted) == [false, true, true])
+
+        let unticked = Overlay([operation(.uncomplete(taskID: "done-1", listID: "fake-id-0001"))], on: snapshot)
+        #expect(unticked.tasks.map(\.id) == ["open-1", "open-2", "done-1"])
+        #expect(unticked.tasks.map(\.isCompleted) == [false, false, false])
+    }
+
+    @Test("A created task appears at the top, pending")
+    func create() throws {
+        let created = operation(.create(localID: "local:1", title: "Task 9"))
+        let overlay = Overlay([created], on: snapshot)
+
+        let first = try #require(overlay.tasks.first)
+        #expect(first.id == "local:1")
+        #expect(first.title == "Task 9")
+        #expect(!first.isCompleted)
+        #expect(first.isInMyDay)
+        #expect(first.createdAt == created.date)
+        #expect(overlay.isPending(first))
+        // The snapshot's tasks follow, as they were, and are not pending.
+        #expect(Array(overlay.tasks.dropFirst()) == snapshot.tasks)
+        #expect(!snapshot.tasks.contains { overlay.isPending($0) })
+    }
+
+    @Test("Two quick adds: the newer is on top, as on the phone")
+    func twoCreates() {
+        let overlay = Overlay([
+            operation(.create(localID: "local:1", title: "Task 9")),
+            operation(.create(localID: "local:2", title: "Task 10")),
+        ], on: snapshot)
+
+        #expect(overlay.tasks.map(\.id) == ["local:2", "local:1", "open-1", "open-2", "done-1"])
+        #expect(overlay.pendingIDs == ["local:1", "local:2"])
+    }
+
+    @Test("The same create twice shows one task")
+    func createTwice() {
+        let created = operation(.create(localID: "local:1", title: "Task 9"))
+        #expect(Overlay([created, created], on: snapshot).tasks.map(\.id) == ["local:1", "open-1", "open-2", "done-1"])
+    }
+
+    @Test("Created tasks show before any snapshot")
+    func createWithoutSnapshot() {
+        let overlay = Overlay([operation(.create(localID: "local:1", title: "Task 9"))], on: nil)
+        #expect(overlay.tasks.map(\.id) == ["local:1"])
+        #expect(Overlay([], on: nil).tasks.isEmpty)
+    }
+
+    @Test("A created task can be ticked before the server has it")
+    func tickCreated() {
+        let overlay = Overlay([
+            operation(.create(localID: "local:1", title: "Task 9")),
+            operation(.complete(taskID: "local:1", listID: "")),
+        ], on: snapshot)
+
+        #expect(overlay.tasks.map(\.id) == ["open-1", "open-2", "local:1", "done-1"])
+        #expect(overlay.tasks.first { $0.id == "local:1" }?.isCompleted == true)
+    }
+
+    @Test("A task due today, added to My Day, goes to the top")
+    func addToMyDay() throws {
+        // A task the sweep added: due today, not in My Day, last of the open ones.
+        let withDue = TodaySnapshot(
+            day: snapshot.day,
+            tasks: [task("open-1"), task("due-1", inMyDay: false), task("done-1", completed: true)],
+            lists: [], source: .myDay, fetchedAt: snapshot.fetchedAt
+        )
+        let overlay = Overlay([operation(.addToMyDay(taskID: "due-1", listID: "fake-id-0001"))], on: withDue)
+
+        #expect(overlay.tasks.map(\.id) == ["due-1", "open-1", "done-1"])
+        #expect(try #require(overlay.tasks.first).isInMyDay)
+        #expect(overlay.pendingIDs == ["due-1"])
+
+        // A task in My Day already keeps its place.
+        let inMyDay = Overlay([operation(.addToMyDay(taskID: "open-2", listID: "fake-id-0001"))], on: snapshot)
+        #expect(inMyDay.tasks == snapshot.tasks)
+    }
+
+    @Test("An operation on a task missing from the snapshot is ignored")
+    func missingTask() {
+        let overlay = Overlay([
+            operation(.complete(taskID: "deleted", listID: "fake-id-0001")),
+            operation(.uncomplete(taskID: "deleted", listID: "fake-id-0001")),
+            operation(.addToMyDay(taskID: "deleted", listID: "fake-id-0001")),
+        ], on: snapshot)
+
+        #expect(overlay.tasks == snapshot.tasks)
+        #expect(overlay.pendingIDs.isEmpty)
+    }
+
+    @Test("Temporary IDs differ, and none can be one of Microsoft's")
+    func temporaryIDs() {
+        let date = Date(timeIntervalSinceReferenceDate: 816_000_100)
+        let first = PendingOperation.create(title: "Task 9", at: date)
+        let second = PendingOperation.create(title: "Task 9", at: date)
+        #expect(first.taskID != second.taskID)
+        #expect(first.id != second.id)
+
+        // Microsoft's IDs: letters, digits, `-`, `_` and `=` (PLAN.md G17).
+        let microsoftAlphabet = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_="))
+        #expect(!first.taskID.unicodeScalars.allSatisfy { microsoftAlphabet.contains($0) })
+    }
+
+    // MARK: Helpers
+
+    /// An operation made at a fixed time.
+    private func operation(_ change: PendingOperation.Change) -> PendingOperation {
+        PendingOperation(change, at: Date(timeIntervalSinceReferenceDate: 816_000_100))
+    }
+}
+
+/// A task with only what the overlay reads.
+private func task(_ id: String, completed: Bool = false, inMyDay: Bool = true) -> TodoTask {
+    TodoTask(
+        id: id, listID: "fake-id-0001", title: id, isCompleted: completed, importance: .normal,
+        dueDay: inMyDay ? nil : fixtureDay, reminderDate: nil, isReminderOn: false, createdAt: nil,
+        myDayOrder: nil, isRecurring: false, isInMyDay: inMyDay
+    )
+}
