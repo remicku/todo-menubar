@@ -1,5 +1,7 @@
+import AppKit
 import SwiftUI
 import TodoCore
+import os
 
 /// The panel that opens from the menu-bar icon (PLAN.md §3.1).
 ///
@@ -9,6 +11,12 @@ import TodoCore
 /// Above the tasks, a notice while changes older than 24 hours were given up.
 /// Signed out, the list area says how to sign in instead, and there is no
 /// add field.
+///
+/// The keyboard (§3.1, step 6.1): the panel opens with the keyboard on the
+/// list and nothing selected, so nothing is highlighted until an arrow key
+/// is pressed; ↑ and ↓ move the selection, Space ticks or unticks the task,
+/// or opens or closes "Completed" from its title, Tab goes to the add field
+/// and back, and Esc closes the panel. Return on a task is step 6.5.
 struct PanelView: View {
     /// Opens a window of one of the app's scenes by its identifier.
     @Environment(\.openWindow) private var openWindow
@@ -21,6 +29,15 @@ struct PanelView: View {
 
     /// The "Completed" section starts collapsed (§3.1), then stays as left.
     @State private var showsCompleted = false
+    /// The row the keyboard is on. Drawn only while the list has the
+    /// keyboard; none at each opening, until an arrow key picks one.
+    @State private var selection: PanelRow?
+    /// Whether the list of tasks has the keyboard, rather than the add
+    /// field: ↑, ↓ and Space act on `selection` then. Tab and Shift-Tab go
+    /// from one to the other with no code here: by default, macOS stops Tab
+    /// at text fields and at views that take the keyboard, such as this
+    /// list, and not at buttons.
+    @FocusState private var listHasKeyboard: Bool
     /// The height of the rows, measured, so that the list area is exactly
     /// as tall as they are, up to `maxListHeight`.
     @State private var rowsHeight: CGFloat = 0
@@ -34,6 +51,11 @@ struct PanelView: View {
     private static let lingerTime: Duration = .milliseconds(1500)
 
     private let dayText = DayText(locale: AppConfig.interfaceLocale, calendar: .current)
+
+    /// Debug lines only, read with `log stream --level debug`: the panel
+    /// cannot be opened from a script (M6), so the log is how to see where
+    /// the keyboard went.
+    private static let logger = Logger(subsystem: AppConfig.bundleIdentifier, category: "Panel")
 
     /// With the header and the bottom bar, the panel grows to about 480 pt,
     /// then the list scrolls (§3).
@@ -61,8 +83,19 @@ struct PanelView: View {
             bottomBar
         }
         .frame(width: 340)
-        // The panel's content disappears each time the panel closes (PLAN.md
-        // M18): a notice of changes given up has been seen by then.
+        // The panel's content appears each time the panel opens (PLAN.md
+        // M18). The keyboard starts on the list with nothing selected
+        // (§3.1): the panel is mostly used with the mouse, so a highlight
+        // shows only once the arrow keys are used. With no task, the
+        // keyboard stays where AppKit puts it, in the add field (M15).
+        .onAppear {
+            selection = nil
+            if let store = signedInStore, !rows(of: store).isEmpty {
+                listHasKeyboard = true
+            }
+        }
+        // It disappears each time the panel closes: a notice of changes
+        // given up has been seen by then.
         .onDisappear {
             store?.acknowledgeExpiredChanges()
         }
@@ -171,56 +204,166 @@ struct PanelView: View {
 
     /// The open tasks in My Day's order, then "Completed". As tall as the
     /// rows, up to `maxListHeight`; beyond, it scrolls.
+    ///
+    /// The list takes the keyboard as a whole, and draws its selected row
+    /// itself: `List(selection:)` would do both, but it has no height of
+    /// its own (0 pt measured in step 6.1) and the panel is as tall as its
+    /// rows (step 3.7).
     private func scrollingRows(of store: TodayStore) -> some View {
         let kept = Set(lingering.keys)
         let open = store.openTasks(keeping: kept)
         let completed = store.completedTasks(keeping: kept)
+        let rows = Self.rows(open: open, completed: completed, showsCompleted: showsCompleted)
+        // The selected row is drawn only while the list has the keyboard:
+        // in the add field, the keyboard is no longer on it.
+        let highlighted = listHasKeyboard ? selection : nil
         // The list of a task, when the snapshot knows it.
         let list = { (task: TodoTask) in store.snapshot?.list(of: task) }
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if open.isEmpty {
-                    AllDone()
-                }
-                ForEach(open) { task in
-                    TaskRow(
-                        task: task,
-                        list: list(task),
-                        today: store.today,
-                        failure: store.failure(of: task),
-                        canToggle: store.canChangeCompletion(of: task)
-                    ) {
-                        store.retry(task)
-                    } toggle: {
-                        setCompleted(!task.isCompleted, task, in: store)
+        // Scrolls to a row by its `id`, for the selection.
+        return ScrollViewReader { scroller in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if open.isEmpty {
+                        AllDone()
+                    }
+                    ForEach(open) { task in
+                        TaskRow(
+                            task: task,
+                            list: list(task),
+                            today: store.today,
+                            failure: store.failure(of: task),
+                            canToggle: store.canChangeCompletion(of: task),
+                            isSelected: highlighted == .open(task.id)
+                        ) {
+                            store.retry(task)
+                        } toggle: {
+                            setCompleted(!task.isCompleted, task, in: store)
+                        }
+                        .id(PanelRow.open(task.id))
+                    }
+                    if !completed.isEmpty {
+                        CompletedSection(
+                            tasks: completed,
+                            list: list,
+                            today: store.today,
+                            isExpanded: $showsCompleted,
+                            highlighted: highlighted,
+                            failure: store.failure(of:),
+                            retry: store.retry
+                        ) { task in
+                            setCompleted(false, task, in: store)
+                        }
+                        .padding(.top, open.isEmpty ? 0 : 6)
                     }
                 }
-                if !completed.isEmpty {
-                    CompletedSection(
-                        tasks: completed,
-                        list: list,
-                        today: store.today,
-                        isExpanded: $showsCompleted,
-                        failure: store.failure(of:),
-                        retry: store.retry
-                    ) { task in
-                        setCompleted(false, task, in: store)
-                    }
-                    .padding(.top, open.isEmpty ? 0 : 6)
+                .padding(.vertical, 6)
+                // A scroll view takes the height it is offered, whatever its
+                // content: the rows report theirs, and the frame below uses it.
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.height
+                } action: { height in
+                    rowsHeight = height
                 }
             }
-            .padding(.vertical, 6)
-            // A scroll view takes the height it is offered, whatever its
-            // content: the rows report theirs, and the frame below uses it.
-            .onGeometryChange(for: CGFloat.self) { proxy in
-                proxy.size.height
-            } action: { height in
-                rowsHeight = height
+            .frame(height: min(rowsHeight, Self.maxListHeight))
+            // No rubber-band bounce while every row fits.
+            .scrollBounceBehavior(.basedOnSize)
+            // A stop for Tab, and the view that gets the keys below.
+            .focusable()
+            .focused($listHasKeyboard)
+            // No focus ring around the whole list: the selected row shows
+            // where the keyboard is.
+            .focusEffectDisabled()
+            .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+                guard Self.isPlain(press) else { return .ignored }
+                selection = RowSelection.move(press.key == .upArrow ? .up : .down, from: selection, in: rows)
+                return .handled
+            }
+            // Down only: holding Space must not tick and untick in turn.
+            // With nothing selected, Space does nothing, without a beep.
+            .onKeyPress(.space, phases: .down) { press in
+                guard Self.isPlain(press) else { return .ignored }
+                activate(selection, open: open, completed: completed, in: store)
+                return .handled
+            }
+            // Esc closes the panel, as it does from the add field. AppKit
+            // closes it when the action `cancelOperation(_:)` reaches the
+            // window: a text field turns Esc into that action, but the list
+            // gets Esc as a plain key, which the window only beeps at (seen
+            // in step 6.1). So the list sends the action itself, from the
+            // view that has the keyboard up to the window.
+            .onKeyPress(.escape) {
+                NSApp.sendAction(#selector(NSResponder.cancelOperation(_:)), to: nil, from: nil)
+                return .handled
+            }
+            // A row that leaves (a ticked task moving to "Completed", a
+            // task deleted on the phone) hands the selection to the row
+            // that takes its place.
+            .onChange(of: rows) { old, new in
+                selection = RowSelection.keep(selection, from: old, to: new)
+            }
+            // Back from the add field with Tab, the selection is where it
+            // was, or still none.
+            .onChange(of: listHasKeyboard) { _, hasKeyboard in
+                Self.logger.debug("task list has the keyboard: \(hasKeyboard)")
+            }
+            // The smallest scroll that shows the whole selected row.
+            .onChange(of: selection) { _, row in
+                if let row {
+                    scroller.scrollTo(row)
+                }
             }
         }
-        .frame(height: min(rowsHeight, Self.maxListHeight))
-        // No rubber-band bounce while every row fits.
-        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    /// The rows the keyboard can select, top to bottom: the open tasks,
+    /// the title of "Completed", and the completed tasks while it is open.
+    private static func rows(open: [TodoTask], completed: [TodoTask], showsCompleted: Bool) -> [PanelRow] {
+        var rows = open.map { PanelRow.open($0.id) }
+        if !completed.isEmpty {
+            rows.append(.completedTitle)
+            if showsCompleted {
+                rows += completed.map { .completed($0.id) }
+            }
+        }
+        return rows
+    }
+
+    /// The rows the panel shows now. At opening, whether there is a list
+    /// to give the keyboard to.
+    private func rows(of store: TodayStore) -> [PanelRow] {
+        let kept = Set(lingering.keys)
+        return Self.rows(
+            open: store.openTasks(keeping: kept),
+            completed: store.completedTasks(keeping: kept),
+            showsCompleted: showsCompleted
+        )
+    }
+
+    /// A key pressed without ⌘, ⌥ or ⌃, which belong to shortcuts. Shift
+    /// is let through, and so are the flags macOS sets on the arrow keys
+    /// themselves (`.function`, `.numericPad`).
+    private static func isPlain(_ press: KeyPress) -> Bool {
+        press.modifiers.isDisjoint(with: [.command, .option, .control])
+    }
+
+    /// Space on `row`: ticks or unticks its task, as a click on its
+    /// checkbox does, or opens or closes "Completed".
+    private func activate(_ row: PanelRow?, open: [TodoTask], completed: [TodoTask], in store: TodayStore) {
+        switch row {
+        case .open(let id):
+            // A task just ticked is still among the open ones, struck
+            // through: Space unticks it, like its checkbox.
+            guard let task = open.first(where: { $0.id == id }), store.canChangeCompletion(of: task) else { return }
+            setCompleted(!task.isCompleted, task, in: store)
+        case .completed(let id):
+            guard let task = completed.first(where: { $0.id == id }) else { return }
+            setCompleted(false, task, in: store)
+        case .completedTitle:
+            showsCompleted.toggle()
+        case nil:
+            break
+        }
     }
 
     /// Ticks or unticks `task`: struck through at once, sent by the sync
@@ -286,6 +429,20 @@ struct PanelView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
     }
+}
+
+/// A row the keyboard can select in the panel (§3.1, step 6.1), also the
+/// `id` the panel scrolls to.
+///
+/// A task has one row among the open tasks and another among the completed
+/// ones: when a ticked task moves to "Completed", its open row leaves, and
+/// the selection goes to the row that takes its place
+/// (`RowSelection.keep`) instead of following the task.
+enum PanelRow: Hashable {
+    case open(String)
+    /// "Completed (2)": Space opens or closes the section.
+    case completedTitle
+    case completed(String)
 }
 
 #Preview {
