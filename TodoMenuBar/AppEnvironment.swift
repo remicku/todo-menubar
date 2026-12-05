@@ -1,7 +1,6 @@
 import Foundation
 import KeyboardShortcuts
 import Observation
-import os
 import TodoCore
 
 /// Builds the app's long-lived objects from `TodoCore` once, at launch, and
@@ -31,14 +30,17 @@ final class AppEnvironment {
     let sync: SyncEngine?
     /// Hands the Mac's wake, day and network events to `sync`.
     private let triggers: SystemTriggers?
+    /// The popup the global shortcut opens (§3.2). Built even without a
+    /// client ID: it exists signed out too, to say "Sign in from Settings"
+    /// (step 5.3).
+    let quickAdd = QuickAddController()
 
     init() {
-        // Step 5.1: the quick-add shortcut only writes a log line, which shows
-        // that the recorded shortcut works from any app; step 5.2 makes it
-        // open the quick-add panel. Set before the client ID check: the
-        // popup exists signed out too (it says "Sign in from Settings").
-        KeyboardShortcuts.onKeyDown(for: .quickAdd) {
-            Self.logger.debug("quick-add shortcut pressed")
+        // The shortcut, from any app, opens the quick-add popup or closes
+        // it. On key down, as Spotlight opens: the popup is there before the
+        // keys are released. Set before the client ID check, like `quickAdd`.
+        KeyboardShortcuts.onKeyDown(for: .quickAdd) { [quickAdd] in
+            quickAdd.toggle()
         }
 
         guard let configuration = AppConfig.oauth else {
@@ -124,9 +126,6 @@ final class AppEnvironment {
         guard let sync else { return }
         Task { await sync.setPanelVisible(visible) }
     }
-
-    /// The subsystem is the bundle identifier (decision 22), as in `TodoCore`.
-    private static let logger = Logger(subsystem: AppConfig.bundleIdentifier, category: "QuickAdd")
 
     /// Where the app keeps `snapshot.json` and `outbox.json`: a folder named
     /// after the bundle identifier in Application Support, Apple's usual
