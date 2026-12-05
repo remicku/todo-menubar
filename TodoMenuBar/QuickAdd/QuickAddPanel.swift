@@ -62,4 +62,14 @@ final class QuickAddPanel: NSPanel {
     override func cancelOperation(_ sender: Any?) {
         onCancel()
     }
+
+    /// A key that no view took: the window itself has the keyboard, with no
+    /// field to type in (signed out, step 5.3). AppKit's default only beeps
+    /// then, so Esc would not close the popup. `interpretKeyEvents` asks the
+    /// system's key bindings what the key means: Esc and ⌘. become
+    /// `cancelOperation(_:)`, the rest still beeps. A text field that has
+    /// the keyboard does this itself and never sends its keys here.
+    override func keyDown(with event: NSEvent) {
+        interpretKeyEvents([event])
+    }
 }

@@ -30,19 +30,12 @@ final class AppEnvironment {
     let sync: SyncEngine?
     /// Hands the Mac's wake, day and network events to `sync`.
     private let triggers: SystemTriggers?
-    /// The popup the global shortcut opens (§3.2). Built even without a
-    /// client ID: it exists signed out too, to say "Sign in from Settings"
-    /// (step 5.3).
-    let quickAdd = QuickAddController()
+    /// The popup the global shortcut opens (§3.2): it adds to `today`.
+    /// Built even without a client ID: it says so then, as it says "Sign in
+    /// from Settings" while signed out (step 5.3).
+    let quickAdd: QuickAddController
 
     init() {
-        // The shortcut, from any app, opens the quick-add popup or closes
-        // it. On key down, as Spotlight opens: the popup is there before the
-        // keys are released. Set before the client ID check, like `quickAdd`.
-        KeyboardShortcuts.onKeyDown(for: .quickAdd) { [quickAdd] in
-            quickAdd.toggle()
-        }
-
         guard let configuration = AppConfig.oauth else {
             account = nil
             accessCheck = nil
@@ -50,6 +43,8 @@ final class AppEnvironment {
             today = nil
             sync = nil
             triggers = nil
+            quickAdd = QuickAddController(today: nil, account: nil)
+            openQuickAddWithShortcut()
             return
         }
         // Read now, synchronously, so that the panel has content the first
@@ -97,6 +92,10 @@ final class AppEnvironment {
         )
         self.sync = sync
         triggers = SystemTriggers(engine: sync)
+        // Return in the popup queues the task in `today`, as the panel's
+        // field does; the engine sends it.
+        quickAdd = QuickAddController(today: today, account: account)
+        openQuickAddWithShortcut()
         // Sync exactly while someone is signed in. `Observations` (macOS 26)
         // gives the value now, then again each time it changes: at launch,
         // after a sign-in, at sign-out, and when the Keychain turns out to
@@ -113,6 +112,15 @@ final class AppEnvironment {
         // Checks the Keychain in the background; until then the account
         // shows what the last launch left.
         Task { await account.loadSavedAccount() }
+    }
+
+    /// The shortcut, from any app, opens the quick-add popup or closes it.
+    /// On key down, as Spotlight opens: the popup is there before the keys
+    /// are released. Called once, at the end of `init`, signed in or not.
+    private func openQuickAddWithShortcut() {
+        KeyboardShortcuts.onKeyDown(for: .quickAdd) { [quickAdd] in
+            quickAdd.toggle()
+        }
     }
 
     /// The panel opened or closed: the engine refreshes when it opens, and

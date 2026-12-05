@@ -329,6 +329,29 @@ struct TodayStoreTests {
         #expect(store.openTasks.map(\.id) == ["open-1", "open-2"])
     }
 
+    @Test(
+        "Line breaks inside a pasted title become one space each, with the spaces around them",
+        arguments: [
+            ("Task\n9", "Task 9"),
+            ("Task \r\n 9", "Task 9"),
+            ("Task\r9", "Task 9"),
+            ("Task\n\n\t\n9", "Task 9"),
+            ("Task\u{2028}9\u{2029}10", "Task 9 10"),
+            ("\n  Task\n9  \n", "Task 9"),
+            // Only line breaks change: spaces and tabs inside a line stay.
+            ("Task  9\tA", "Task  9\tA"),
+        ]
+    )
+    func addPasted(text: String, title: String) throws {
+        let (store, _) = ticking()
+
+        #expect(store.add(title: text))
+
+        let first = try #require(store.openTasks.first)
+        #expect(first.title == title)
+        #expect(store.queued.first?.change == .create(localID: first.id, title: title))
+    }
+
     @Test("A new task shows before any snapshot")
     func addWithoutSnapshot() {
         let folder = TemporaryDirectory()

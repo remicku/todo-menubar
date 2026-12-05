@@ -3,9 +3,10 @@ import SwiftUI
 /// "＋ Add a task" under the list (PLAN.md §3.1): Return adds the task to My
 /// Day, the field clears and keeps the focus for the next one.
 ///
-/// The panel passes `add`, which is `TodayStore.add(title:)`: it trims the
-/// title and refuses an empty one, and says whether it added a task, so
-/// that a blank Return leaves the field as it is.
+/// The panel passes `add`, which is `TodayStore.add(title:)`, as the
+/// quick-add popup does: it makes the title one line, refuses an empty one,
+/// and says whether it added a task, so that a blank Return leaves the
+/// field as it is.
 struct AddTaskField: View {
     /// Adds a task titled with the text; `false` when there was nothing to
     /// add.
