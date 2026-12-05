@@ -1146,3 +1146,20 @@ The owner checked by hand, and everything worked. Shortcut, title, Return: "Adde
 - The colours inside the glass (green check mark, grey "Sign in from Settings") are checked by eye only (M20).
 - The signed-out popup was checked in the harness only: by hand it costs a Sign Out, which drops the snapshot and the changes not sent, and a sign-in with the password.
 - Still open from step 5.2: ⌘Q while the popup has the keyboard quits this app; a second screen.
+
+## 2026-12-05 — The signed-out popup, the sign-in window, work accounts (Claude Code, Claude Opus 5.5)
+
+**Context.** After step 5.3 the owner signed out to see the popup, then asked about the sign-in window and about publishing for work accounts.
+
+**Seen.** Signed out, the shortcut showed "Connectez-vous dans les réglages" in place of the field, so the open point of step 5.3 is checked by hand. "Se connecter…" then opened a Chrome window (Chrome is the default browser) without the owner's extensions, so without Dashlane, the password manager: `PLAN.md` M21. The plan assumed Safari.
+
+**Decided with the owner.**
+
+- *The sign-in stays ephemeral* (`PLAN.md` §0, §4.3). The agent explained the three usual ways: the system's sign-in window (`ASWebAuthenticationSession`, Apple's way for native apps, which most apps run with the shared session), a tab in the usual browser with a return to the app (Slack, VS Code), and a web page inside the app (ruled out by RFC 8252: the app could read the password). The owner keeps the system window as it is: a sign-in is rare, since the refresh token renews itself at each use. The comment of `Platform/WebAuthentication.swift` no longer speaks of Safari.
+- *Personal accounts only*, as `CLAUDE.md` says (`/consumers`). The owner asked whether a published app would leave out people who use To Do with a work address. The code would change in a day (the authority, the registration, the tenant check); the obstacles are elsewhere: their organisation decides which apps may reach the account, often only those of a verified publisher, which needs a company registered with Microsoft; a user usually cannot register an app in the company's directory, which decision 25 asks of everyone; My Day was tested with a personal account only; and the data would go through an undocumented endpoint. Now in `PLAN.md` §9, under "Not planned".
+
+**Considered and rejected.**
+
+- *The shared session*, which would use the Chrome profile and might bring Dashlane (not tried). It adds a macOS alert at each sign-in, and may offer a school account that Chrome holds, which the three other guards would refuse. To try if a sign-in ever becomes frequent: one word in `Platform/WebAuthentication.swift`.
+- *A tab in the usual browser*: the app's scheme registered with macOS (a project change), Chrome asking "Open …?", the tab left open, and any app can register the same scheme.
+- *Work accounts*, above. For them, the realistic path would be the official fallback of step 6.2 alone, in an app with a verified publisher and downloadable builds (§9, item 12): another product.

@@ -26,7 +26,7 @@ Decisions taken with you on 2026-11-14:
 | Topic | Decision |
 | --- | --- |
 | Sign-in | Native OAuth (ASWebAuthenticationSession + PKCE), not MSAL |
-| Sign-in session | Ephemeral: the password is asked at each sign-in, which is rare |
+| Sign-in session | Ephemeral: the password is asked at each sign-in, which is rare. Kept on 2026-12-05, knowing that Chrome then opens a window without its extensions, so without the password manager (M21) |
 | Entra tenant | Azure for Students, signed in with the personal account |
 | Panel content | Exact mirror of My Day; overdue tasks outside My Day are V2 |
 | Tasks due today | Your To Do setting "show tasks due today in My Day" is on, so the panel shows them too (§4.4, E12) |
@@ -137,6 +137,7 @@ Decision log:
 | M18 | The content of a `.window` `MenuBarExtra` gets `onAppear` at each opening of the panel and `onDisappear` at each closing: seven openings and seven closings in a live log in step 3.7. The macOS 27.2 SDK gives `MenuBarExtra` no `isPresented` binding, only `isInserted`. | 🔍 | step 3.7 |
 | M19 | A borderless `.nonactivatingPanel` of the agent app, level `.floating`, collection behaviour `[.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary]`, shown with `orderFrontRegardless()` then made key, takes the keyboard while the app in front stays in front (its name in the menu bar, `NSWorkspace.frontmostApplication`), over full-screen apps and on every Space; `NSApp.isActive` then reads true. Esc in its SwiftUI text field reaches the panel's `cancelOperation(_:)`, a click elsewhere calls `windowDidResignKey`, and ⌘V and the press-and-hold accent menu work. Made key while the shortcut's modifiers are still down, it keeps their release from the app in front: Ghostty stayed in its ⌃⌥ selection mode. `NSEvent.modifierFlags` reads the keyboard whichever app has it, without a permission. With a new `NSHostingView` at each opening, a `@FocusState` set in `onAppear` held at the first opening only, then the window stayed first responder; `.defaultFocus` and `makeFirstResponder(nil)` at closing changed nothing. One hosting view for the app's life, with the focus asked for once the panel is key, gets it every time. An `NSHostingView` made while SwiftUI evaluates the `App`'s `@State` initial values stops the app: "precondition failure: setting value during update". With no text field to type in, the panel itself is first responder and Esc only beeps: `NSWindow` does not turn it into `cancelOperation(_:)`; a `keyDown(with:)` that calls `interpretKeyEvents` does, for ⌘. too. A SwiftUI text field being edited ignores a change of its binding made while its window is ordered out, and shows its old text at the next opening; ending the editing first (`makeFirstResponder(nil)`) lets the change through, and the focus request still puts the cursor in the field at each opening. | 🔍 | steps 5.2, 5.3 |
 | M20 | An off-screen capture of a SwiftUI view (`cacheDisplay(in:to:)`) inside a `glassEffect` draws only what is in the tint colour: a symbol in `.primary`, `.secondary` or a plain colour such as `.green` is missing, and text comes out black. The same views on a plain background are drawn right. Colours inside the glass can only be checked on screen. | 🔍 | step 5.3 |
+| M21 | `ASWebAuthenticationSession` runs in the default browser, Google Chrome on this Mac, not necessarily Safari. With the ephemeral session, Chrome opens a window of its own without the profile's extensions: a password manager that lives in an extension (Dashlane here) cannot fill the password there. Whether the shared session would load them is not tested. | 🔍 | after step 5.3 |
 
 ### 1.5 Project configuration, localization, publishing
 
@@ -506,7 +507,7 @@ If Microsoft breaks it, either write another `MyDayService` or let the app fall 
 - **The school account can never be used**, by four independent guards:
   1. the app registration accepts personal accounts only;
   2. the `/consumers` authority rejects work and school accounts server-side;
-  3. the ephemeral browser session ignores any school-account session Safari already holds;
+  3. the ephemeral browser session ignores any school-account session the default browser already holds (Chrome on this Mac, M21);
   4. after sign-in the app checks `tid == 9188040d-6c67-4c5b-b112-36a304b66dad` and discards the tokens otherwise.
 - `invalid_grant` on refresh (90 days unused, password change, revoked) puts the app in the "Sign-in required" state; queued writes are kept. The refresh token is not deleted then: a consent error can concern Substrate alone, and Graph then still works (the fallback of §4.4). Only a new sign-in replaces it, and Sign Out deletes it. That sign-in is offered in the settings while still signed in (step 4.5): the engine stops while Microsoft's page is open and starts again after it, and the tasks and the changes not sent stay if the account is the same one (the same username as before), so that they go through; another account, or one whose name the app does not know, gets them forgotten. A failed or abandoned attempt leaves the account signed in as it was.
 
@@ -1025,7 +1026,7 @@ In rough order of value per effort:
 12. Downloadable builds. They need a paid Apple Developer account for notarization and a decision about sharing a client ID; it reverses decision 25.
 13. Reorder My Day by dragging: one Substrate patch, `CommittedOrder` = midpoint of the two neighbours, as the phone does (S4).
 
-Not planned: notes, reminders and notifications, recurrence editing, list management, search. The official app does these.
+Not planned: notes, reminders and notifications, recurrence editing, list management, search. The official app does these. Not planned either: work and school accounts. Their organisation decides which apps may reach them, often only those of a verified publisher, a user usually cannot register an app in its directory (decision 25), and My Day was tested with a personal account only (journal, 2026-12-05).
 
 ---
 
