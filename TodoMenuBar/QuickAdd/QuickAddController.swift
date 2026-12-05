@@ -12,8 +12,17 @@ import SwiftUI
 /// The app is never activated: the panel is non-activating
 /// (`QuickAddPanel`), so the app you were in stays in front and gets the
 /// keyboard back when the popup closes.
+///
+/// The popup shows at once, but takes the keyboard only once the shortcut's
+/// modifier keys are released. Taken while ⌃ and ⌥ are still down, the
+/// keyboard would carry their release away from the app in front, which
+/// then believes them still held: Ghostty stayed in its ⌃⌥ selection mode
+/// after the popup closed (step 5.2).
 final class QuickAddController: NSObject, NSWindowDelegate {
     private let panel = QuickAddPanel()
+    /// Waits for the modifiers to be released, then gives the panel the
+    /// keyboard. Cancelled when the popup closes first.
+    private var keyboardHandover: Task<Void, Never>?
 
     override init() {
         super.init()
@@ -55,20 +64,57 @@ final class QuickAddController: NSObject, NSWindowDelegate {
             y: (area.midY - size.height / 2).rounded()
         )
         panel.setFrame(NSRect(origin: origin, size: size), display: true)
-        // Key: the keyboard goes to the panel. Front: above the other
-        // windows of its level. The app stays inactive (`.nonactivatingPanel`).
-        panel.makeKeyAndOrderFront(nil)
+        // On screen now, above the other windows of its level, even though
+        // the app is not active; the keyboard stays where it was for the
+        // moment.
+        panel.orderFrontRegardless()
         // A clear window's shadow is computed from what it has drawn.
         panel.invalidateShadow()
         Self.logger.debug("quick add shown")
+
+        keyboardHandover?.cancel()
+        keyboardHandover = Task { [weak self] in
+            do {
+                try await Self.modifiersReleased()
+            } catch {
+                return // The popup closed meanwhile.
+            }
+            self?.takeKeyboard()
+        }
     }
 
     /// Closes the popup; the app that was in front gets the keyboard back.
     /// The view stays in the panel until the next `show()` replaces it.
     func close() {
+        keyboardHandover?.cancel()
         guard panel.isVisible else { return }
         panel.orderOut(nil)
         Self.logger.debug("quick add closed")
+    }
+
+    /// Makes the panel the key window: what is typed goes to its field. The
+    /// app stays inactive (`.nonactivatingPanel`).
+    private func takeKeyboard() {
+        guard panel.isVisible else { return }
+        panel.makeKey()
+        // The field's text is edited by the window's shared "field editor",
+        // an `NSTextView`: when it is the first responder, typing goes to
+        // the field.
+        let fieldHasFocus = (panel.firstResponder as? NSTextView)?.isFieldEditor == true
+        Self.logger.debug("quick add has the keyboard: \(self.panel.isKeyWindow), field focused: \(fieldHasFocus)")
+    }
+
+    /// Returns once ⌃, ⌥, ⌘ and ⇧ are all released, or after a second if
+    /// they stay down. `NSEvent.modifierFlags` reads the keyboard itself,
+    /// whichever app has it, and needs no permission; watching the keys'
+    /// events in another app would need one. Throws when cancelled.
+    private static func modifiersReleased() async throws {
+        let modifiers: NSEvent.ModifierFlags = [.control, .option, .command, .shift]
+        let deadline = ContinuousClock.now.advanced(by: .seconds(1))
+        while !NSEvent.modifierFlags.isDisjoint(with: modifiers), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try Task.checkCancellation()
     }
 
     // MARK: NSWindowDelegate
