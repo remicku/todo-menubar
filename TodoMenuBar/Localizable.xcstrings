@@ -131,6 +131,17 @@
         }
       }
     },
+    "Added" : {
+      "comment" : "Shown for a moment in the quick-add popup, in place of the field, once Return has added the task to My Day.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouté"
+          }
+        }
+      }
+    },
     "All done for today!" : {
       "comment" : "The panel when every task of today is completed.",
       "localizations" : {
@@ -555,6 +566,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Se déconnecter"
+          }
+        }
+      }
+    },
+    "Sign in from Settings" : {
+      "comment" : "Shown in the quick-add popup, in place of the field, while no one is signed in. Settings is the app's settings window, opened from the gear of the menu-bar panel.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectez-vous dans les réglages"
           }
         }
       }

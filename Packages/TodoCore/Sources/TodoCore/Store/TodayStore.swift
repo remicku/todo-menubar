@@ -247,19 +247,36 @@ public final class TodayStore {
     /// the top at once, and `SyncEngine` creates it in the default list,
     /// then puts it at the top of My Day.
     ///
-    /// The title is trimmed of spaces and line breaks at both ends; nothing
-    /// is left, and nothing is added.
+    /// The title is made one line (`taskTitle(from:)`): a text pasted with
+    /// line breaks gives one task, not a title Microsoft would show on
+    /// several lines. Nothing is left, and nothing is added.
     ///
     /// - Returns: whether a task was added, so that the field clears only
     ///   then.
     @discardableResult
     public func add(title: String) -> Bool {
-        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = Self.taskTitle(from: title)
         guard !title.isEmpty else { return false }
         queued.append(.create(title: title, at: now()))
         saveOutbox()
         operationsAdded += 1
         return true
+    }
+
+    /// The title of a new task from what was typed or pasted (step 5.3):
+    /// each line break, with the spaces and tabs around it, becomes one
+    /// space; blank lines go; the ends are trimmed. Spaces inside a line
+    /// stay as typed.
+    ///
+    /// A text field keeps the line breaks of a pasted text, even when it
+    /// shows one line.
+    static func taskTitle(from text: String) -> String {
+        // `isNewline` covers every line break, `\r\n` (one `Character`) and
+        // the Unicode line and paragraph separators included.
+        text.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
     }
 
     /// Sends again the change Microsoft refused on `task` (its row's

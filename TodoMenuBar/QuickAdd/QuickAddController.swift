@@ -1,13 +1,19 @@
 import AppKit
 import os
 import SwiftUI
+import TodoCore
 
-/// Shows and hides the quick-add popup (PLAN.md §3.2, step 5.2).
+/// Shows and hides the quick-add popup (PLAN.md §3.2, steps 5.2 and 5.3).
 ///
 /// The global shortcut calls `toggle()` (`AppEnvironment`). The popup opens
 /// centred on the screen that has the mouse, with the cursor in its field,
 /// and closes on Esc, on the shortcut again, or as soon as it loses the
 /// keyboard: a click in another window or app.
+///
+/// Return adds the task through `TodayStore.add(title:)`, as the panel's
+/// field does, shows "Added" for a moment, and closes. The task is queued
+/// at once and sent by the sync engine, so the popup closes the same way
+/// offline: the task goes when the network returns.
 ///
 /// The app is never activated: the panel is non-activating
 /// (`QuickAddPanel`), so the app you were in stays in front and gets the
@@ -20,13 +26,30 @@ import SwiftUI
 /// after the popup closed (step 5.2).
 final class QuickAddController: NSObject, NSWindowDelegate {
     private let panel = QuickAddPanel()
-    /// The field's text and its focus, shared with the one `QuickAddView`.
-    private let model = QuickAddModel()
+    /// What the one `QuickAddView` shows: the field's text, its focus, and
+    /// what takes its place.
+    private let model: QuickAddModel
+    /// Where new tasks go. `nil` without a client ID: nothing can be added.
+    private let today: TodayStore?
     /// Waits for the modifiers to be released, then gives the panel the
     /// keyboard. Cancelled when the popup closes first.
     private var keyboardHandover: Task<Void, Never>?
+    /// Closes the popup once "Added" has shown. Cancelled when it closes
+    /// first.
+    private var closeAfterAdding: Task<Void, Never>?
 
-    override init() {
+    /// How long "Added" shows before the popup closes (step 5.3): long
+    /// enough to be seen, short enough not to wait for.
+    private static let addedDuration: Duration = .milliseconds(300)
+
+    /// - Parameters:
+    ///   - today: where Return adds the task. `nil`, with `account`, when
+    ///     the app has no client ID.
+    ///   - account: the popup shows its field only while someone is signed
+    ///     in.
+    init(today: TodayStore?, account: AccountStore?) {
+        self.today = today
+        model = QuickAddModel(account: account)
         super.init()
         // The delegate is told when the panel loses the keyboard.
         panel.delegate = self
@@ -44,7 +67,8 @@ final class QuickAddController: NSObject, NSWindowDelegate {
         }
     }
 
-    /// Opens the popup with an empty field that has the cursor.
+    /// Opens the popup with an empty field that has the cursor, or with
+    /// "Sign in from Settings" while no one is signed in.
     func show() {
         // `NSEvent.mouseLocation` is in screen coordinates, as the screens'
         // frames are. No screen at all (a Mac with its display asleep): no
@@ -54,15 +78,17 @@ final class QuickAddController: NSObject, NSWindowDelegate {
             return
         }
         // One view for the life of the app, made at the first opening; each
-        // opening empties its field. Not made in `init`: the controller is
+        // closing empties its field. Not made in `init`: the controller is
         // built while SwiftUI builds the app's scenes, and a hosting view
         // made then stops the app ("setting value during update").
         if !(panel.contentView is NSHostingView<QuickAddView>) {
-            let content = NSHostingView(rootView: QuickAddView(model: model))
+            let view = QuickAddView(model: model) { [weak self] in
+                self?.submit() ?? false
+            }
+            let content = NSHostingView(rootView: view)
             panel.contentView = content
             panel.setContentSize(content.fittingSize)
         }
-        model.title = ""
         let size = panel.frame.size
         // `visibleFrame` leaves out the menu bar and the Dock. Whole points,
         // so that the text is not drawn between pixels.
@@ -92,12 +118,46 @@ final class QuickAddController: NSObject, NSWindowDelegate {
     }
 
     /// Closes the popup; the app that was in front gets the keyboard back.
-    /// The view stays in the panel: the next opening empties its field.
+    /// The view stays in the panel, emptied for the next opening: emptied
+    /// now, while it is off screen, so that the next opening never shows
+    /// the last title or "Added" for a frame.
     func close() {
         keyboardHandover?.cancel()
+        closeAfterAdding?.cancel()
         guard panel.isVisible else { return }
+        // The field stops being edited first. While it is, SwiftUI leaves its
+        // text alone: a title typed then dropped with Esc came back at the
+        // next opening, though `title` was empty (step 5.3). The next opening
+        // puts the cursor back (`takeKeyboard()`).
+        panel.makeFirstResponder(nil)
         panel.orderOut(nil)
+        model.title = ""
+        model.hasAdded = false
         Self.logger.debug("quick add closed")
+    }
+
+    /// Return in the field: adds the task to My Day, shows "Added", then
+    /// closes.
+    ///
+    /// - Returns: `false` when there was nothing to add (a blank title), or
+    ///   no field to add from: the popup then stays as it is.
+    private func submit() -> Bool {
+        // A second Return while "Added" shows adds nothing more.
+        guard model.content == .field, let today else { return false }
+        // The same call as the panel's field: it makes the title one line,
+        // refuses a blank one, and queues the task for the sync engine.
+        guard today.add(title: model.title) else { return false }
+        model.hasAdded = true
+        Self.logger.debug("quick add added a task")
+        closeAfterAdding = Task { [weak self] in
+            do {
+                try await Task.sleep(for: Self.addedDuration)
+            } catch {
+                return // Closed meanwhile: Esc, the shortcut, a click elsewhere.
+            }
+            self?.close()
+        }
+        return true
     }
 
     /// Makes the panel the key window, then puts the cursor in the field:
