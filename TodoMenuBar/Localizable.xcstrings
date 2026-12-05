@@ -109,6 +109,17 @@
         }
       }
     },
+    "Add to My Day" : {
+      "comment" : "Hint under the quick-add field: what the Return key does.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter à Ma journée"
+          }
+        }
+      }
+    },
     "Add your first task below." : {
       "comment" : "Second line of the panel when My Day holds no task today: the field to add a task is just below.",
       "localizations" : {
@@ -127,6 +138,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tout est fait pour aujourd’hui !"
+          }
+        }
+      }
+    },
+    "Cancel" : {
+      "comment" : "Hint under the quick-add field: what the Esc key does.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annuler"
           }
         }
       }
@@ -322,6 +344,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ma journée est vide."
+          }
+        }
+      }
+    },
+    "New task for today…" : {
+      "comment" : "Placeholder of the quick-add field, which a keyboard shortcut opens from any app. The task goes to My Day.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouvelle tâche pour aujourd’hui…"
           }
         }
       }
