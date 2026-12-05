@@ -177,6 +177,78 @@ struct SubstrateAPITests {
         #expect(await harness.http.requests.isEmpty)
     }
 
+    // MARK: The write: CommittedDay
+
+    @Test("Adding to My Day is one PATCH of the day, a null PostponedDay and the order, both IDs percent-encoded")
+    func addToMyDay() async throws {
+        let harness = Harness([try tokenAnswer(), try .json(200, ["Id": "fake-id-0045=="])])
+
+        try await harness.substrate.setCommittedDay(
+            try day(2026, 11, 15),
+            order: try instant("2026-11-15T05:09:24Z"),
+            taskID: "fake-id-0045==",
+            listID: "fake-id-0001=="
+        )
+
+        let request = try #require(await harness.feedRequests().first)
+        #expect(request.method == .patch)
+        #expect(request.url.host() == "substrate.office.com")
+        #expect(request.url.path(percentEncoded: true) == "/todob2/api/v1/taskfolders/fake-id-0001%3D%3D/tasks/fake-id-0045%3D%3D")
+        #expect(request.url.query() == nil)
+        // No `x-anchormailbox` (decision 28).
+        #expect(request.headers == [
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "Authorization": "Bearer fake-access-token",
+        ])
+        // The shapes M0 sent (E5): the calendar day, an explicit null, the
+        // order as UTC to the second.
+        let fields = try jsonFields(of: request)
+        #expect(Set(fields.keys) == ["CommittedDay", "PostponedDay", "CommittedOrder"])
+        #expect(fields["CommittedDay"] as? String == "2026-11-15")
+        #expect(fields["PostponedDay"] is NSNull)
+        #expect(fields["CommittedOrder"] as? String == "2026-11-15T05:09:24Z")
+        // The token was minted for Outlook's audience (S2).
+        let tokenRequest = try #require(await harness.http.requests.first)
+        #expect(try formFields(body(of: tokenRequest))["scope"] == "https://outlook.office.com/Tasks.ReadWrite offline_access")
+    }
+
+    @Test("Removing from My Day sends a null CommittedDay, and nothing else")
+    func removeFromMyDay() async throws {
+        let harness = Harness([try tokenAnswer(), try .json(200, ["Id": "fake-id-0045"])])
+
+        try await harness.substrate.setCommittedDay(nil, order: nil, taskID: "fake-id-0045", listID: "fake-id-0001")
+
+        let request = try #require(await harness.feedRequests().first)
+        let body = try jsonFields(of: request)
+        #expect(Set(body.keys) == ["CommittedDay"])
+        #expect(body["CommittedDay"] is NSNull)
+    }
+
+    @Test("Adding without an order sends the day only")
+    func addWithoutOrder() async throws {
+        let harness = Harness([try tokenAnswer(), try .json(200, ["Id": "fake-id-0045"])])
+
+        try await harness.substrate.setCommittedDay(try day(2026, 11, 15), order: nil, taskID: "fake-id-0045", listID: "fake-id-0001")
+
+        let request = try #require(await harness.feedRequests().first)
+        let body = try jsonFields(of: request)
+        #expect(Set(body.keys) == ["CommittedDay", "PostponedDay"])
+    }
+
+    @Test("A task deleted elsewhere answers 404, with Microsoft's code, sent once")
+    func setCommittedDayDeleted() async throws {
+        let harness = Harness([
+            try tokenAnswer(),
+            .text(404, #"{"error":{"code":"ErrorItemNotFound","message":"The specified object was not found in the store."}}"#),
+        ])
+
+        await #expect(throws: APIError.status(404, code: "ErrorItemNotFound")) {
+            try await harness.substrate.setCommittedDay(try day(2026, 11, 15), order: nil, taskID: "fake-id-0045", listID: "fake-id-0001")
+        }
+        #expect(await harness.feedRequests().count == 1)
+    }
+
     // MARK: The service
 
     @Test("SubstrateMyDayService gives the feed of the day it is asked for")
@@ -193,4 +265,26 @@ struct SubstrateAPITests {
         #expect(tasks == (try feedTasks(fixtureData("myday_feed"), day: day(2026, 11, 15))))
         #expect(await http.requests.last?.url.absoluteString == Self.feedURL)
     }
+
+    @Test("SubstrateMyDayService writes CommittedDay for setMyDay")
+    func serviceWrite() async throws {
+        let http = FakeHTTPClient(try tokenAnswer(), try .json(200, ["Id": "fake-id-0045"]))
+        let tokens = AccessTokenProvider(
+            client: OAuthClient(configuration: OAuthClientTests.configuration, http: http),
+            store: TestTokenStore()
+        )
+        let service = SubstrateMyDayService(client: AuthorizedClient(http: http, tokens: tokens))
+
+        try await service.setMyDay(try day(2026, 11, 15), order: nil, taskID: "fake-id-0045", listID: "fake-id-0001")
+
+        let request = try #require(await http.requests.last)
+        #expect(request.method == .patch)
+        #expect(request.url.absoluteString == "https://substrate.office.com/todob2/api/v1/taskfolders/fake-id-0001/tasks/fake-id-0045")
+    }
+}
+
+/// The JSON object sent as the body of `request`, its `null`s as `NSNull`.
+private func jsonFields(of request: HTTPRequest) throws -> [String: Any] {
+    let body = try #require(request.body)
+    return try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
 }

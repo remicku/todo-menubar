@@ -22,4 +22,12 @@ public struct SubstrateMyDayService: MyDayService {
     public func tasks(for day: LocalDay) async throws -> [TodoTask] {
         try await api.myDayFeed(day: day)
     }
+
+    /// `CommittedDay`, with `CommittedOrder` when adding (S7).
+    ///
+    /// - Throws: what `SubstrateAPI.setCommittedDay(_:order:taskID:listID:)`
+    ///   throws.
+    public func setMyDay(_ day: LocalDay?, order: Date?, taskID: String, listID: String) async throws {
+        try await api.setCommittedDay(day, order: order, taskID: taskID, listID: listID)
+    }
 }

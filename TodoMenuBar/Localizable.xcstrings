@@ -87,6 +87,28 @@
         }
       }
     },
+    "Add a task" : {
+      "comment" : "Placeholder of the field at the bottom of the panel that adds a task to My Day.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter une tâche"
+          }
+        }
+      }
+    },
+    "Add your first task below." : {
+      "comment" : "Second line of the panel when My Day holds no task today: the field to add a task is just below.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajoutez votre première tâche ci-dessous."
+          }
+        }
+      }
+    },
     "All done for today!" : {
       "comment" : "The panel when every task of today is completed.",
       "localizations" : {

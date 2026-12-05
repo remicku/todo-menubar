@@ -1,15 +1,16 @@
 import SwiftUI
 
-/// What the list area says when My Day has no task at all (PLAN.md §3.1).
-///
-/// The mockup's second line, "Add your first task below.", comes with the
-/// add field in step 4.3: until then there is nothing below to add with.
+/// What the list area says when My Day has no task at all (PLAN.md §3.1),
+/// above the add field (`AddTaskField`) it points to.
 struct EmptyMyDay: View {
     var body: some View {
-        Text("My Day is empty.", comment: "The panel when Microsoft To Do's My Day view holds no task today.")
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 24)
+        VStack(spacing: 4) {
+            Text("My Day is empty.", comment: "The panel when Microsoft To Do's My Day view holds no task today.")
+            Text("Add your first task below.", comment: "Second line of the panel when My Day holds no task today: the field to add a task is just below.")
+        }
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 24)
     }
 }
 

@@ -25,13 +25,17 @@ import os
 /// it is open, since an opening panel sweeps sooner (§4.4).
 ///
 /// **Writes.** The engine watches the store's queue of pending operations
-/// and sends them one at a time, oldest first, while refreshes go on. What
-/// it does with each answer is the table of §4.6:
+/// and sends them one at a time, oldest first, while refreshes go on. A
+/// tick goes to Graph. A new task takes two steps (§4.6): Graph creates it
+/// in the default list, then Substrate puts it in My Day, today, an hour
+/// above the top task (decision 27); a retry sends only the step left.
+/// What the engine does with each answer is the table of §4.6:
 ///
 /// - **Done**: the operation stays on screen until a refresh that starts
 ///   after the answer brings its snapshot; one comes 1.5 s later.
 /// - **404**: the task was deleted on another device. Nothing to send any
-///   more; a refresh comes at once, and the task leaves with it.
+///   more; a refresh comes at once, and the task leaves with it. (A 404 to
+///   the creation itself is about the list: it is refused like a 400.)
 /// - **No network, 429, 5xx, a timeout**: the operation stays first in the
 ///   queue and is tried again after the backoff of refreshes, counted
 ///   apart (2 s, 5 s, 15 s, 60 s, then every 5 minutes), or the server's
@@ -40,7 +44,8 @@ import os
 /// - **401 after a new token**: the operation stays, and the indicator says
 ///   "Sign-in required"; an event that refreshes tries again.
 /// - **Another 4xx**: the operation is dropped and the row goes back to
-///   what the snapshot says. Step 4.5 shows the error on the row.
+///   what the snapshot says. Step 4.5 shows the error on the row. A task
+///   created by Graph and refused by My Day stays in the default list.
 ///
 /// Each confirmed write is also handed to the provider
 /// (`TodayProvider.apply(_:toTask:)`), which may keep tasks from an
@@ -73,6 +78,10 @@ public actor SyncEngine {
     static let pollIntervalWhileVisible: Duration = .seconds(15)
     static let pollIntervalWhileHidden: Duration = .seconds(60)
     static let refreshDelayAfterWrite: Duration = .milliseconds(1500)
+    /// How far above the top of My Day a new task goes (decision 27). The
+    /// phone adds about 70 minutes (S4); any step works, since the values
+    /// only sort.
+    static let myDayOrderStep: TimeInterval = 60 * 60
     /// With the Mac online, ten minutes without a refresh that works turn
     /// the indicator orange (`SyncStatus.stalled`).
     static let watchdogDelay: Duration = .seconds(10 * 60)
@@ -82,6 +91,8 @@ public actor SyncEngine {
     private let provider: any TodayProvider
     /// Sends the pending operations: `GraphAPI` in the app.
     private let writer: any TaskWriter
+    /// Puts a new task in My Day: `SubstrateMyDayService` in the app.
+    private let myDay: any MyDayService
     private let store: TodayStore
     private let isSignedIn: @MainActor @Sendable () -> Bool
     /// Makes the waits, on the clock given to `init` (`sleeper(for:)`).
@@ -141,6 +152,10 @@ public actor SyncEngine {
     /// The wait after a failed write. `offline`: it failed for lack of a
     /// network, and a sign that the network works ends the wait early.
     private var writeRetry: (task: Task<Void, Never>, offline: Bool)?
+    /// The last `CommittedOrder` this session wrote, and its day. A second
+    /// task added before a refresh brings the first must go above it, and
+    /// the snapshot does not know it yet.
+    private var lastMyDayOrder: (day: LocalDay, order: Date)?
 
     /// How many `refresh(reason:)` calls wait for a refresh to end. Tests
     /// read it to know that a call has joined one.
@@ -156,6 +171,8 @@ public actor SyncEngine {
     /// - Parameters:
     ///   - provider: reads today's tasks: `MyDayFeedProvider` in the app.
     ///   - writer: sends the changes made in the panel: `GraphAPI` in the app.
+    ///   - myDay: puts the tasks added in the panel into My Day:
+    ///     `SubstrateMyDayService` in the app.
     ///   - store: shows the tasks and the indicator, and holds the changes.
     ///   - isSignedIn: asked on the main actor before each snapshot is
     ///     shown: `AccountStore.isSignedIn` in the app.
@@ -168,6 +185,7 @@ public actor SyncEngine {
     public init<C: Clock<Duration>>(
         provider: any TodayProvider,
         writer: any TaskWriter,
+        myDay: any MyDayService,
         store: TodayStore,
         isSignedIn: @escaping @MainActor @Sendable () -> Bool,
         clock: C = ContinuousClock(),
@@ -176,6 +194,7 @@ public actor SyncEngine {
     ) {
         self.provider = provider
         self.writer = writer
+        self.myDay = myDay
         self.store = store
         self.isSignedIn = isSignedIn
         // The deadline is read from the clock when the wait is made, on the
@@ -224,6 +243,7 @@ public actor SyncEngine {
         writesRequested = false
         writeFailures = 0
         writeRetry = nil
+        lastMyDayOrder = nil
         isRefreshing = false
         lastSuccess = nil
         failures = 0
@@ -531,13 +551,13 @@ public actor SyncEngine {
             writesRequested = false
             let next = await MainActor.run { store.nextOperationToSend() }
             guard session == self.session else { return }
-            guard let operation = next else {
+            guard var operation = next else {
                 // Writes were asked for while the store was asked: ask again.
                 if writesRequested { continue }
                 writing = nil
                 return
             }
-            let error = await send(operation)
+            let error = await send(&operation)
             guard session == self.session else { return }
             guard await handle(error, of: operation) else {
                 writing = nil
@@ -554,21 +574,64 @@ public actor SyncEngine {
     }
 
     /// Sends one operation. Returns the error, `nil` when it is done.
-    private func send(_ operation: PendingOperation) async -> (any Error)? {
+    ///
+    /// `inout`: a create whose first step works comes back with the task
+    /// Graph made, which the store learns at once (`recordCreated`), so
+    /// that whatever happens to the second step, the task is not created
+    /// again.
+    private func send(_ operation: inout PendingOperation) async -> (any Error)? {
         do {
             switch operation.change {
             case .complete(let taskID, let listID):
                 try await writer.setCompleted(true, taskID: taskID, listID: listID)
             case .uncomplete(let taskID, let listID):
                 try await writer.setCompleted(false, taskID: taskID, listID: listID)
-            case .create, .addToMyDay:
-                // The store queues ticks and unticks only, until step 4.3.
-                preconditionFailure("Creating a task and adding it to My Day come with step 4.3")
+            case .create(let localID, let title, let created):
+                let address: TaskAddress
+                if let created {
+                    // An earlier try created it: My Day is what is left.
+                    address = created
+                } else {
+                    address = try await writer.createTask(title: title)
+                    operation.change = .create(localID: localID, title: title, created: address)
+                    let store = store
+                    let id = operation.id
+                    await MainActor.run { store.recordCreated(id, as: address) }
+                    // Stopped meanwhile (a sign-out): the second step waits
+                    // for the next start, if the store still holds it.
+                    try Task.checkCancellation()
+                }
+                try await addToMyDay(address)
+            case .addToMyDay(let taskID, let listID):
+                try await addToMyDay(TaskAddress(taskID: taskID, listID: listID))
             }
             return nil
         } catch {
             return error
         }
+    }
+
+    /// Puts the task at `address` into My Day, today at the moment of
+    /// sending (an add made before midnight and sent after goes to the new
+    /// day), above every task My Day has (decision 27).
+    private func addToMyDay(_ address: TaskAddress) async throws {
+        let day = currentDay()
+        let store = store
+        let top = await MainActor.run { store.topMyDayOrder(on: day) }
+        let written = lastMyDayOrder?.day == day ? lastMyDayOrder?.order : nil
+        let order = Self.myDayOrder(above: [top, written].compactMap { $0 }, now: now())
+        let session = session
+        try await myDay.setMyDay(day, order: order, taskID: address.taskID, listID: address.listID)
+        if session == self.session {
+            lastMyDayOrder = (day, order)
+        }
+    }
+
+    /// The `CommittedOrder` that puts a task above the orders `orders`: an
+    /// hour above the largest, or an hour from `now` when there is none
+    /// (decision 27). My Day lists larger values first (S4).
+    static func myDayOrder(above orders: [Date], now: Date) -> Date {
+        (orders.max() ?? now).addingTimeInterval(myDayOrderStep)
     }
 
     /// Does what the answer to `operation` calls for (§4.6, and the type's
@@ -584,7 +647,7 @@ public actor SyncEngine {
             writeSucceeded()
             return true
         }
-        if let error = error as? APIError, case .status(404, _, _) = error {
+        if let error = error as? APIError, case .status(404, _, _) = error, operation.changesExistingTask {
             // Deleted on another device, or moved to another list, which
             // changes its ID (G6). The row stays as the person left it
             // until the refresh, at once, that no longer has the task.

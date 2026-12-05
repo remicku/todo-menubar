@@ -296,6 +296,132 @@ struct TodayStoreTests {
         #expect(store.completedTasks(keeping: ["open-1"]).isEmpty)
     }
 
+    // MARK: New tasks
+
+    @Test("A new task shows at the top at once, trimmed, and waits to be sent; the count grows")
+    func add() throws {
+        let (store, _) = ticking()
+
+        #expect(store.add(title: "  Task 9 \n"))
+
+        let first = try #require(store.openTasks.first)
+        #expect(first.title == "Task 9")
+        #expect(first.id.hasPrefix("local:"))
+        #expect(store.openTasks.map(\.id).dropFirst() == ["open-1", "open-2"])
+        #expect(store.remainingCount == 3)
+        let queued = try #require(store.queued.first)
+        #expect(queued.change == .create(localID: first.id, title: "Task 9"))
+        #expect(queued.date == tickDate)
+        #expect(store.operationsAdded == 1)
+    }
+
+    @Test("An empty or blank title adds nothing", arguments: ["", "   ", "\n\t "])
+    func addNothing(title: String) {
+        let (store, _) = ticking()
+
+        #expect(!store.add(title: title))
+
+        #expect(store.queued.isEmpty)
+        #expect(store.operationsAdded == 0)
+        #expect(store.openTasks.map(\.id) == ["open-1", "open-2"])
+    }
+
+    @Test("A new task shows before any snapshot")
+    func addWithoutSnapshot() {
+        let folder = TemporaryDirectory()
+        let store = TodayStore(cache: SnapshotStore(directory: folder.url), today: fixtureDay)
+
+        store.add(title: "Task 9")
+
+        #expect(store.openTasks.map(\.title) == ["Task 9"])
+    }
+
+    @Test("Once Graph has created it, the row shows the server's ID and list, in its place, and the changes queued on it follow")
+    func created() throws {
+        let (store, _) = ticking()
+        store.add(title: "Task 9")
+        store.add(title: "Task 10")
+        let localID = try #require(store.queued.first?.taskID)
+        store.setCompleted(true, for: try #require(store.openTasks.first { $0.id == localID }))
+        let create = try #require(store.nextOperationToSend())
+        let address = TaskAddress(taskID: "server-1", listID: "fake-id-0001")
+
+        store.recordCreated(create.id, as: address)
+
+        #expect(store.sending?.change == .create(localID: localID, title: "Task 9", created: address))
+        #expect(store.sending?.taskID == "server-1")
+        // Task 10 stays on top; Task 9 is now ticked, under its new ID.
+        #expect(store.openTasks.map(\.title) == ["Task 10", "open-1", "open-2"])
+        let task9 = try #require(store.completedTasks.first)
+        #expect(task9.id == "server-1" && task9.listID == "fake-id-0001" && task9.title == "Task 9")
+        #expect(store.queued.map(\.change).last == .complete(taskID: "server-1", listID: "fake-id-0001"))
+        // Another create is not touched.
+        #expect(store.queued.first?.taskID.hasPrefix("local:") == true)
+    }
+
+    @Test("Only the create being sent can record its task, and only once")
+    func createdOnlyOnce() throws {
+        let (store, _) = ticking()
+        store.add(title: "Task 9")
+        let create = try #require(store.nextOperationToSend())
+        let address = TaskAddress(taskID: "server-1", listID: "fake-id-0001")
+
+        store.recordCreated(UUID(), as: address)
+        #expect(store.sending == create)
+
+        store.recordCreated(create.id, as: address)
+        store.recordCreated(create.id, as: TaskAddress(taskID: "server-2", listID: "fake-id-0001"))
+        #expect(store.sending?.taskID == "server-1")
+    }
+
+    @Test("A create refused before Graph made the task drops the changes made to it; once made, they stay")
+    func createDropped() throws {
+        let (store, _) = ticking()
+        store.add(title: "Task 9")
+        let localID = try #require(store.queued.first?.taskID)
+        store.setCompleted(true, for: try #require(store.openTasks.first))
+        store.setCompleted(true, for: sampleTask("open-1"))
+
+        let create = try #require(store.nextOperationToSend())
+        store.dropSending(create.id)
+
+        #expect(store.queued.map(\.taskID) == ["open-1"])
+        #expect(!store.openTasks.contains { $0.id == localID } && !store.completedTasks.contains { $0.id == localID })
+
+        // Refused at its second step: Graph made the task, in its list, and
+        // the tick made on it still goes there.
+        let (other, _) = ticking()
+        other.add(title: "Task 10")
+        other.setCompleted(true, for: try #require(other.openTasks.first))
+        let second = try #require(other.nextOperationToSend())
+        other.recordCreated(second.id, as: TaskAddress(taskID: "server-1", listID: "fake-id-0001"))
+
+        other.dropSending(second.id)
+
+        #expect(other.queued.map(\.change) == [.complete(taskID: "server-1", listID: "fake-id-0001")])
+    }
+
+    @Test("The top of My Day: the largest order of the snapshot of that day, completed tasks included")
+    func topMyDayOrder() {
+        let folder = TemporaryDirectory()
+        let store = TodayStore(cache: SnapshotStore(directory: folder.url), today: fixtureDay)
+        #expect(store.topMyDayOrder(on: fixtureDay) == nil)
+
+        let early = Date(timeIntervalSinceReferenceDate: 816_000_000)
+        let late = early.addingTimeInterval(3600)
+        store.show(sampleSnapshot([
+            orderedTask("open-1", order: early),
+            sampleTask("due-1"),
+            orderedTask("done-1", order: late, completed: true),
+        ]))
+        #expect(store.topMyDayOrder(on: fixtureDay) == late)
+        // Another day's My Day is not this one's.
+        #expect(store.topMyDayOrder(on: fixtureDay.advanced(by: 1)) == nil)
+
+        store.show(sampleSnapshot([sampleTask("due-1")]))
+        #expect(store.topMyDayOrder(on: fixtureDay) == nil)
+    }
+
     @Test("Forgetting drops the changes not sent too")
     func forgetDropsOperations() throws {
         let (store, _) = ticking()
@@ -322,6 +448,15 @@ func sampleTask(_ id: String, completed: Bool = false) -> TodoTask {
         id: id, listID: "fake-id-0001", title: id, isCompleted: completed, importance: .normal,
         dueDay: nil, reminderDate: nil, isReminderOn: false, createdAt: nil,
         myDayOrder: nil, isRecurring: false, isInMyDay: true
+    )
+}
+
+/// A task of My Day with an order (`CommittedOrder`).
+func orderedTask(_ id: String, order: Date, completed: Bool = false) -> TodoTask {
+    TodoTask(
+        id: id, listID: "fake-id-0001", title: id, isCompleted: completed, importance: .normal,
+        dueDay: nil, reminderDate: nil, isReminderOn: false, createdAt: nil,
+        myDayOrder: order, isRecurring: false, isInMyDay: true
     )
 }
 
