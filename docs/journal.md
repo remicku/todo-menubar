@@ -1070,3 +1070,42 @@ The owner checked by hand: the settings showed ⌃⌥T; pressed in Safari, it wr
 - The shortcut was left cleared at the end of the check: record one again (⌃⌥T or another) before the check of step 5.2.
 - On a system language the app has no translation for (German), the recorder speaks that language while the rest of the app falls back to English: the library picks from its own 17. Harmless.
 - Step 5.2: the handler becomes the panel's toggle.
+
+## 2026-12-05 — Step 5.2, floating panel (Claude Code, Claude Opus 5.5)
+
+**Done.** `TodoMenuBar/QuickAdd/QuickAddPanel.swift` (the `NSPanel`: borderless, non-activating, clear, level `.floating`, on every Space and over full-screen apps; Esc calls `onCancel`), `QuickAddView.swift` (`QuickAddModel`, `@Observable`, holds the field's text and a count of focus requests; the view: a check mark and the field "New task for today…", under it "↩ Add to My Day" and "esc Cancel", in one Liquid Glass shape 560 pt wide), `QuickAddController.swift` (shows the popup centred on the screen under the mouse, gives it the keyboard once the modifier keys are up, closes it on Esc, on the shortcut, and when the panel loses the keyboard). `AppEnvironment` holds the controller, and the shortcut toggles it instead of writing step 5.1's log line. Three strings with their French from §3.5. Return does nothing yet (step 5.3): the field ends editing and selects its text, AppKit's default for a field without an action. No change to `TodoCore` (337 tests).
+
+Verified: `make build`, `make test`, `make check`, `make check-signing` (entitlements unchanged), with no compiler warning; a second build left the catalog as written. A harness in the session's scratch folder (copies of the three files compiled with the app target's settings, P22; deleted afterwards) did the rest. Run as a bare executable from a terminal, it became the active app, unlike the real one; with the screen locked, no window became key. Built into an agent app bundle and launched in the background (`open -g`), then with the SwiftUI life cycle and a `MenuBarExtra`, it showed that: the panel takes the keyboard while Ghostty stays the frontmost app; typed keys reach the field; Esc closes; the shortcut toggles; the field starts empty. It also reproduced the focus bug below, and checked its fix over twelve openings closed four ways (Esc, a click in another window, Return then Esc, the shortcut).
+
+The owner checked by hand, three builds in a row. The first: from Safari and from Ghostty the menu bar kept their names; the shortcut opened and closed; Esc and a click elsewhere closed; but Ghostty stayed in its ⌃⌥ selection mode after the popup, and the cursor was not in the field. The second fixed Ghostty; the cursor came at the first openings only. With the third, many times, from full-screen apps and from other Spaces, closed by the shortcut, Esc and a click elsewhere: the cursor in the field at every opening, Ghostty fine, light and dark right, accents typed with the press-and-hold menu (the owner's keyboard is QWERTY), ⌘V pastes.
+
+**Where reality differed from the plan** (`PLAN.md` M19, §3.2, §4.1, steps 5.2 and 5.3 corrected):
+
+- *Not `makeKeyAndOrderFront` at once.* The panel took the keyboard while ⌃ and ⌥ were still down, so their release went to it: Ghostty, which had seen them go down, believed them held after the popup closed. The panel now shows at once (`orderFrontRegardless`) and becomes key once the modifiers are up, a second at most.
+- *The cursor reached the field at the first opening only.* The first version made a new `NSHostingView` at each opening and set the focus in `onAppear`; from the second opening on, the window itself was first responder. Ending the editing at closing (`makeFirstResponder(nil)`) and `.defaultFocus` changed nothing. One hosting view for the app's life, emptied at each opening, with the focus asked for once the panel is key (`QuickAddModel.focusRequests`), gets it every time. The model is also where step 5.3 puts "Added" and the signed-out state.
+- *The view is made at the first opening.* Made in the controller's `init`, it stopped the app at launch ("precondition failure: setting value during update", seen in the harness): `AppEnvironment` is built as the `App`'s `@State` initial value, while SwiftUI builds the scenes.
+- *The hints are inside the glass*, under the field: the mockup drew them below it, where they would sit straight over another app's content.
+- *More files than listed*: `AppEnvironment.swift` and the catalog.
+
+**Choices.**
+
+- *Collection behaviour `[.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary]`*: the plan's two, plus the one the macOS 13 SDK recommends "for floating windows and system overlays", to join the Space of an app in full screen. The owner's full-screen check passed; it was not tried without the third.
+- *The modifiers are polled* (`NSEvent.modifierFlags`, every 10 ms, a second at most), since watching key events in another app needs a permission. The popup still appears on key down, as Spotlight does; only the keyboard waits, usually a tenth of a second.
+- *Liquid Glass* (`glassEffect`), Spotlight's look on macOS 26 and later, rather than a material; the window's shadow is computed from the drawn shape (`invalidateShadow`).
+- *Centred on the visible frame* (without the menu bar and the Dock), in whole points.
+- *Closing goes through the controller only*: `hidesOnDeactivate` off, the panel ordered out and kept (`isReleasedWhenClosed` off).
+- *The shortcut is registered in `AppEnvironment`*, so the controller does not know KeyboardShortcuts; the harness compiled it alone.
+- *Three debug lines* ("quick add shown", "closed", "has the keyboard: …, field focused: …"): the system does not keep debug lines, only `log stream` shows them; they settled the focus question without a guess.
+- *Return stays inert in this step*, as the controls of step 1.4 were: wiring it is step 5.3.
+
+**Considered and rejected.**
+
+- *Opening on key up*: the modifiers are usually still down when T comes up, so Ghostty would be stuck the same way.
+- *A global monitor of `flagsChanged`*: monitoring another app's key events needs the Accessibility permission.
+- *Finding the `NSTextField` inside SwiftUI's views and making it first responder*: it relies on how SwiftUI builds a text field; the focus request does the same with SwiftUI's own API.
+
+**Open points.**
+
+- Step 5.3: a pasted text keeps its line breaks in the field (the owner pasted ten lines: the field scrolled sideways, not up and down), and `TodayStore.add` trims only the ends of a title. Now in the plan's step 5.3, for both fields.
+- ⌘V works through this app's own Edit menu, so ⌘Q pressed while the popup has the keyboard would quit this app, not the one in front. Not tried.
+- Centring on the screen under the mouse was not checked with a second screen.
