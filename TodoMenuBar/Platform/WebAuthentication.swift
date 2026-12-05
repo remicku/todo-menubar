@@ -12,9 +12,12 @@ extension WebAuthenticationSession {
     /// over that view's window, with no window to look up by hand.
     ///
     /// - The browser session is *ephemeral*: the sheet shares no cookies with
-    ///   Safari, so it asks for the password each time and never reuses a
-    ///   session that Safari holds for another account, such as the school
-    ///   one (§4.3, guard 3).
+    ///   the default browser, so it asks for the password each time and never
+    ///   reuses a session that the browser holds for another account, such as
+    ///   the school one (§4.3, guard 3). The default browser runs the sheet:
+    ///   Chrome then opens a window without its extensions, so a password
+    ///   manager that lives in one cannot fill the password (PLAN.md M21).
+    ///   Kept knowing it: a sign-in is rare.
     /// - `.customScheme` closes the sheet as soon as Microsoft redirects to
     ///   `<bundle identifier>://auth`. The scheme needs no entry in
     ///   `Info.plist`: the session catches the redirect itself.
