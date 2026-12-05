@@ -20,6 +20,8 @@ import SwiftUI
 /// after the popup closed (step 5.2).
 final class QuickAddController: NSObject, NSWindowDelegate {
     private let panel = QuickAddPanel()
+    /// The field's text and its focus, shared with the one `QuickAddView`.
+    private let model = QuickAddModel()
     /// Waits for the modifiers to be released, then gives the panel the
     /// keyboard. Cancelled when the popup closes first.
     private var keyboardHandover: Task<Void, Never>?
@@ -51,11 +53,17 @@ final class QuickAddController: NSObject, NSWindowDelegate {
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main else {
             return
         }
-        // A new SwiftUI view each time: the field starts empty, and the
-        // view's `onAppear` gives it the cursor.
-        let content = NSHostingView(rootView: QuickAddView())
-        panel.contentView = content
-        let size = content.fittingSize
+        // One view for the life of the app, made at the first opening; each
+        // opening empties its field. Not made in `init`: the controller is
+        // built while SwiftUI builds the app's scenes, and a hosting view
+        // made then stops the app ("setting value during update").
+        if !(panel.contentView is NSHostingView<QuickAddView>) {
+            let content = NSHostingView(rootView: QuickAddView(model: model))
+            panel.contentView = content
+            panel.setContentSize(content.fittingSize)
+        }
+        model.title = ""
+        let size = panel.frame.size
         // `visibleFrame` leaves out the menu bar and the Dock. Whole points,
         // so that the text is not drawn between pixels.
         let area = screen.visibleFrame
@@ -79,12 +87,12 @@ final class QuickAddController: NSObject, NSWindowDelegate {
             } catch {
                 return // The popup closed meanwhile.
             }
-            self?.takeKeyboard()
+            await self?.takeKeyboard()
         }
     }
 
     /// Closes the popup; the app that was in front gets the keyboard back.
-    /// The view stays in the panel until the next `show()` replaces it.
+    /// The view stays in the panel: the next opening empties its field.
     func close() {
         keyboardHandover?.cancel()
         guard panel.isVisible else { return }
@@ -92,11 +100,15 @@ final class QuickAddController: NSObject, NSWindowDelegate {
         Self.logger.debug("quick add closed")
     }
 
-    /// Makes the panel the key window: what is typed goes to its field. The
-    /// app stays inactive (`.nonactivatingPanel`).
-    private func takeKeyboard() {
+    /// Makes the panel the key window, then puts the cursor in the field:
+    /// what is typed goes there. The app stays inactive
+    /// (`.nonactivatingPanel`).
+    private func takeKeyboard() async {
         guard panel.isVisible else { return }
         panel.makeKey()
+        model.focusRequests += 1
+        // The view applies the request at its next update.
+        await Task.yield()
         // The field's text is edited by the window's shared "field editor",
         // an `NSTextView`: when it is the first responder, typing goes to
         // the field.

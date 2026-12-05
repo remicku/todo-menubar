@@ -1,4 +1,18 @@
+import Observation
 import SwiftUI
+
+/// What the quick-add popup shows, kept by `QuickAddController` for the life
+/// of the app: the popup has one view, made once, and the controller resets
+/// it at each opening.
+@Observable
+final class QuickAddModel {
+    /// The text of the field.
+    var title = ""
+    /// Goes up by one each time the popup takes the keyboard: the view then
+    /// puts the cursor in the field. A count rather than a flag, so that
+    /// each request is a change the view sees.
+    var focusRequests = 0
+}
 
 /// The content of the quick-add popup (PLAN.md §3.2): a large field, and
 /// under it what Return and Esc do.
@@ -7,9 +21,9 @@ import SwiftUI
 /// yet. Step 5.3 makes Return add the task to My Day, shows "Added", and
 /// replaces the field with "Sign in from Settings" while signed out.
 struct QuickAddView: View {
-    @State private var title = ""
-    /// Whether the field has the keyboard: set when the popup appears, so
-    /// that typing goes to the field at once.
+    /// `@Bindable` gives the field a binding to the model's `title`.
+    @Bindable var model: QuickAddModel
+    /// Whether the field has the keyboard.
     @FocusState private var isFocused: Bool
 
     /// About the width of Spotlight's field (§3.2).
@@ -24,7 +38,7 @@ struct QuickAddView: View {
                     .accessibilityHidden(true)
                 // `prompt` is the grey text shown while the field is empty;
                 // the label is what VoiceOver reads (PLAN.md P18).
-                TextField(text: $title, prompt: Text("New task for today…", comment: "Placeholder of the quick-add field, which a keyboard shortcut opens from any app. The task goes to My Day.")) {
+                TextField(text: $model.title, prompt: Text("New task for today…", comment: "Placeholder of the quick-add field, which a keyboard shortcut opens from any app. The task goes to My Day.")) {
                     Text("New task for today…", comment: "Placeholder of the quick-add field, which a keyboard shortcut opens from any app. The task goes to My Day.")
                 }
                 .textFieldStyle(.plain)
@@ -56,9 +70,12 @@ struct QuickAddView: View {
         // Liquid Glass, the material of macOS 26 and later, as Spotlight's
         // field has: it blurs what lies behind the window.
         .glassEffect(.regular, in: .rect(cornerRadius: 20))
-        // The view is made again each time the popup shows
-        // (`QuickAddController`), so this runs at each opening.
-        .onAppear { isFocused = true }
+        // Set once the panel has the keyboard. Focus asked for earlier, or
+        // in a new view at each opening, held only the first time: from the
+        // second opening on, the window itself kept the keyboard (step 5.2).
+        .onChange(of: model.focusRequests) {
+            isFocused = true
+        }
     }
 }
 
@@ -79,6 +96,6 @@ private struct KeyHint<Label: View>: View {
 }
 
 #Preview {
-    QuickAddView()
+    QuickAddView(model: QuickAddModel())
         .padding()
 }
