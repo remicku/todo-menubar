@@ -1109,3 +1109,40 @@ The owner checked by hand, three builds in a row. The first: from Safari and fro
 - Step 5.3: a pasted text keeps its line breaks in the field (the owner pasted ten lines: the field scrolled sideways, not up and down), and `TodayStore.add` trims only the ends of a title. Now in the plan's step 5.3, for both fields.
 - ⌘V works through this app's own Edit menu, so ⌘Q pressed while the popup has the keyboard would quit this app, not the one in front. Not tried.
 - Centring on the screen under the mouse was not checked with a second screen.
+
+## 2026-12-05 — Step 5.3, wire the quick-add popup (Claude Code, Claude Opus 5.5)
+
+**Done.** Return in the popup calls `TodayStore.add(title:)`, as the panel's field does; "Added" takes the field's place for 300 ms, its check mark turned green with a bounce, then the popup closes. Signed out, "Sign in from Settings" takes the field's place; without a client ID, the panel's "No client ID configured. See the README." (`NotConfiguredText`). `QuickAddModel` says which (`content`), reading `AccountStore`, so the popup follows a sign-in or a sign-out without being reopened; `QuickAddController` takes the stores, adds, and closes after "Added"; `QuickAddPanel` turns Esc into `cancelOperation(_:)` when no field has the keyboard; `AppEnvironment` builds the controller once the stores exist. In `TodoCore`, `TodayStore.add` makes the title one line (`taskTitle(from:)`), for both fields. Two strings with their French from §3.5: "Added" ("Ajouté"), "Sign in from Settings" ("Connectez-vous dans les réglages"). One parameterized test with seven cases in `TodayStoreTests`; 338 tests in all.
+
+Verified: `make build` (no compiler warning; the build after the French left the catalog as written), `make test`, `make check`, `make check-signing` (entitlements unchanged, no profile). The new test fails with the old trimming (a scratch copy of the package). A harness in the session's scratch folder (deleted afterwards: the popup's three files and `NotConfiguredText` compiled with the app target's settings, P22, against `TodoCore`, in an agent app bundle launched in the background, keys sent to the panel in-process with `sendEvent`, so no permission and nothing typed into other apps) passed 26 checks, three runs in a row on the final code: the task is queued with its title, the popup stays while "Added" shows, a second Return adds nothing, it closes by itself; the next opening is empty with the cursor in the field, four openings in a row; a blank Return adds nothing and keeps the cursor; a pasted text with line breaks gives one title; Esc during "Added" closes at once; a draft dropped with Esc is gone at the next opening; the shortcut pressed twice during "Added" leaves the popup open; signed out and without a client ID, no field has the keyboard, Return adds nothing, Esc closes. Drawn off-screen in English and French, the popup is 130 pt high in all five states (field, typed, "Added", signed out, not configured), each message on one line. One earlier run lost the popup once in the "shortcut twice" check, and fourteen runs after it did not: most likely the panel lost the keyboard to something outside the harness.
+
+The owner checked by hand, and everything worked. Shortcut, title, Return: "Added" with the green check mark and its bounce, under a second, then the popup closed, and the task reached the phone. With Wi-Fi off, the popup closed the same way; once Wi-Fi was back, the task reached the phone within 2 or 3 seconds without the panel being opened (the network's return wakes the engine, `SystemTriggers`). A title typed then dropped with Esc was gone at the next opening. The signed-out popup was not checked by hand (open points).
+
+**Where reality differed from the plan** (`PLAN.md` M19, M20, §3.2 and step 5.3 corrected):
+
+- *Without a field, Esc did nothing.* Signed out, the panel itself is first responder, and `NSWindow` only beeps at a key nobody takes (tried in a scratch program before writing the code). The panel's `keyDown(with:)` now asks the system's key bindings (`interpretKeyEvents`), which turn Esc and ⌘. into `cancelOperation(_:)`.
+- *A title dropped with Esc came back.* The harness typed "draft", pressed Esc, and found "draft" in the field at the next opening, though `title` had been emptied at closing: a SwiftUI field being edited keeps its text when its binding changes while its window is ordered out. Closing now ends the editing first (`makeFirstResponder(nil)`); the focus request of step 5.2 still puts the cursor back at each opening.
+- *Captures inside the glass miss colours* (M20): the green and grey check marks, and any text colour, cannot be checked off-screen. On a plain background they are right; on screen is the owner's check.
+- *More files than listed*: the panel, `AppEnvironment`, the catalog, the comment of `AddTaskField`, and `TodayStore` with its test.
+
+**Choices.**
+
+- *The field stays in the layout, hidden, while a message takes its place* (`opacity` 0, disabled while signed out). The row, so the window, keeps its height in every state, and during "Added" the field keeps the keyboard, so the next opening is the path step 5.2 checked. Messages are one line and shrink rather than wrap.
+- *The popup is emptied at closing*, after the editing ends, while it is off screen: emptied at opening, as step 5.2 did, it also passed the harness, but the reset then happens as the window comes on screen, and the last title or "Added" could show for a frame.
+- *Signed out means not `.signedIn`*, a sign-in under way included: the same rule as the panel's field.
+- *No client ID gets its own sentence*, the panel's, rather than "Sign in from Settings": the settings would then offer no way to sign in.
+- *The line-break rule is in `TodoCore`*, in `TodayStore.add`, so it holds for both fields and is tested: each line break, with the spaces and tabs around it, becomes one space; blank lines go; spaces inside a line stay as typed.
+- *A blank Return does nothing* and keeps the cursor, as in the panel. A second Return during "Added" adds nothing.
+- *The check mark is green and bounces during "Added"* (`symbolEffect(.bounce)`): the "✓" of "Added ✓" in §3.2, without a second symbol. It is grey while signed out. The hints stay during "Added", so the row under the field does not move; signed out, only "esc Cancel" remains.
+
+**Considered and rejected.**
+
+- *Removing the field while a message shows* (`if`/`else`): the window would change size between states, and each sign-in or "Added" would give a new field whose focus step 5.2 never checked.
+- *Matching Esc by key code in `keyDown`*: the key bindings are the system's own answer, and cover ⌘. as well.
+- *"Sign in from Settings" as a button that opens the settings*: the plan asks for text, and opening the settings from a non-activating panel's hosting view (`openWindow`, the activation policy) is untried.
+
+**Open points.**
+
+- The colours inside the glass (green check mark, grey "Sign in from Settings") are checked by eye only (M20).
+- The signed-out popup was checked in the harness only: by hand it costs a Sign Out, which drops the snapshot and the changes not sent, and a sign-in with the password.
+- Still open from step 5.2: ⌘Q while the popup has the keyboard quits this app; a second screen.
