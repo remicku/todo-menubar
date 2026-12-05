@@ -18,8 +18,9 @@ final class AppEnvironment {
     /// with `account`. The sync engine asks it; step 6.3 gives it the
     /// "Include tasks due today" setting.
     let provider: MyDayFeedProvider?
-    /// Today's tasks as the panel shows them, starting with the snapshot the
-    /// last session saved. `nil` with `account`.
+    /// Today's tasks as the panel shows them, starting with the snapshot and
+    /// the changes not sent that the last session saved. `nil` with
+    /// `account`.
     let today: TodayStore?
     /// Keeps `today` fresh while someone is signed in (§4.5), and sends the
     /// ticks and the new tasks the panel queues in `today` (§4.6). `nil`
@@ -40,9 +41,10 @@ final class AppEnvironment {
             return
         }
         // Read now, synchronously, so that the panel has content the first
-        // time it opens (§4.5).
+        // time it opens (§4.5), with the changes a quit left unsent (§4.6).
         let today = TodayStore(
-            cache: SnapshotStore(directory: Self.cacheDirectory),
+            cache: SnapshotStore(directory: Self.dataDirectory),
+            outbox: Outbox(directory: Self.dataDirectory),
             today: LocalDay(date: .now, calendar: .current)
         )
         self.today = today
@@ -54,7 +56,8 @@ final class AppEnvironment {
         // The item's service is the bundle identifier (decision 22).
         let store = KeychainTokenStore(service: AppConfig.bundleIdentifier)
         let tokens = AccessTokenProvider(client: client, store: store)
-        // Signing out deletes the cached tasks too (§4.3).
+        // Signing out deletes the cached tasks and the changes not sent too
+        // (§4.3).
         let account = AccountStore(client: client, tokens: tokens, store: store) {
             today.forget()
         }
@@ -112,13 +115,13 @@ final class AppEnvironment {
         Task { await sync.setPanelVisible(visible) }
     }
 
-    /// Where the app keeps `snapshot.json`: a folder named after the bundle
-    /// identifier in Application Support, Apple's usual place for an app's
-    /// own files. The sandbox already puts Application Support inside the
-    /// app's container (`~/Library/Containers/<bundle identifier>/…`); the
-    /// folder keeps the files in their place if the sandbox is ever turned
-    /// off (decision 13).
-    private static var cacheDirectory: URL {
+    /// Where the app keeps `snapshot.json` and `outbox.json`: a folder named
+    /// after the bundle identifier in Application Support, Apple's usual
+    /// place for an app's own files. The sandbox already puts Application
+    /// Support inside the app's container
+    /// (`~/Library/Containers/<bundle identifier>/…`); the folder keeps the
+    /// files in their place if the sandbox is ever turned off (decision 13).
+    private static var dataDirectory: URL {
         URL.applicationSupportDirectory.appending(path: AppConfig.bundleIdentifier, directoryHint: .isDirectory)
     }
 }

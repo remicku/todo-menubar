@@ -77,6 +77,17 @@
         }
       }
     },
+    "A change older than 24 hours could not be sent" : {
+      "comment" : "Notice above the tasks: a change made in the panel (a tick, a new task) could not reach Microsoft within 24 hours, and the app gave it up.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une modification de plus de 24 h n’a pas pu être envoyée"
+          }
+        }
+      }
+    },
     "Account" : {
       "localizations" : {
         "fr" : {

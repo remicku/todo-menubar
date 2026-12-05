@@ -238,6 +238,77 @@ struct GraphAPITests {
         #expect(requests.last?.url.path(percentEncoded: true) == "/v1.0/me/todo/lists/fake-id-0001%3D%3D/tasks")
     }
 
+    // MARK: Looking for a created task (step 4.4)
+
+    @Test("Looking for a created task reads every open task of the default list, page after page, and takes the one with that title made since")
+    func findTask() async throws {
+        let harness = Harness([
+            try tokenAnswer(),
+            try .json(200, ["value": [
+                ["id": "fake-id-0002", "displayName": "List 2", "wellknownListName": "none"],
+                ["id": "fake-id-0001==", "displayName": "Tâches", "wellknownListName": "defaultList"],
+            ]]),
+            // A page of M0 with its next-page link: five older tasks.
+            try fixtureResponse("graph_tasks_open"),
+            try .json(200, ["value": [
+                // Made before, or with another title, or with no date.
+                ["id": "fake-id-0050", "title": "Task 9", "status": "notStarted", "createdDateTime": "2026-11-15T07:59:59.9999999Z"],
+                ["id": "fake-id-0051", "title": "Task 10", "status": "notStarted", "createdDateTime": "2026-11-15T08:00:30Z"],
+                ["id": "fake-id-0052", "title": "Task 9", "status": "notStarted"],
+                ["id": "fake-id-0053", "title": "Task 9", "status": "notStarted", "createdDateTime": "2026-11-15T08:00:00.5Z"],
+            ]]),
+        ])
+        let writer: any TaskWriter = harness.graph
+
+        let found = try await writer.findTask(title: "Task 9", createdSince: try instant("2026-11-15T08:00:00Z"))
+
+        #expect(found == TaskAddress(taskID: "fake-id-0053", listID: "fake-id-0001=="))
+        let requests = await harness.graphRequests()
+        #expect(requests.map(\.method) == [.get, .get, .get])
+        let first = requests[1]
+        #expect(first.url.path(percentEncoded: true) == "/v1.0/me/todo/lists/fake-id-0001%3D%3D/tasks")
+        let query = URLComponents(url: first.url, resolvingAgainstBaseURL: false)?.queryItems
+        #expect(query == [URLQueryItem(name: "$filter", value: "status ne 'completed'")])
+    }
+
+    @Test("No open task with that title made since: none found", arguments: ["Task 3", "Task 99"])
+    func findTaskNone(title: String) async throws {
+        let harness = Harness([
+            try tokenAnswer(),
+            try fixtureResponse("graph_lists"),
+            // "Task 3" is there, made in September 2026.
+            try fixtureResponse("graph_tasks_open"),
+            try .json(200, ["value": []]),
+        ])
+        let writer: any TaskWriter = harness.graph
+
+        let found = try await writer.findTask(title: title, createdSince: try instant("2026-11-15T08:00:00Z"))
+
+        #expect(found == nil)
+        // The same task is found from an earlier date.
+        if title == "Task 3" {
+            let again = Harness([
+                try tokenAnswer(),
+                try fixtureResponse("graph_lists"),
+                try fixtureResponse("graph_tasks_open"),
+                try .json(200, ["value": []]),
+            ])
+            let earlier: any TaskWriter = again.graph
+            #expect(try await earlier.findTask(title: title, createdSince: try instant("2026-09-17T17:43:25Z")) != nil)
+        }
+    }
+
+    @Test("Without a default list, nothing is looked for")
+    func findTaskWithoutDefaultList() async throws {
+        let harness = Harness([try tokenAnswer(), try .json(200, ["value": [list(2)]])])
+        let writer: any TaskWriter = harness.graph
+
+        await #expect(throws: APIError.invalidResponse) {
+            try await writer.findTask(title: "Task 9", createdSince: .now)
+        }
+        #expect(await harness.graphRequests().map(\.method) == [.get])
+    }
+
     @Test("Without a default list, nothing is created")
     func createWithoutDefaultList() async throws {
         let harness = Harness([try tokenAnswer(), try .json(200, ["value": [list(2)]])])

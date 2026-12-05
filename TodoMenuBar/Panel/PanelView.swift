@@ -6,6 +6,7 @@ import TodoCore
 /// The header (My Day, how many tasks remain, today's date), today's tasks,
 /// the field that adds a task, and the bottom bar ("Open To Do", the sync
 /// indicator, the gear). A click on a checkbox ticks or unticks the task.
+/// Above the tasks, a notice while changes older than 24 hours were given up.
 /// Signed out, the list area says how to sign in instead, and there is no
 /// add field.
 struct PanelView: View {
@@ -44,6 +45,10 @@ struct PanelView: View {
         VStack(spacing: 0) {
             header
             Divider()
+            if let store = signedInStore, store.hasExpiredChanges {
+                ExpiredChangesNotice()
+                Divider()
+            }
             content
                 .frame(maxWidth: .infinity)
             Divider()
@@ -56,6 +61,11 @@ struct PanelView: View {
             bottomBar
         }
         .frame(width: 340)
+        // The panel's content disappears each time the panel closes (PLAN.md
+        // M18): a notice of changes given up has been seen by then.
+        .onDisappear {
+            store?.acknowledgeExpiredChanges()
+        }
     }
 
     /// The store, when someone is signed in: the only time it has tasks.

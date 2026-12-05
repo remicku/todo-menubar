@@ -18,8 +18,17 @@ public protocol TaskWriter: Sendable {
     /// returns where it is.
     ///
     /// - Throws: what `AuthorizedClient` throws. Not safe to call again after
-    ///   a timeout: the task may exist already (step 4.4 looks first).
+    ///   a failure that `RetryPolicy.mayHaveBeenApplied(_:)` cannot rule
+    ///   out: the task may exist already, and `findTask` looks for it.
     func createTask(title: String) async throws -> TaskAddress
+
+    /// The open task of the default list titled exactly `title` and created
+    /// at `since` or later, if there is one: the task an earlier
+    /// `createTask(title:)` may have made without the app learning it
+    /// (§4.6). The first one found, if several are.
+    ///
+    /// - Throws: what `AuthorizedClient` throws.
+    func findTask(title: String, createdSince since: Date) async throws -> TaskAddress?
 }
 
 extension GraphAPI: TaskWriter {
@@ -29,5 +38,18 @@ extension GraphAPI: TaskWriter {
     public func createTask(title: String) async throws -> TaskAddress {
         let task = try await createTask(title: title, listID: defaultListID())
         return TaskAddress(taskID: task.id, listID: task.listID)
+    }
+
+    /// The lists, for the default list's ID, then every open task of that
+    /// list, compared here: Graph's filter on the status is the one M0
+    /// checked (G10), and a filter on the title or on the creation date
+    /// was not tried. A task Graph sent no creation date for never matches:
+    /// the app cannot tell that it is recent.
+    public func findTask(title: String, createdSince since: Date) async throws -> TaskAddress? {
+        let listID = try await defaultListID()
+        let task = try await openTasks(listID: listID).first { task in
+            task.title == title && task.createdAt.map { $0 >= since } == true
+        }
+        return task.map { TaskAddress(taskID: $0.id, listID: $0.listID) }
     }
 }

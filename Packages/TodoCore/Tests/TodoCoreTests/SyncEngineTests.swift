@@ -25,20 +25,31 @@ struct SyncEngineTests {
         let provider: FakeTodayProvider
         let writer: FakeTaskWriter
         let myDay = FakeMyDayService()
-        let folder = TemporaryDirectory()
+        let folder: TemporaryDirectory
         let signedIn = SignedInFlag()
         let store: TodayStore
         let engine: SyncEngine
 
+        /// - Parameter earlier: a harness whose app has quit: this one stands
+        ///   for the next launch, with the files it left (`snapshot.json`,
+        ///   `outbox.json`) and the same Graph (`writer`, whose script
+        ///   `writes` then does not set). Its clock starts at `start` again.
         init(
             _ script: [FakeTodayProvider.Answer] = [],
             fallback: FakeTodayProvider.Answer = .snapshots(1),
-            writes: [FakeTaskWriter.Answer] = []
+            writes: [FakeTaskWriter.Answer] = [],
+            relaunching earlier: Harness? = nil
         ) {
             provider = FakeTodayProvider(script, fallback: fallback)
-            writer = FakeTaskWriter(writes)
+            writer = earlier?.writer ?? FakeTaskWriter(writes)
+            folder = earlier?.folder ?? TemporaryDirectory()
             let clock = clock
-            store = TodayStore(cache: SnapshotStore(directory: folder.url), today: Self.today, now: { clock.date })
+            store = TodayStore(
+                cache: SnapshotStore(directory: folder.url),
+                outbox: Outbox(directory: folder.url),
+                today: Self.today,
+                now: { clock.date }
+            )
             let signedIn = signedIn
             engine = SyncEngine(
                 provider: provider,
@@ -913,6 +924,178 @@ struct SyncEngineTests {
         #expect(await harness.myDay.writes.first?.taskID == "server-1")
         #expect(await eventually { harness.store.settled.count == 1 })
     }
+
+    // MARK: Outbox, ambiguous creates, 24 hours (§4.6, step 4.4)
+
+    @Test("Changes not sent when the app quits show at the next launch, and are sent then")
+    func outboxAcrossQuit() async {
+        let first = await withTasks(writes: [.fail(URLError(.notConnectedToInternet))])
+        first.store.setCompleted(true, for: sampleTask("open-1"))
+        await first.writeFailed(1)
+        // Queued behind the tick, which waits for the network.
+        first.store.add(title: "Task 9")
+        await first.engine.stop()
+
+        let second = Harness(relaunching: first)
+        second.provider.setTasks([sampleTask("open-2"), sampleTask("open-1", completed: true)])
+        // At once, from the two files, before any refresh.
+        #expect(second.store.completedTasks.map(\.id) == ["open-1"])
+        #expect(second.store.openTasks.map(\.title) == ["Task 9", "open-2"])
+        await second.started()
+
+        #expect(await eventually { await second.myDay.writes.count == 1 })
+        #expect(second.writer.writes == [.init(isCompleted: true, taskID: "open-1"), .init(isCompleted: true, taskID: "open-1")])
+        #expect(second.writer.creates == ["Task 9"])
+        #expect(await eventually { second.store.settled.count == 2 })
+        // Answered for good: nothing left in the outbox, and no file.
+        #expect(!second.folder.fileNames.contains("outbox.json"))
+    }
+
+    @Test("A task added offline, then the app quit: at the next launch it is created once, with no search")
+    func addOfflineThenQuit() async {
+        let first = Harness(writes: [.fail(URLError(.notConnectedToInternet))])
+        await first.started()
+        first.store.add(title: "Task 9")
+        await first.createFailed(1)
+        // The request never reached Graph: nothing to look for later.
+        #expect(Outbox(directory: first.folder.url).load().map(\.maybeCreatedSince) == [nil])
+        await first.engine.stop()
+
+        let second = Harness(relaunching: first)
+        await second.started()
+
+        #expect(await eventually { await second.myDay.writes.count == 1 })
+        #expect(second.writer.serverTasks == [FakeTaskWriter.created(2)])
+        #expect(second.writer.lookups.isEmpty)
+        #expect(await second.myDay.writes.first?.taskID == "server-2")
+    }
+
+    @Test("A create whose answer was lost after Graph made the task: the next try finds it and does not create another")
+    func lostAnswerFound() async {
+        let harness = Harness(writes: [.appliedThenFail(URLError(.timedOut))])
+        await harness.started()
+
+        harness.store.add(title: "Task 9")
+        await harness.createFailed(1)
+        #expect(harness.store.queued.first?.maybeCreatedSince == Harness.start)
+        harness.clock.advance(by: .seconds(2))
+
+        #expect(await eventually { await harness.myDay.writes.count == 1 })
+        // Asked from a minute before the request: room for the clocks.
+        #expect(harness.writer.lookups == [.init(title: "Task 9", since: harness.at(-60))])
+        #expect(harness.writer.creates == ["Task 9"])
+        #expect(harness.writer.serverTasks == [FakeTaskWriter.created(1)])
+        #expect(await harness.myDay.writes.first?.taskID == "server-1")
+        #expect(await eventually { harness.store.settled.count == 1 })
+        #expect(harness.store.openTasks.map(\.id) == ["server-1"])
+    }
+
+    @Test("A create whose answer was lost before Graph made it is created on the next try; every search starts at the first request")
+    func lostAnswerAbsent() async {
+        let harness = Harness(writes: [
+            .fail(URLError(.timedOut)),
+            // The second try: the search finds nothing, the create fails again.
+            .ok, .fail(APIError.status(504)),
+        ])
+        await harness.started()
+
+        harness.store.add(title: "Task 9")
+        await harness.createFailed(1)
+        harness.clock.advance(by: .seconds(2))
+        await harness.createFailed(2)
+        harness.clock.advance(by: .seconds(5))
+
+        #expect(await eventually { await harness.myDay.writes.count == 1 })
+        #expect(harness.writer.lookups == [
+            .init(title: "Task 9", since: harness.at(-60)),
+            .init(title: "Task 9", since: harness.at(-60)),
+        ])
+        #expect(harness.writer.creates.count == 3)
+        #expect(harness.writer.serverTasks == [FakeTaskWriter.created(3)])
+        #expect(await harness.myDay.writes.first?.taskID == "server-3")
+    }
+
+    @Test("When the search fails, nothing is created: the search is tried again")
+    func lookupFails() async {
+        let harness = Harness(writes: [
+            .appliedThenFail(URLError(.networkConnectionLost)),
+            .fail(URLError(.timedOut)),
+        ])
+        await harness.started()
+
+        harness.store.add(title: "Task 9")
+        await harness.createFailed(1)
+        harness.clock.advance(by: .seconds(2))
+        #expect(await eventually { harness.writer.lookups.count == 1 })
+        #expect(await eventually { await harness.engine.isWaitingToWrite })
+        #expect(harness.writer.creates.count == 1)
+        harness.clock.advance(by: .seconds(5))
+
+        #expect(await eventually { await harness.myDay.writes.count == 1 })
+        #expect(harness.writer.lookups.count == 2)
+        #expect(harness.writer.creates == ["Task 9"])
+        #expect(await harness.myDay.writes.first?.taskID == "server-1")
+    }
+
+    @Test("The app quit while a create was out: the outbox says so, and the next launch finds the task instead of creating it again")
+    func quitDuringCreate() async {
+        let first = Harness(writes: [.hold])
+        await first.started()
+        first.store.add(title: "Task 9")
+        #expect(await eventually { first.writer.heldCount == 1 })
+        // Written before the request left.
+        #expect(Outbox(directory: first.folder.url).load().map(\.maybeCreatedSince) == [Harness.start])
+
+        // The app is gone; Graph makes the task all the same.
+        await first.engine.stop()
+        first.writer.release(with: .appliedThenFail(URLError(.cancelled)))
+        await giveWay()
+
+        let second = Harness(relaunching: first)
+        await second.started()
+
+        #expect(await eventually { await second.myDay.writes.count == 1 })
+        #expect(second.writer.creates == ["Task 9"])
+        #expect(second.writer.lookups == [.init(title: "Task 9", since: second.at(-60))])
+        #expect(await second.myDay.writes.first?.taskID == "server-1")
+        #expect(await eventually { second.store.settled.count == 1 })
+        #expect(!second.folder.fileNames.contains("outbox.json"))
+    }
+
+    @Test("A change 24 hours old is dropped unsent, and the panel is told; one a second younger goes")
+    func olderThanADay() async throws {
+        let earlier = Harness()
+        let day: TimeInterval = 24 * 3600
+        try Outbox(directory: earlier.folder.url).save([
+            PendingOperation(.complete(taskID: "open-1", listID: "fake-id-0001"), at: Harness.start.addingTimeInterval(-day)),
+            PendingOperation(.complete(taskID: "open-2", listID: "fake-id-0001"), at: Harness.start.addingTimeInterval(-day + 1)),
+        ])
+        let harness = Harness(relaunching: earlier)
+        harness.provider.setTasks([sampleTask("open-1"), sampleTask("open-2")])
+        #expect(!harness.store.hasExpiredChanges)
+
+        await harness.started()
+
+        #expect(await eventually { harness.store.settled.count == 1 })
+        #expect(harness.writer.writes == [.init(isCompleted: true, taskID: "open-2")])
+        #expect(harness.store.hasExpiredChanges)
+        #expect(harness.store.openTasks.map(\.id) == ["open-1"])
+        #expect(!harness.folder.fileNames.contains("outbox.json"))
+    }
+
+    @Test("A change that keeps failing for 24 hours is given up at its next try")
+    func failingForADay() async {
+        let harness = await withTasks(writes: [.fail(URLError(.notConnectedToInternet))])
+        harness.store.setCompleted(true, for: sampleTask("open-1"))
+        await harness.writeFailed(1)
+
+        harness.clock.advance(by: .seconds(24 * 3600))
+
+        #expect(await eventually { harness.store.hasExpiredChanges })
+        #expect(harness.writer.writes.count == 1)
+        #expect(harness.store.queued.isEmpty && harness.store.sending == nil)
+        #expect(harness.store.openTasks.map(\.id) == ["open-1", "open-2"])
+    }
 }
 
 extension SyncEngineTests.Harness {
@@ -922,6 +1105,13 @@ extension SyncEngineTests.Harness {
     func writeFailed(_ count: Int) async {
         #expect(await eventually { writer.writes.count == count }, "write \(count)")
         #expect(await eventually { await engine.isWaitingToWrite }, "wait after write \(count)")
+    }
+
+    /// The same for creates: the `count`-th create has been asked for, and
+    /// the next try waits.
+    func createFailed(_ count: Int) async {
+        #expect(await eventually { writer.creates.count == count }, "create \(count)")
+        #expect(await eventually { await engine.isWaitingToWrite }, "wait after create \(count)")
     }
 
     /// Moves the clock forward, and checks that no write comes of it.
