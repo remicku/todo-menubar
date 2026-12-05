@@ -2,7 +2,7 @@
 
 Planning date: 2026-11-14. Machine checked that day: macOS 27.2.1, Xcode 27.2, Swift 6.4.2, Apple Silicon.
 Planner: Claude Fable 5.2. Implementer: Claude Fable 5.2 for M0, then Claude Opus, one step per session (see `CLAUDE.md`).
-Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A. Corrected on 2026-12-02 in step 1.1 with how Xcode 27.2 really creates a project (P3, P15, §5B), in step 1.2 with how it links a local package (P17, B10), in step 1.3 with the icon's SVG (§3.4, M14) and what the panel does (M6, M15), in step 1.4 with how the settings window behaves and looks (M16, §3.3), in step 1.5 with what `xcodebuild` does to the string catalog (P6, P18, §4.8), in step 2.1 with Microsoft's rules for token requests (A8 to A10) and a compiler crash (P19), in step 2.2 with how the keychain treats the app (M17, C1), in step 2.4 with SwiftUI's sign-in sheet (§4.3), in step 3.1 with how Foundation reads Microsoft's dates (P20) and the fields of `TodoTask`, in step 3.2 with how it reads HTTP dates and header names (P21) and who waits after a `Retry-After` (§4.5), in step 3.3 with the error bodies of Substrate (S9), in step 3.4 with how a refresh hands over the tasks due today (§4.4), in step 3.5 with who keeps the snapshot cache and when it is deleted (§4.2, §4.3, §4.5), in step 3.6 with how the sync engine coalesces, waits and reports (§3.1, §4.5), in step 3.7 with what the panel shows (§3.1, §3.5), how the relative time reads (P7), how the app sees the panel open (M18) and what the Mac app misses (S12), in step 4.1 with what the overlay returns (§4.2, §4.6), in step 4.2 with when a confirmed write leaves the screen and what the provider keeps of it (§4.2, §4.4, §4.5, §4.6), and in step 4.3 with how a new task is sent and shown (§3.1, §4.2, §4.6, steps 4.3 and 6.2), the one call that writes the day and the order (S7) and where the panel puts the keyboard (M15). The icon was redrawn after step 1.3 on the To Do logo's proportions (§3.4).
+Corrected on 2026-11-15 with the results of M0 (`docs/spike-results.md`): Mode A. Corrected on 2026-12-02 in step 1.1 with how Xcode 27.2 really creates a project (P3, P15, §5B), in step 1.2 with how it links a local package (P17, B10), in step 1.3 with the icon's SVG (§3.4, M14) and what the panel does (M6, M15), in step 1.4 with how the settings window behaves and looks (M16, §3.3), in step 1.5 with what `xcodebuild` does to the string catalog (P6, P18, §4.8), in step 2.1 with Microsoft's rules for token requests (A8 to A10) and a compiler crash (P19), in step 2.2 with how the keychain treats the app (M17, C1), in step 2.4 with SwiftUI's sign-in sheet (§4.3), in step 3.1 with how Foundation reads Microsoft's dates (P20) and the fields of `TodoTask`, in step 3.2 with how it reads HTTP dates and header names (P21) and who waits after a `Retry-After` (§4.5), in step 3.3 with the error bodies of Substrate (S9), in step 3.4 with how a refresh hands over the tasks due today (§4.4), in step 3.5 with who keeps the snapshot cache and when it is deleted (§4.2, §4.3, §4.5), in step 3.6 with how the sync engine coalesces, waits and reports (§3.1, §4.5), in step 3.7 with what the panel shows (§3.1, §3.5), how the relative time reads (P7), how the app sees the panel open (M18) and what the Mac app misses (S12), in step 4.1 with what the overlay returns (§4.2, §4.6), in step 4.2 with when a confirmed write leaves the screen and what the provider keeps of it (§4.2, §4.4, §4.5, §4.6), and in step 4.3 with how a new task is sent and shown (§3.1, §4.2, §4.6, steps 4.3 and 6.2), the one call that writes the day and the order (S7) and where the panel puts the keyboard (M15), and in step 4.4 with who keeps the outbox (§4.2, §4.3), how a create whose answer was lost is found again and what happens to a change 24 hours old (§3.1, §4.6, §8). The icon was redrawn after step 1.3 on the To Do logo's proportions (§3.4).
 
 How to use this file: read §2 (decisions), validate the mockups in §3, do the manual setup in §5, then run the milestones in §6 in order. Tick each `- [ ]` when its acceptance criteria pass. Anything marked **[MANUAL]** needs you to click in Xcode or a web portal; everything else is done by the implementing model from the command line.
 
@@ -276,6 +276,8 @@ Other states of the list area:
 
 "Add your first task below." points to the add field, which is there whenever someone is signed in. Before the first snapshot after a sign-in, the area shows a spinner while the indicator says "Syncing…", unless a task was added meanwhile: it shows at once, alone.
 
+When the app gave up changes that could not reach Microsoft within 24 hours (§4.6), a line above the list says "⚠ A change older than 24 hours could not be sent" until the panel closes (step 4.4).
+
 One more state, seen only on a fresh clone: when no client ID is configured, the panel shows "No client ID configured. See the README." instead of the sign-in button.
 
 Sync indicator states (bottom bar): `● Synced 12 sec. ago` (green) · `◌ Syncing…` · `● Offline` (grey) · `● Error · retrying in 30 sec.` (orange) · `● Sign-in required` (red, click opens settings from step 4.5). The watchdog of §4.5 (`SyncStatus.stalled`) is orange too: `● Last sync: 12 min. ago`, the words of the settings, or `● Not synced yet` when nothing has worked since launch (chosen in step 3.7). The times count every second; a time within a second reads "now" ("Synced now", "Error · retrying now"). After a success, "Syncing…" shows only once a refresh has lasted a second: the poll every 15 s takes about 50 ms and would make it flash.
@@ -459,6 +461,7 @@ Local only, git-ignored: PLAN_PROMPT.md (the private brief), Config/Local.xcconf
  TodayStore   @MainActor @Observable
         │ visible = Overlay(pendingOps, on: snapshot): the tasks, and which are pending
         ├─ SnapshotStore (snapshot.json): read at launch, written at each snapshot
+        ├─ Outbox (outbox.json): the operations not answered, read at launch, written at each change
         ▼ the engine watches the queue of pending operations, takes them one by one
  SyncEngine   actor: one refresh at a time, one write at a time
    ├─ TodayProvider ──► MyDayFeedProvider ─► MyDayService ─► SubstrateAPI   (undocumented)
@@ -466,7 +469,6 @@ Local only, git-ignored: PLAN_PROMPT.md (the private brief), Config/Local.xcconf
    │                └► DueDateProvider ─────► DueTaskSweep ───────► GraphAPI (official)
    ├─ writes: complete / create ───────────────────────────► GraphAPI        (official)
    │          add to My Day ───────────► MyDayService ─────► SubstrateAPI   (undocumented)
-   ├─ Outbox (outbox.json)
    └─ AccessTokenProvider (actor) ─► OAuthClient ─► TokenStore (Keychain)
         ▼
  AuthorizedClient: bearer per API, host allow-list, one retry on 401 ─► RetryPolicy (classify, Retry-After)
@@ -493,7 +495,7 @@ If Microsoft breaks it, either write another `MyDayService` or let the app fall 
 - The client ID comes from the build: `Config/Local.xcconfig` → build setting `MS_CLIENT_ID` → `Info.plist` key `MSClientID` → `AppConfig`. When it is empty or still the placeholder, the app shows "No client ID configured" and sends nothing.
 - Scopes at sign-in: `openid profile offline_access https://graph.microsoft.com/Tasks.ReadWrite https://outlook.office.com/Tasks.ReadWrite`. One consent covers both APIs; access tokens are then requested per API with the refresh token (A3). Confirmed in M0 (E1, E2).
 - `ASWebAuthenticationSession` through SwiftUI's `WebAuthenticationSession` (the `webAuthenticationSession` environment action), with `.customScheme(<bundle identifier>)` and the `.ephemeral` browser session, presented over the settings window. No URL scheme entry is needed in `Info.plist`.
-- Storage: only the refresh token is persisted, as a generic-password item in the login keychain whose service is the bundle identifier (no access group, no data-protection keychain, so no entitlement). Access tokens live in memory. No token is ever written to a file, to `UserDefaults` or to a log. The account's username (`preferred_username`), shown in the settings, is kept in `UserDefaults` while signed in: it is not a secret, and the keychain item holds the token only. The tasks of the snapshot cache (§4.5) exist only while someone is signed in too: Sign Out deletes `snapshot.json` once the token is deleted, and so does a launch that finds no token (step 3.5).
+- Storage: only the refresh token is persisted, as a generic-password item in the login keychain whose service is the bundle identifier (no access group, no data-protection keychain, so no entitlement). Access tokens live in memory. No token is ever written to a file, to `UserDefaults` or to a log. The account's username (`preferred_username`), shown in the settings, is kept in `UserDefaults` while signed in: it is not a secret, and the keychain item holds the token only. The tasks of the snapshot cache (§4.5) exist only while someone is signed in too: Sign Out deletes `snapshot.json` and `outbox.json` once the token is deleted, and so does a launch that finds no token (steps 3.5, 4.4): changes not sent yet are dropped with the tasks.
 - `AccessTokenProvider` is an actor: it caches one access token per resource, refreshes 5 minutes before expiry, serializes refreshes, and always saves the rotated refresh token before returning.
 - **The school account can never be used**, by four independent guards:
   1. the app registration accepts personal accounts only;
@@ -526,6 +528,7 @@ If Microsoft breaks it, either write another `MyDayService` or let the app fall 
 ### 4.6 Writes, optimistic UI, offline, conflicts
 
 - Every user action becomes a `PendingOperation` (`complete`, `uncomplete`, `create`, `addToMyDay`) in the outbox, and the UI applies it at once through `Overlay(ops, on: snapshot)`, a pure function that also says which rows are pending. A refresh that lands while an operation is in flight cannot make the row flicker, because the overlay is re-applied on the new snapshot.
+- The outbox is `outbox.json`, next to `snapshot.json`, and `TodayStore` owns it as it owns the snapshot (step 4.4): the operations not answered yet, the one being sent first, saved on the main actor at each change and read back at launch, so a quit or a crash loses none. No file means nothing waits.
 - `TodayStore` holds the operations: queued, the one being sent, and those Microsoft has answered for good. An answered one stays applied until a refresh that **started after the answer** brings its snapshot: a refresh already under way may have read before the write, and dropping the operation at the answer would flicker the row back until the next refresh (step 4.2).
 - A change that undoes one still queued removes it instead of joining the queue: a tick and its untick made offline send nothing, and the server creates no occurrence of a recurring task (G16). Unless the snapshot changed meanwhile, so that removing it would not show what the person asked for: then both go.
 - Operations run one at a time, oldest first. The engine watches a count of the operations the panel added, not the queue itself: its own changes to the queue (taking one, putting one back) must not wake it again, or a refusal would retry in a loop.
@@ -537,11 +540,11 @@ If Microsoft breaks it, either write another `MyDayService` or let the app fall 
   | --- | --- |
   | 2xx | keep it on screen until a refresh started after the answer; schedule that refresh 1.5 s later |
   | no network, timeout, 408, 429, 5xx | keep, retry with the backoff of §4.5 counted apart, or `Retry-After`; a write that failed for lack of a network goes at once on network return or when a refresh works |
-  | timeout after the request was sent (create only) | look for a task with the same title created since the operation; retry only if absent |
+  | a create whose answer was lost: a timeout, a lost connection, a 5xx, an unreadable 2xx, the app quit or stopped while it was out (whatever `RetryPolicy.mayHaveBeenApplied` cannot rule out) | the outbox records the moment the `POST` leaves, before it leaves; the next try reads the open tasks of the default list (the filter of G10) and takes one with the same title created since a minute before that moment; it creates a task only if there is none (step 4.4) |
   | 401 | refresh the token once and retry; then "Sign-in required", operation kept; no timer: an event that refreshes, or a new change, tries again |
   | 404 on complete or uncomplete | task was deleted elsewhere, or moved to another list (G6): drop silently, refresh at once; the row stays as left until that refresh removes it |
   | other 4xx | drop, roll back the row, show the error on the row with "Retry" (the error from step 4.5) |
-  | older than 24 h | drop with a visible notice |
+  | older than 24 h when its turn comes | drop unsent, with the changes queued on a task never created; a notice above the list until the panel closes (§3.1) |
 
 - Conflicts: writes are single-field patches (`status`, `CommittedDay`), so two devices editing different fields never clash and the same field is last-writer-wins on the server. There is no local merge because there is no local mirror.
 - Recurring tasks: completing one makes the server create the next occurrence as a new task (G16). The completed one stays in the feed; the new one is not in My Day unless it is due today. What unchecking does afterwards is observed in step 4.2.
@@ -859,9 +862,9 @@ Learning notes: pure reducers, optimistic UI, state machines.
   - The empty state of §3.1 gets its second line, "Add your first task below." (`Panel/EmptyStates.swift`): the field it points to exists from this step.
   - a. Graph create in the default list. b. (Mode A) one Substrate `PATCH`: `CommittedDay` = today at send time, `PostponedDay` = null, `CommittedOrder` = top of My Day plus one hour (decision 27). §4.6 says how a retry, a refusal and a tick on the new task go. ("In Mode B, create with `dueDateTime` = today" was for the gate's Mode B, not taken; the fallback of step 6.2 does it at run time.)
   - Check: type a title, Return → row appears at once, field clears and keeps focus; the task is at the top of My Day on the phone within 10 s and in your default list. An empty or whitespace title does nothing. Two quick adds keep their order.
-- [ ] **4.4 Outbox.**
-  - Files: `Sync/Outbox.swift`, `Sync/SyncEngine.swift`, tests with a temporary directory and a fake API.
-  - `outbox.json`, the retry table of §4.6, the duplicate check for ambiguous creates, the 24 h limit.
+- [x] **4.4 Outbox.**
+  - Files: `Sync/Outbox.swift`, `Sync/PendingOperation.swift` (`Codable`, `maybeCreatedSince`), `Store/TodayStore.swift` (owns the file, like `snapshot.json`; the notice), `Sync/SyncEngine.swift`, `Sync/TaskWriter.swift` (`findTask`), `Net/GraphAPI.swift` (`openTasks(listID:)`), `Net/RetryPolicy.swift` (`mayHaveBeenApplied`), `Panel/ExpiredChangesNotice.swift`, `Panel/PanelView.swift`, `AppEnvironment.swift`, tests with a temporary directory and a fake API.
+  - `outbox.json`, the retry table of §4.6, the duplicate check for ambiguous creates, the 24 h limit and its notice (the rest of the table came with step 4.2).
   - Tests: every row of the §4.6 table; the outbox survives a restart; an ambiguous create that did reach the server is not sent twice.
   - Check: Wi-Fi off, add "offline test", quit the app, Wi-Fi on, relaunch → the task reaches the phone once, not twice.
 - [ ] **4.5 Errors on screen.**
@@ -974,7 +977,7 @@ Ranked by impact.
 | 4 | `MenuBarExtra` focus or keyboard bugs on macOS 27 | medium | Plan B in decision 7, one file |
 | 5 | The Personal Team certificate expires after a year and the app stops launching | certain | `make install` once a year (C3); `make check-signing` guards against an embedded profile |
 | 6 | A date mapping error puts a task on the wrong day near midnight or after travel | medium | `LocalDay` everywhere, explicit `date` on the feed, the due-day rules of decision 31 tested on the M0 fixtures |
-| 7 | A task is created twice after an ambiguous timeout | low | duplicate check before retrying a create |
+| 7 | A task is created twice after an ambiguous timeout | low | the moment of the `POST` is saved before it leaves, and the default list is searched before any retry (step 4.4); a task the server makes after that search, from a request it got late, is not caught |
 | 8 | Exchange throttles requests | low | serial requests, two at a time for the due-today sweep only (decision 29), `Retry-After`, 60 s background cadence for the feed and 5 minutes for the sweep |
 | 9 | KeyboardShortcuts lags behind Swift 6.4 or macOS 27 | low | Carbon fallback in 5.1 |
 | 10 | The sandbox blocks the auth sheet (the keychain works with it: M17) | low | turn the sandbox off (decision 13) |
