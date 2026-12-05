@@ -1163,3 +1163,43 @@ The owner checked by hand, and everything worked. Shortcut, title, Return: "Adde
 - *The shared session*, which would use the Chrome profile and might bring Dashlane (not tried). It adds a macOS alert at each sign-in, and may offer a school account that Chrome holds, which the three other guards would refuse. To try if a sign-in ever becomes frequent: one word in `Platform/WebAuthentication.swift`.
 - *A tab in the usual browser*: the app's scheme registered with macOS (a project change), Chrome asking "Open …?", the tab left open, and any app can register the same scheme.
 - *Work accounts*, above. For them, the realistic path would be the official fallback of step 6.2 alone, in an app with a verified publisher and downloadable builds (§9, item 12): another product.
+
+## 2026-12-06 — Step 6.1, keyboard navigation (Claude Code, Claude Opus 5.5)
+
+**Done.** The panel's list takes the keyboard: ↑ and ↓ move a selection, Space ticks or unticks the selected task, or opens or closes "Completed" from its title, Tab and Shift-Tab go between the list and the add field, Esc closes the panel. In the app: `PanelView` (the selection, `@FocusState`, `.onKeyPress` on the list's scroll view, `ScrollViewReader`, `PanelRow`, a debug log line when the list gets or loses the keyboard), `TaskRow` (`isSelected`, `selectionHighlight`, the VoiceOver trait "selected"), `CompletedSection` (its title is a row of the selection). In `TodoCore`: `Store/RowSelection.swift`, two pure functions, `move` and `keep`, and 13 tests; 351 tests in all. No new string.
+
+Verified: `make build` (no compiler warning, catalog unchanged), `make test`, `make check`, `make check-signing` (entitlements unchanged). Eight bugs were put in `RowSelection` one at a time, in a scratch copy of the package, and each made a test fail: wrapping at the bottom, at the top; ↑ from nothing giving the first row; the row above preferred to the one below; nothing selected when every row is new; any change resetting the selection; a selection made from nothing; the farthest row above instead of the nearest. A harness in the session's scratch folder (deleted afterwards) compiled copies of the panel's files with the app target's settings (P22) against `TodoCore`, with made-up tasks, in an agent app bundle launched in the background, and sent keys in-process with `sendEvent`: 24 checks, on the final code, of the opening, the arrows, the ends, Space, the row that takes a ticked task's place, the "Completed" title, Tab and Shift-Tab, Return in the field, Esc from the list and from the field, a second opening, twenty tasks that scroll, an empty My Day. Drawn off-screen in light and dark, the highlight leaves the red of an overdue day and the blue of the checkbox readable.
+
+The owner checked by hand, in two rounds. First build: arrows, Space, the "Completed" section, Tab and Shift-Tab all worked; Esc closed the panel from the field but only beeped from the list; and the owner did not want the first task highlighted at opening. Second build: Esc closes from the list too, and nothing is highlighted at opening.
+
+**Where reality differed from the plan** (`PLAN.md` §3.1, §4.1, M6, M15 and step 6.1 corrected):
+
+- *Not `List(selection:)`.* Measured in a scratch program, a `List` has no height of its own (`fittingSize` 0 pt, 32 pt with a header and a footer around it), and the panel is as tall as its rows, the reason step 3.7 gave. The scroll view of step 3.7 stays; it takes the keyboard as a whole (`.focusable()`, no focus ring), and each row draws its highlight.
+- *Esc from the list beeped.* The panel's window (`SwiftUI.AppKitPanel`, an `NSPanel`, found by listing SwiftUI's classes at run time) closes when the action `cancelOperation(_:)` reaches it; a text field turns Esc into that action, but a focusable SwiftUI view gets Esc as a plain key, which the window only beeps at. The list now sends the action itself on Esc (`NSApp.sendAction`), from the view that has the keyboard up to the window: the path the field already took. SwiftUI offers no way to close a `MenuBarExtra` from its content; the workarounds found online close the window behind AppKit's back or add a package (MenuBarExtraAccess).
+- *The harness missed it.* Its stand-in window, an `NSPanel` of its own, got Esc both as a key and as `cancelOperation(_:)`, and its check only asked whether Esc reached the window "one way or the other". The real panel's window handles only the action. The check now asks for the action and no bare key; a check that accepts either of two paths proves nothing when the real window takes only one.
+- *Focus does not start on the first task* (§3.1 said it did). The owner opens the panel with the mouse and mostly clicks, and found a highlight at each opening out of place: nothing is highlighted until an arrow key is pressed, and each opening starts with none. The list still has the keyboard at opening, so the arrows and Esc work at once; with no task, the keyboard stays in the add field, as AppKit puts it (M15).
+- *The panel cannot be opened from code even in-process*: `performClick(nil)` on the status item's button, called by the app itself, opens nothing (M6). The harness hosted the panel's view in a window of its own; the opening of the real panel was the owner's check.
+- *More files than listed*: `CompletedSection` and `TodoCore`.
+
+**Choices.**
+
+- *The selection logic is in `TodoCore`*, generic over the rows' identifiers, so that it is tested: the panel lists rows that are not tasks.
+- *A task has two rows*, one among the open tasks and one among the completed (`PanelRow.open`, `.completed`). A ticked task that moves to "Completed" then leaves the selection on the row that takes its place, so Space ticks the next one, instead of taking the selection down with it. The same rule for any row that leaves: the next one still there, else the nearest above, else the first row (a new day at midnight).
+- *The "Completed" title is a row*, and Space opens or closes the section: otherwise the keyboard could not reach a completed task to untick it.
+- *The selection stops at both ends*; from nothing, ↓ selects the first row and ↑ the last, as in the Finder.
+- *The highlight shows only while the list has the keyboard*: once Tab has put it in the add field, the list keeps the selection without drawing it. A light accent tint inset from the edges, not the system's solid selection colour, on which the red and the blue of a row would be hard to read.
+- *Keys with ⌘, ⌥ or ⌃ are left alone*, for shortcuts; Space acts on key down only, so that holding it does not tick and untick in turn; Space with nothing selected does nothing, without a beep.
+- *Tab needs no code*: with the system's default keyboard navigation (off on this Mac), Tab stops at text fields and at views that take the keyboard, not at buttons, so the list and the field are the only two stops. With keyboard navigation turned on in System Settings, the buttons would be stops too.
+- *A debug log line* when the list gets or loses the keyboard, for the same reason as the panel's opening line: the panel cannot be opened from a script.
+
+**Considered and rejected.**
+
+- *`List(selection:)`*: above.
+- *Closing the window by hand* (`NSApp.keyWindow?.close()`), `@Environment(\.dismiss)` (not documented for a `MenuBarExtra`, could only be tried by hand) and MenuBarExtraAccess (a second dependency, `CLAUDE.md`): sending the action the field sends leaves the closing to AppKit, which ends its session as it does for the field.
+- *Highlighting the first task at opening*, as §3.1 said: the owner's choice above.
+- *Letters typed on the list going to the add field*: offered, not asked for; a letter on the list does nothing.
+
+**Open points.**
+
+- Step 6.5: Return on the selected row opens the search for its title; today Return on the list does nothing.
+- Untried: the selection with the system's keyboard navigation on, and with VoiceOver.
