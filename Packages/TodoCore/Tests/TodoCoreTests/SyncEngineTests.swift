@@ -24,6 +24,7 @@ struct SyncEngineTests {
         let clock = ManualClock(startDate: start)
         let provider: FakeTodayProvider
         let writer: FakeTaskWriter
+        let myDay = FakeMyDayService()
         let folder = TemporaryDirectory()
         let signedIn = SignedInFlag()
         let store: TodayStore
@@ -42,6 +43,7 @@ struct SyncEngineTests {
             engine = SyncEngine(
                 provider: provider,
                 writer: writer,
+                myDay: myDay,
                 store: store,
                 isSignedIn: { signedIn.value },
                 clock: clock,
@@ -682,6 +684,234 @@ struct SyncEngineTests {
         #expect(await eventually { harness.writer.writes.count == 2 })
         #expect(await eventually { harness.store.settled.count == 1 })
         #expect(Set(harness.writer.writes) == [.init(isCompleted: true, taskID: "open-1")])
+    }
+
+    // MARK: New tasks (§4.6, step 4.3)
+
+    /// The default list of the fake writer, where new tasks go.
+    private static let defaultList = FakeTaskWriter.defaultListID
+
+    @Test("A new task is created in the default list, then put at the top of My Day today, in one write")
+    func addSent() async throws {
+        let harness = Harness()
+        let lower = harness.at(-7200)
+        let top = harness.at(-3600)
+        harness.provider.setTasks([orderedTask("open-1", order: top), orderedTask("open-2", order: lower)])
+        await harness.started()
+
+        harness.store.add(title: "Task 9")
+
+        #expect(await eventually { await harness.myDay.writes.count == 1 })
+        #expect(harness.writer.creates == ["Task 9"])
+        // The day it is at sending, and an hour above the top (decision 27).
+        #expect(await harness.myDay.writes == [.init(
+            day: Harness.today,
+            order: top.addingTimeInterval(3600),
+            taskID: "server-1",
+            listID: Self.defaultList
+        )])
+        #expect(await eventually { await !harness.engine.isWriting })
+        #expect(harness.store.settled.count == 1)
+        #expect(harness.store.openTasks.map(\.id) == ["server-1", "open-1", "open-2"])
+        // Nothing the provider keeps is about a new task.
+        #expect(harness.provider.updates.isEmpty)
+
+        // The refresh 1.5 s later brings it from My Day: shown once.
+        await harness.advanceQuietly(1)
+        harness.provider.setTasks([
+            orderedTask("server-1", order: top.addingTimeInterval(3600)),
+            orderedTask("open-1", order: top),
+            orderedTask("open-2", order: lower),
+        ])
+        await harness.advance(0.5, untilCall: 2)
+        #expect(harness.store.settled.isEmpty)
+        #expect(harness.store.openTasks.map(\.id) == ["server-1", "open-1", "open-2"])
+    }
+
+    @Test("With no ordered task in My Day, a new task goes an hour above now")
+    func addToEmptyMyDay() async {
+        let harness = Harness()
+        harness.provider.setTasks([sampleTask("due-1")])
+        await harness.started()
+
+        harness.store.add(title: "Task 9")
+
+        #expect(await eventually { await harness.myDay.writes.count == 1 })
+        #expect(await harness.myDay.writes.first?.order == harness.at(3600))
+    }
+
+    @Test("Two quick adds keep their order: the second goes above the first, before any refresh")
+    func twoAdds() async {
+        let harness = Harness()
+        await harness.started()
+
+        harness.store.add(title: "Task 9")
+        harness.store.add(title: "Task 10")
+
+        #expect(await eventually { await harness.myDay.writes.count == 2 })
+        #expect(harness.writer.creates == ["Task 9", "Task 10"])
+        let writes = await harness.myDay.writes
+        #expect(writes.map(\.taskID) == ["server-1", "server-2"])
+        #expect(writes.map(\.order) == [harness.at(3600), harness.at(7200)])
+        #expect(harness.store.openTasks.map(\.title) == ["Task 10", "Task 9"])
+        // Still no refresh: the 1.5 s have not passed.
+        #expect(harness.provider.calls.count == 1)
+    }
+
+    @Test("When My Day fails for a while, only that step is tried again, and the row stays")
+    func addToMyDayRetried() async {
+        let harness = Harness()
+        await harness.started()
+        await harness.myDay.scriptWrites([APIError.status(503)])
+
+        harness.store.add(title: "Task 9")
+
+        #expect(await eventually { await harness.myDay.writes.count == 1 })
+        #expect(await eventually { await harness.engine.isWaitingToWrite })
+        #expect(harness.store.queued.first?.taskID == "server-1")
+        #expect(harness.store.openTasks.map(\.id) == ["server-1"])
+        harness.clock.advance(by: .seconds(2))
+        #expect(await eventually { await harness.myDay.writes.count == 2 })
+        #expect(harness.writer.creates == ["Task 9"])
+        #expect(await harness.myDay.writes.map(\.taskID) == ["server-1", "server-1"])
+        #expect(await eventually { harness.store.settled.count == 1 })
+    }
+
+    @Test("When Graph fails for a while, the create is tried again whole")
+    func createRetried() async {
+        let harness = Harness(writes: [.fail(APIError.status(503))])
+        await harness.started()
+
+        harness.store.add(title: "Task 9")
+
+        #expect(await eventually { harness.writer.creates.count == 1 })
+        #expect(await eventually { await harness.engine.isWaitingToWrite })
+        #expect(await harness.myDay.writes.isEmpty)
+        #expect(harness.store.openTasks.map(\.title) == ["Task 9"])
+        harness.clock.advance(by: .seconds(2))
+        #expect(await eventually { await harness.myDay.writes.count == 1 })
+        #expect(harness.writer.creates == ["Task 9", "Task 9"])
+        #expect(await harness.myDay.writes.first?.taskID == "server-2")
+    }
+
+    @Test("A create Graph refuses is dropped with the changes made to it, quietly, and the next operation goes", arguments: [400, 404])
+    func createRefused(status: Int) async throws {
+        let harness = await withTasks(writes: [.fail(APIError.status(status))])
+
+        harness.store.add(title: "Task 9")
+        harness.store.setCompleted(true, for: try #require(harness.store.openTasks.first))
+        harness.store.setCompleted(true, for: sampleTask("open-1"))
+
+        #expect(await eventually { harness.writer.writes.map(\.taskID) == ["open-1"] })
+        #expect(harness.writer.creates == ["Task 9"])
+        #expect(await harness.myDay.writes.isEmpty)
+        #expect(!harness.store.openTasks.contains { $0.title == "Task 9" })
+        #expect(!harness.store.completedTasks.contains { $0.title == "Task 9" })
+        // A 404 to a create is about the list: no task was deleted, nothing
+        // to refresh at once.
+        #expect(harness.provider.updates == [.init(update: .setCompleted(true), taskID: "open-1")])
+        await giveWay()
+        #expect(harness.provider.calls.count == 1)
+    }
+
+    @Test("A task My Day refuses for good is dropped from the panel; it stays in its list")
+    func addToMyDayRefused() async {
+        let harness = Harness()
+        await harness.started()
+        await harness.myDay.scriptWrites([APIError.status(400, code: "invalidRequest")])
+
+        harness.store.add(title: "Task 9")
+
+        #expect(await eventually { await harness.myDay.writes.count == 1 })
+        #expect(await eventually { await !harness.engine.isWriting })
+        #expect(harness.store.queued.isEmpty && harness.store.settled.isEmpty && harness.store.sending == nil)
+        #expect(harness.store.openTasks.isEmpty)
+        await giveWay()
+        #expect(harness.writer.creates == ["Task 9"])
+        #expect(await harness.myDay.writes.count == 1)
+    }
+
+    @Test("A task deleted between its creation and My Day leaves quietly, with a refresh at once")
+    func createdThenDeleted() async {
+        let harness = Harness()
+        await harness.started()
+        await harness.myDay.scriptWrites([APIError.status(404, code: "ErrorItemNotFound")])
+
+        harness.store.add(title: "Task 9")
+
+        #expect(await eventually { harness.provider.calls.count == 2 })
+        await harness.engine.settled()
+        #expect(harness.store.openTasks.isEmpty)
+        #expect(harness.store.settled.isEmpty && harness.store.queued.isEmpty)
+        #expect(harness.provider.updates == [.init(update: .deleted, taskID: "server-1")])
+    }
+
+    @Test("A tick on a new task waits for the server's ID, and goes there")
+    func tickNewTask() async throws {
+        let harness = Harness()
+        await harness.started()
+
+        harness.store.add(title: "Task 9")
+        harness.store.setCompleted(true, for: try #require(harness.store.openTasks.first))
+
+        #expect(await eventually { harness.writer.writes == [.init(isCompleted: true, taskID: "server-1")] })
+        #expect(await harness.myDay.writes.map(\.taskID) == ["server-1"])
+        #expect(await eventually { harness.store.settled.count == 2 })
+        #expect(harness.store.completedTasks.map(\.id) == ["server-1"])
+    }
+
+    @Test("A task added before midnight and sent after goes to the new day")
+    func addAcrossMidnight() async {
+        let harness = Harness(writes: [.hold])
+        await harness.started()
+
+        harness.store.add(title: "Task 9")
+        #expect(await eventually { harness.writer.heldCount == 1 })
+        // 09:00 in Paris, then 16 hours later: 01:00 the next day.
+        harness.clock.advance(by: .seconds(16 * 3600))
+        harness.writer.release(with: .ok)
+
+        #expect(await eventually { await harness.myDay.writes.count == 1 })
+        #expect(await harness.myDay.writes.first?.day == Harness.tomorrow)
+        #expect(await harness.myDay.writes.first?.order == harness.at(17 * 3600))
+    }
+
+    @Test("The order written yesterday does not count today: the first task of an empty My Day goes an hour above now")
+    func orderOfYesterday() async {
+        let harness = Harness()
+        await harness.started()
+        harness.store.add(title: "Task 9")
+        #expect(await eventually { await harness.myDay.writes.count == 1 })
+        #expect(await eventually { await !harness.engine.isWriting })
+
+        // 09:00 in Paris, then 16 hours later: 01:00 the next day.
+        harness.clock.advance(by: .seconds(16 * 3600))
+        harness.store.add(title: "Task 10")
+
+        #expect(await eventually { await harness.myDay.writes.count == 2 })
+        let second = await harness.myDay.writes.last
+        #expect(second?.day == Harness.tomorrow)
+        #expect(second?.order == harness.at(17 * 3600))
+    }
+
+    @Test("Stopped once Graph has created the task: the next start puts it in My Day without creating it again")
+    func stopAfterCreate() async {
+        let harness = Harness(writes: [.hold])
+        await harness.started()
+        harness.store.add(title: "Task 9")
+        #expect(await eventually { harness.writer.heldCount == 1 })
+
+        await harness.engine.stop()
+        harness.writer.release(with: .ok)
+        #expect(await eventually { harness.store.sending?.taskID == "server-1" })
+        await giveWay()
+        #expect(await harness.myDay.writes.isEmpty)
+
+        await harness.engine.start()
+        #expect(await eventually { await harness.myDay.writes.count == 1 })
+        #expect(harness.writer.creates == ["Task 9"])
+        #expect(await harness.myDay.writes.first?.taskID == "server-1")
+        #expect(await eventually { harness.store.settled.count == 1 })
     }
 }
 

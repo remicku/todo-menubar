@@ -3,13 +3,26 @@ import Synchronization
 @testable import TodoCore
 
 /// A `MyDayService` that answers what the test sets, and records the days it
-/// was asked for.
+/// was asked for and the writes it got.
 actor FakeMyDayService: MyDayService {
+    /// One call to `setMyDay(_:order:taskID:listID:)`.
+    struct Write: Equatable, Sendable {
+        let day: LocalDay?
+        let order: Date?
+        let taskID: String
+        let listID: String
+    }
+
     /// The tasks of My Day, whatever the day asked for.
     private(set) var feed: [TodoTask]
-    /// When set, every call throws it instead.
+    /// When set, every read throws it instead.
     private var failure: (any Error)?
     private(set) var days: [LocalDay] = []
+    /// Every write, in order, failed ones included.
+    private(set) var writes: [Write] = []
+    /// The answers to the next writes, in order: `nil` succeeds. Then all
+    /// succeed.
+    private var writeScript: [(any Error)?] = []
 
     init(feed: [TodoTask] = []) {
         self.feed = feed
@@ -27,6 +40,19 @@ actor FakeMyDayService: MyDayService {
 
     func setFailure(_ error: (any Error)?) {
         failure = error
+    }
+
+    func setMyDay(_ day: LocalDay?, order: Date?, taskID: String, listID: String) async throws {
+        writes.append(Write(day: day, order: order, taskID: taskID, listID: listID))
+        if !writeScript.isEmpty, let error = writeScript.removeFirst() {
+            throw error
+        }
+    }
+
+    /// The answers to the writes to come, after those already scripted:
+    /// `nil` succeeds.
+    func scriptWrites(_ answers: [(any Error)?]) {
+        writeScript += answers
     }
 }
 

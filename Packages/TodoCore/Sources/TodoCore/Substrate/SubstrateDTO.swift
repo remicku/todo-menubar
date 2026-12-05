@@ -125,3 +125,39 @@ extension TodoTask {
         )
     }
 }
+
+/// The body of the one write (S7): `{"CommittedDay": "2026-11-15",
+/// "PostponedDay": null, "CommittedOrder": "2026-11-15T05:09:24Z"}` to add a
+/// task to My Day, `{"CommittedDay": null}` to take it out (E5, E6).
+///
+/// Encoded by hand because the nulls must be written: the encoder that
+/// Swift writes leaves a `nil` out, and an absent `CommittedDay` changes
+/// nothing on the server.
+struct CommittedDayChange: Encodable {
+    /// The day to add the task to; `nil` takes it out of My Day.
+    let day: LocalDay?
+    /// `CommittedOrder`, sent only when given.
+    let order: Date?
+
+    func encode(to encoder: any Encoder) throws {
+        var object = encoder.container(keyedBy: CodingKeys.self)
+        if let day {
+            try object.encode(day.isoString, forKey: .committedDay)
+            // As M0 sent it (E5). Its effect was never seen: null on every
+            // task read (S4).
+            try object.encodeNil(forKey: .postponedDay)
+        } else {
+            try object.encodeNil(forKey: .committedDay)
+        }
+        if let order {
+            // The shape the feed returns and E5 wrote: UTC, to the second.
+            try object.encode(order.formatted(Date.ISO8601FormatStyle()), forKey: .committedOrder)
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case committedDay = "CommittedDay"
+        case postponedDay = "PostponedDay"
+        case committedOrder = "CommittedOrder"
+    }
+}

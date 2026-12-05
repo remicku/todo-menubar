@@ -2,8 +2,9 @@ import Foundation
 
 /// The undocumented To Do endpoint that holds My Day (PLAN.md §1.2, decision 2).
 ///
-/// Step 3.3 reads the My Day feed; step 4.3 adds the one write, `CommittedDay`.
-/// Those two calls are the whole undocumented surface (`CLAUDE.md`). The type
+/// Step 3.3 reads the My Day feed; step 4.3 adds the one write, `CommittedDay`
+/// (with `CommittedOrder` when adding). Those two calls are the whole
+/// undocumented surface (`CLAUDE.md`). The type
 /// is internal, like everything in this folder: only `SubstrateMyDayService`
 /// (step 3.4) uses it, and no other module can (§4.2).
 ///
@@ -48,6 +49,42 @@ struct SubstrateAPI: Sendable {
             next = page.nextLink
         }
         return tasks
+    }
+
+    /// Puts the task `taskID` of the list `listID` into My Day on `day`, or
+    /// takes it out with `day: nil`: `PATCH /taskfolders/{listId}/tasks/{taskId}`
+    /// (S7).
+    ///
+    /// Adding sends `CommittedDay` as the calendar day (`2026-11-15`, which
+    /// the server stores as UTC midnight), `PostponedDay: null` as M0 did,
+    /// and `CommittedOrder` when `order` is given: My Day lists larger
+    /// values first (S4), so a value above every other puts the task at the
+    /// top (decision 27). M0 wrote the day and the order in two calls (E5);
+    /// here they go in one. Removing sends `CommittedDay: null` only (E6).
+    ///
+    /// Setting values rather than flipping them makes the request safe to
+    /// send again. The answer, the whole task, is not read: the refresh
+    /// that follows reads My Day as the server has it.
+    ///
+    /// - Throws: `APIError.status` with Microsoft's code for a status other
+    ///   than 2xx (404: the task no longer exists); whatever
+    ///   `AuthorizedClient` throws.
+    func setCommittedDay(_ day: LocalDay?, order: Date?, taskID: String, listID: String) async throws {
+        let url = Self.baseURL
+            .appending(path: "taskfolders")
+            .appending(idSegment: listID)
+            .appending(path: "tasks")
+            .appending(idSegment: taskID)
+        let body = try JSONEncoder().encode(CommittedDayChange(day: day, order: order))
+        _ = try await client.send(
+            HTTPRequest(
+                method: .patch,
+                url: url,
+                headers: ["Content-Type": "application/json", "Accept": "application/json"],
+                body: body
+            ),
+            to: .substrate
+        )
     }
 
     // MARK: Requests

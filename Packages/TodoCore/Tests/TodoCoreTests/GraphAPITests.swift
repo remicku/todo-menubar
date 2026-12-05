@@ -185,9 +185,78 @@ struct GraphAPITests {
         // Sent once: a 404 is not retried.
         #expect(await harness.graphRequests().count == 1)
     }
+
+    // MARK: Create
+
+    @Test("A create is a POST of the title into the list, the list's ID percent-encoded")
+    func createTask() async throws {
+        let harness = Harness([try tokenAnswer(), try fixtureResponse("graph_task_created").withStatus(201)])
+
+        let task = try await harness.graph.createTask(title: "Task 1", listID: "fake-id-0001==")
+
+        // The answer of M0's create (E5), read as Graph wrote it.
+        #expect(task.id == "fake-id-0045")
+        #expect(task.listID == "fake-id-0001==")
+        #expect(task.title == "Task 1")
+        #expect(!task.isCompleted && !task.isInMyDay)
+        let request = try #require(await harness.graphRequests().first)
+        #expect(request.method == .post)
+        #expect(request.url.host() == "graph.microsoft.com")
+        #expect(request.url.path(percentEncoded: true) == "/v1.0/me/todo/lists/fake-id-0001%3D%3D/tasks")
+        #expect(request.headers["Authorization"] == "Bearer fake-access-token")
+        #expect(request.headers["Content-Type"] == "application/json")
+        // The title, and nothing else.
+        let body = try JSONSerialization.jsonObject(with: try #require(request.body)) as? [String: String]
+        #expect(body == ["title": "Task 1"])
+    }
+
+    @Test("A create whose answer has no ID is unreadable")
+    func createTaskUnreadable() async throws {
+        let harness = Harness([try tokenAnswer(), try .json(201, ["title": "Task 1"])])
+        await #expect(throws: APIError.invalidResponse) {
+            try await harness.graph.createTask(title: "Task 1", listID: "fake-id-0001")
+        }
+    }
+
+    @Test("As the engine's writer, a create goes into the default list, read from the lists first")
+    func createInDefaultList() async throws {
+        let harness = Harness([
+            try tokenAnswer(),
+            try .json(200, ["value": [
+                ["id": "fake-id-0002", "displayName": "List 2", "wellknownListName": "none"],
+                ["id": "fake-id-0001==", "displayName": "Tâches", "wellknownListName": "defaultList"],
+            ]]),
+            try fixtureResponse("graph_task_created").withStatus(201),
+        ])
+        let writer: any TaskWriter = harness.graph
+
+        let address = try await writer.createTask(title: "Task 1")
+
+        #expect(address == TaskAddress(taskID: "fake-id-0045", listID: "fake-id-0001=="))
+        let requests = await harness.graphRequests()
+        #expect(requests.map(\.method) == [.get, .post])
+        #expect(requests.last?.url.path(percentEncoded: true) == "/v1.0/me/todo/lists/fake-id-0001%3D%3D/tasks")
+    }
+
+    @Test("Without a default list, nothing is created")
+    func createWithoutDefaultList() async throws {
+        let harness = Harness([try tokenAnswer(), try .json(200, ["value": [list(2)]])])
+        let writer: any TaskWriter = harness.graph
+
+        await #expect(throws: APIError.invalidResponse) { try await writer.createTask(title: "Task 1") }
+        #expect(await harness.graphRequests().map(\.method) == [.get])
+    }
 }
 
 // MARK: - Helpers
+
+extension HTTPResponse {
+    /// The same answer with another status: a fixture saved with 200 that
+    /// Graph sends with 201.
+    func withStatus(_ status: Int) -> HTTPResponse {
+        HTTPResponse(status: status, headers: headers, body: body)
+    }
+}
 
 /// A list as Graph writes it, for pages built in a test.
 private func list(_ number: Int) -> [String: Any] {

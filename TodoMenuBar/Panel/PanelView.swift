@@ -4,9 +4,10 @@ import TodoCore
 /// The panel that opens from the menu-bar icon (PLAN.md §3.1).
 ///
 /// The header (My Day, how many tasks remain, today's date), today's tasks,
-/// and the bottom bar ("Open To Do", the sync indicator, the gear). A click
-/// on a checkbox ticks or unticks the task; the add field comes in step 4.3.
-/// Signed out, the list area says how to sign in instead.
+/// the field that adds a task, and the bottom bar ("Open To Do", the sync
+/// indicator, the gear). A click on a checkbox ticks or unticks the task.
+/// Signed out, the list area says how to sign in instead, and there is no
+/// add field.
 struct PanelView: View {
     /// Opens a window of one of the app's scenes by its identifier.
     @Environment(\.openWindow) private var openWindow
@@ -46,6 +47,12 @@ struct PanelView: View {
             content
                 .frame(maxWidth: .infinity)
             Divider()
+            if let store = signedInStore {
+                AddTaskField { title in
+                    store.add(title: title)
+                }
+                Divider()
+            }
             bottomBar
         }
         .frame(width: 340)
@@ -121,13 +128,15 @@ struct PanelView: View {
 
     @ViewBuilder
     private func tasks(of store: TodayStore) -> some View {
-        if let snapshot = store.snapshot {
+        let isEmpty = store.openTasks.isEmpty && store.completedTasks.isEmpty
+        // A task added before the first snapshot shows all the same.
+        if store.snapshot != nil || !isEmpty {
             Group {
-                if store.openTasks.isEmpty && store.completedTasks.isEmpty {
+                if isEmpty {
                     EmptyMyDay()
                         .frame(height: Self.messageHeight)
                 } else {
-                    scrollingRows(of: store, snapshot: snapshot)
+                    scrollingRows(of: store)
                 }
             }
             // A snapshot of an earlier day (the cache at launch, or the
@@ -152,24 +161,26 @@ struct PanelView: View {
 
     /// The open tasks in My Day's order, then "Completed". As tall as the
     /// rows, up to `maxListHeight`; beyond, it scrolls.
-    private func scrollingRows(of store: TodayStore, snapshot: TodaySnapshot) -> some View {
+    private func scrollingRows(of store: TodayStore) -> some View {
         let kept = Set(lingering.keys)
         let open = store.openTasks(keeping: kept)
         let completed = store.completedTasks(keeping: kept)
+        // The list of a task, when the snapshot knows it.
+        let list = { (task: TodoTask) in store.snapshot?.list(of: task) }
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if open.isEmpty {
                     AllDone()
                 }
                 ForEach(open) { task in
-                    TaskRow(task: task, list: snapshot.list(of: task), today: store.today) {
+                    TaskRow(task: task, list: list(task), today: store.today) {
                         setCompleted(!task.isCompleted, task, in: store)
                     }
                 }
                 if !completed.isEmpty {
                     CompletedSection(
                         tasks: completed,
-                        list: snapshot.list(of:),
+                        list: list,
                         today: store.today,
                         isExpanded: $showsCompleted
                     ) { task in

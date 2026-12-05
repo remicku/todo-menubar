@@ -3,8 +3,9 @@ import Foundation
 /// The official Microsoft Graph v1.0 API, for To Do (PLAN.md §1.1, §4.2).
 ///
 /// It reads the lists (step 2.5) and the open tasks due in a window (step
-/// 3.4), and ticks and unticks a task (step 4.2). The bearer token, the host
-/// check and the retry after a 401 belong to `AuthorizedClient` (step 3.2).
+/// 3.4), ticks and unticks a task (step 4.2), and creates one (step 4.3).
+/// The bearer token, the host check and the retry after a 401 belong to
+/// `AuthorizedClient` (step 3.2).
 public struct GraphAPI: Sendable {
     /// The force unwrap is on fixed text that is a valid URL.
     static let baseURL = URL(string: "https://graph.microsoft.com/v1.0")!
@@ -18,6 +19,18 @@ public struct GraphAPI: Sendable {
     /// Every To Do list of the account, all pages read.
     public func lists() async throws -> [GraphTaskList] {
         try await collection(at: Self.baseURL.appending(path: "me/todo/lists"))
+    }
+
+    /// The ID of the built-in "Tasks" list, Graph's `defaultList` (G5): where
+    /// the app creates tasks (§4.6). Read from the lists at each call.
+    ///
+    /// - Throws: `APIError.invalidResponse` when no list is the default one,
+    ///   which To Do never allows: an answer the app cannot use.
+    public func defaultListID() async throws -> String {
+        guard let list = try await lists().first(where: { $0.wellknownListName == "defaultList" }) else {
+            throw APIError.invalidResponse
+        }
+        return list.id
     }
 
     /// The open tasks of the list `listID` whose due date falls between
@@ -79,6 +92,41 @@ public struct GraphAPI: Sendable {
             ),
             to: .graph
         )
+    }
+
+    /// Creates an open task titled `title` in the list `listID`:
+    /// `POST /me/todo/lists/{listId}/tasks` with `{"title": …}`, as M0 did
+    /// (E5). Graph answers 201 with the new task, whose ID the app needs
+    /// for everything that follows.
+    ///
+    /// Graph knows nothing of My Day (G1): the task is in its list only,
+    /// until Substrate puts it in My Day (`MyDayService.setMyDay`).
+    ///
+    /// Unlike a tick, this is not safe to send twice: each `POST` makes a
+    /// task. `AuthorizedClient` sends it again only after a 401, which
+    /// Graph answers before it creates anything.
+    ///
+    /// - Returns: the task as Graph created it, in `listID`.
+    public func createTask(title: String, listID: String) async throws -> TodoTask {
+        let url = Self.baseURL
+            .appending(path: "me/todo/lists")
+            .appending(idSegment: listID)
+            .appending(path: "tasks")
+        let body = try JSONEncoder().encode(["title": title])
+        let response = try await client.send(
+            HTTPRequest(
+                method: .post,
+                url: url,
+                headers: ["Content-Type": "application/json", "Accept": "application/json"],
+                body: body
+            ),
+            to: .graph
+        )
+        do {
+            return TodoTask(graph: try JSONDecoder().decode(GraphTask.self, from: response.body), listID: listID)
+        } catch {
+            throw APIError.invalidResponse
+        }
     }
 
     /// An instant as the filters of M0 wrote it: `2026-11-14T12:00:00Z`, in

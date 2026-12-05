@@ -12,9 +12,9 @@ import os
 /// A snapshot of another day than `today` is stale: the panel shows it
 /// greyed until a refresh brings today's.
 ///
-/// A tick or an untick (`setCompleted(_:for:)`) shows at once and joins the
-/// queue of pending operations, which `SyncEngine` sends one at a time,
-/// oldest first (§4.6). An operation leaves the screen only once a refresh
+/// A tick or an untick (`setCompleted(_:for:)`), or a new task (`add(title:)`),
+/// shows at once and joins the queue of pending operations, which
+/// `SyncEngine` sends one at a time, oldest first (§4.6). An operation leaves the screen only once a refresh
 /// that started after Microsoft's answer has brought a new snapshot: until
 /// then, the snapshot on screen may predate the change, and the row would
 /// flicker back.
@@ -81,7 +81,7 @@ public final class TodayStore {
     // MARK: What the panel shows
 
     /// The open tasks, in the order of My Day (§4.4), with the changes made
-    /// in the panel.
+    /// in the panel: a task added there is on top until the snapshot has it.
     public var openTasks: [TodoTask] {
         overlay.tasks.filter { !$0.isCompleted }
     }
@@ -170,6 +170,24 @@ public final class TodayStore {
         operationsAdded += 1
     }
 
+    /// Adds a task titled `title` to My Day (§3.1, step 4.3): it shows at
+    /// the top at once, and `SyncEngine` creates it in the default list,
+    /// then puts it at the top of My Day.
+    ///
+    /// The title is trimmed of spaces and line breaks at both ends; nothing
+    /// is left, and nothing is added.
+    ///
+    /// - Returns: whether a task was added, so that the field clears only
+    ///   then.
+    @discardableResult
+    public func add(title: String) -> Bool {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return false }
+        queued.append(.create(title: title, at: now()))
+        operationsAdded += 1
+        return true
+    }
+
     // MARK: What the sync engine does
 
     /// The operation to send next: the one being sent, if the engine stopped
@@ -192,11 +210,28 @@ public final class TodayStore {
         settled.append((operation, lastRefresh))
     }
 
+    /// Graph created the task of the create `id`, which is being sent: the
+    /// row shows it under the server's ID from now on, and the changes
+    /// queued on its temporary ID go to the server's task. What is left to
+    /// send of `id` is its second step, My Day.
+    func recordCreated(_ id: UUID, as address: TaskAddress) {
+        guard var operation = sending, operation.id == id,
+              case .create(let localID, let title, nil) = operation.change
+        else { return }
+        operation.change = .create(localID: localID, title: title, created: address)
+        sending = operation
+        queued = queued.map { $0.retargeted(from: localID, to: address) }
+    }
+
     /// Microsoft refused `id`: forgotten, and the row shows what the
-    /// snapshot says.
+    /// snapshot says. A task that was never created takes the changes made
+    /// to it since with it: they have no task to go to.
     func dropSending(_ id: UUID) {
-        guard sending?.id == id else { return }
+        guard let operation = sending, operation.id == id else { return }
         sending = nil
+        if case .create(let localID, _, nil) = operation.change {
+            queued.removeAll { $0.taskID == localID }
+        }
     }
 
     /// `id` will be tried again: back to the front of the queue.
@@ -210,6 +245,16 @@ public final class TodayStore {
     /// operations settled before that refresh started are in it.
     func clearSettled(before refresh: Int) {
         settled.removeAll { $0.lastRefresh < refresh }
+    }
+
+    /// The largest My Day order (`CommittedOrder`, S4) of the snapshot's
+    /// tasks if the snapshot is of `day`, completed tasks included: the top
+    /// of My Day, which a new task goes above (decision 27). `nil` when no
+    /// task has one, or the snapshot is of another day, whose My Day is not
+    /// `day`'s.
+    func topMyDayOrder(on day: LocalDay) -> Date? {
+        guard let snapshot, snapshot.day == day else { return nil }
+        return snapshot.tasks.compactMap(\.myDayOrder).max()
     }
 
     // MARK: Changes

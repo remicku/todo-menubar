@@ -130,6 +130,35 @@ struct OverlayTests {
         #expect(overlay.tasks.first { $0.id == "local:1" }?.isCompleted == true)
     }
 
+    @Test("Once Graph has made it, a created task shows under the server's ID and list, then as the snapshot has it")
+    func createdOnServer() throws {
+        let created = operation(.create(
+            localID: "local:1",
+            title: "Task 9",
+            created: TaskAddress(taskID: "server-1", listID: "fake-id-0002")
+        ))
+
+        // My Day does not have it yet: shown at the top, from the operation.
+        let before = Overlay([created], on: snapshot)
+        let first = try #require(before.tasks.first)
+        #expect(first.id == "server-1" && first.listID == "fake-id-0002" && first.title == "Task 9")
+        #expect(before.pendingIDs == ["server-1"])
+
+        // The refresh brought it: shown once, as the server has it, where the
+        // provider put it.
+        let fromServer = TodoTask(
+            id: "server-1", listID: "fake-id-0002", title: "Task 9 (server)", isCompleted: false, importance: .normal,
+            dueDay: nil, reminderDate: nil, isReminderOn: false, createdAt: nil,
+            myDayOrder: nil, isRecurring: false, isInMyDay: true
+        )
+        let withIt = TodaySnapshot(
+            day: snapshot.day, tasks: [task("open-1"), fromServer, task("done-1", completed: true)],
+            lists: [], source: .myDay, fetchedAt: snapshot.fetchedAt
+        )
+        let after = Overlay([created], on: withIt)
+        #expect(after.tasks == withIt.tasks)
+    }
+
     @Test("A task due today, added to My Day, goes to the top")
     func addToMyDay() throws {
         // A task the sweep added: due today, not in My Day, last of the open ones.

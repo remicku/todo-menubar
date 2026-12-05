@@ -22,7 +22,10 @@ public struct Overlay: Equatable, Sendable {
     ///   last open task. The refresh after the write puts it where
     ///   Microsoft does.
     /// - A created task goes to the top, as the app asks the server to put
-    ///   it (decision 27): of two, the newer is above.
+    ///   it (decision 27): of two, the newer is above. It shows under its
+    ///   temporary ID, then under the server's once Graph has created it,
+    ///   with its list; once the snapshot has that ID, the snapshot's task
+    ///   shows instead, where the provider put it.
     /// - A task added to My Day goes to the top too, unless it is in My Day
     ///   already.
     /// - An operation on a task that is not shown changes nothing. The task
@@ -42,8 +45,11 @@ public struct Overlay: Equatable, Sendable {
                 tasks[index].isCompleted = true
             case (.uncomplete, let index?):
                 tasks[index].isCompleted = false
-            case (.create(let localID, let title), nil):
-                tasks.insert(Self.createdTask(id: localID, title: title, at: operation.date), at: 0)
+            case (.create(_, let title, let created), nil):
+                tasks.insert(
+                    Self.createdTask(id: operation.taskID, listID: created?.listID ?? "", title: title, at: operation.date),
+                    at: 0
+                )
             case (.addToMyDay, let index?):
                 if !tasks[index].isInMyDay {
                     var task = tasks.remove(at: index)
@@ -51,7 +57,9 @@ public struct Overlay: Equatable, Sendable {
                     tasks.insert(task, at: 0)
                 }
             case (.create, .some):
-                // The same create twice: SwiftUI needs each ID only once.
+                // The snapshot has the task the server created, as My Day has
+                // it; or the same create came twice. SwiftUI needs each ID
+                // only once.
                 break
             case (.complete, nil), (.uncomplete, nil), (.addToMyDay, nil):
                 // The task is not shown: nothing to change, nothing pending.
@@ -71,14 +79,13 @@ public struct Overlay: Equatable, Sendable {
         pendingIDs.contains(task.id)
     }
 
-    /// A task as the panel shows it before the server has created it: the
-    /// title only. Its list is not known yet (step 4.3 creates it in the
-    /// default list), so `listID` is empty, which names no list and shows
-    /// none.
-    private static func createdTask(id: String, title: String, at date: Date) -> TodoTask {
+    /// A task as the panel shows it before the snapshot has it: the title,
+    /// and the list once Graph has created it there. Before, `listID` is
+    /// empty, which names no list and shows none.
+    private static func createdTask(id: String, listID: String, title: String, at date: Date) -> TodoTask {
         TodoTask(
             id: id,
-            listID: "",
+            listID: listID,
             title: title,
             isCompleted: false,
             importance: .normal,

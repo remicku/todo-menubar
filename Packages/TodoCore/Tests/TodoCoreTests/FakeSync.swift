@@ -269,7 +269,9 @@ final class FakeTodayProvider: TodayProvider {
     }
 }
 
-/// A `TaskWriter` that answers what the test says, and records each write.
+/// A `TaskWriter` that answers what the test says, and records each write:
+/// the ticks in `writes`, the creates in `creates`. One script answers both,
+/// in the order they come.
 final class FakeTaskWriter: TaskWriter {
     struct Write: Hashable, Sendable {
         let isCompleted: Bool
@@ -287,9 +289,19 @@ final class FakeTaskWriter: TaskWriter {
 
     private struct State {
         var writes: [Write] = []
+        /// The titles of the creates asked for, in order.
+        var creates: [String] = []
         /// The answers to the next writes, in order; then `ok`.
         var script: [Answer] = []
         var held: [CheckedContinuation<Void, any Error>] = []
+    }
+
+    /// The list a created task goes to: the default list of the samples.
+    static let defaultListID = "fake-id-0001"
+
+    /// Where the `number`-th create (from 1) puts its task.
+    static func created(_ number: Int) -> TaskAddress {
+        TaskAddress(taskID: "server-\(number)", listID: defaultListID)
     }
 
     private let state: Mutex<State>
@@ -301,6 +313,11 @@ final class FakeTaskWriter: TaskWriter {
     /// Every write asked for, in order, held ones included.
     var writes: [Write] {
         state.withLock { $0.writes }
+    }
+
+    /// The titles of every create asked for, in order, held ones included.
+    var creates: [String] {
+        state.withLock { $0.creates }
     }
 
     /// Writes waiting for `release(with:)`.
@@ -318,6 +335,19 @@ final class FakeTaskWriter: TaskWriter {
             state.writes.append(Write(isCompleted: isCompleted, taskID: taskID))
             return state.script.isEmpty ? .ok : state.script.removeFirst()
         }
+        try await respond(with: answer)
+    }
+
+    func createTask(title: String) async throws -> TaskAddress {
+        let (number, answer) = state.withLock { (state: inout State) -> (Int, Answer) in
+            state.creates.append(title)
+            return (state.creates.count, state.script.isEmpty ? .ok : state.script.removeFirst())
+        }
+        try await respond(with: answer)
+        return Self.created(number)
+    }
+
+    private func respond(with answer: Answer) async throws {
         switch answer {
         case .ok:
             return
