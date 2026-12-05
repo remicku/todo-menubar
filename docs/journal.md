@@ -943,3 +943,7 @@ The owner checked by hand, comparing with To Do on the web, and reported that ev
 - Step 6.1: the panel opens with the keyboard in the add field, where §3.1 wants it on the first task; Esc from the field already closes the panel.
 - Step 6.2: in the fallback, create with today as due date instead of the `PATCH`.
 - Step 6.3: the list of new tasks becomes a setting; `TaskWriter.createTask` then takes it, and the overlay's row can name it.
+
+## 2026-12-05 — The Mac app and My Day changes made on the web (Claude Code, Claude Opus 5.5)
+
+After the checks of step 4.3, the owner told what the official Mac app does, which completes `PLAN.md` S12. Tasks added to My Day on the web still do not reach My Day in the Mac app. A task added to My Day on the phone showed there within about 2 s, and left it as fast when the phone took it out of My Day. One try each way. So the Mac app is not stale for every change: what it misses, in what was seen, is a change of My Day made on the web. Why is not known: the web and the phone may write My Day differently; finding out would mean reading the web app's requests, which nothing in this project needs. It changes no decision: the panel reads the server, and checks keep comparing with the phone or the web (`CLAUDE.md`). Whether the Mac app shows a task the panel adds was not looked at.
