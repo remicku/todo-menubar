@@ -183,7 +183,15 @@ struct PanelView: View {
                     AllDone()
                 }
                 ForEach(open) { task in
-                    TaskRow(task: task, list: list(task), today: store.today) {
+                    TaskRow(
+                        task: task,
+                        list: list(task),
+                        today: store.today,
+                        failure: store.failure(of: task),
+                        canToggle: store.canChangeCompletion(of: task)
+                    ) {
+                        store.retry(task)
+                    } toggle: {
                         setCompleted(!task.isCompleted, task, in: store)
                     }
                 }
@@ -192,7 +200,9 @@ struct PanelView: View {
                         tasks: completed,
                         list: list,
                         today: store.today,
-                        isExpanded: $showsCompleted
+                        isExpanded: $showsCompleted,
+                        failure: store.failure(of:),
+                        retry: store.retry
                     ) { task in
                         setCompleted(false, task, in: store)
                     }
@@ -257,7 +267,10 @@ struct PanelView: View {
             .layoutPriority(1)
             Spacer(minLength: 8)
             if let store = signedInStore {
-                SyncIndicator(status: store.status)
+                SyncIndicator(status: store.status) {
+                    // "Sign-in required": the sign-in happens in the settings.
+                    SettingsWindowBehavior.open(with: openWindow)
+                }
             }
             Spacer(minLength: 8)
             Button("Settings", systemImage: "gearshape") {

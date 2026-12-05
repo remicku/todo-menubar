@@ -49,9 +49,10 @@ import os
 ///   it leaves, so that this holds after a quit too.
 /// - **401 after a new token**: the operation stays, and the indicator says
 ///   "Sign-in required"; an event that refreshes tries again.
-/// - **Another 4xx**: the operation is dropped and the row goes back to
-///   what the snapshot says. Step 4.5 shows the error on the row. A task
-///   created by Graph and refused by My Day stays in the default list.
+/// - **Another 4xx**: the operation leaves the queue, and its row says it
+///   could not be saved, with "Retry"; a tick goes back to what the
+///   snapshot says. A task created by Graph and refused by My Day stays in
+///   the default list, and its row says "Not in My Day".
 /// - **Older than 24 hours** when its turn comes: dropped without being
 ///   sent, and the panel says that a change could not be sent.
 ///
@@ -725,8 +726,8 @@ public actor SyncEngine {
         switch kind {
         case .structural:
             writeFailures = 0
-            Self.logger.error("write refused, dropped: \(AccessCheck.summary(of: error), privacy: .public)")
-            await MainActor.run { store.dropSending(operation.id) }
+            Self.logger.error("write refused, shown on its row: \(AccessCheck.summary(of: error), privacy: .public)")
+            await MainActor.run { store.refuseSending(operation.id) }
             return true
         case .transient:
             writeFailures += 1

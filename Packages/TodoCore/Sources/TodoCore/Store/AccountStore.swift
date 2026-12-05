@@ -117,12 +117,26 @@ public final class AccountStore {
     }
 
     /// Runs the whole sign-in: Microsoft's page, the redirect, the code, the
-    /// tokens. Does nothing unless signed out.
+    /// tokens. Does nothing while a sign-in runs.
     ///
-    /// Closing the page, or declining on it, leaves the app signed out with
+    /// Closing the page, or declining on it, leaves the app as it was, with
     /// no problem to show: the person chose to.
+    ///
+    /// **Signed in already**, this is the sign-in Microsoft asks for when it
+    /// no longer accepts the refresh token (the indicator's "Sign-in
+    /// required", §4.6, step 4.5). The new token replaces the old one. The
+    /// tasks and the changes not sent stay, so that a tick waiting for the
+    /// sign-in goes through after it, if the account is the same one: the
+    /// same username as before. Another one, or one whose name the app does
+    /// not know, gets them forgotten, so that no change made for one
+    /// account reaches another. A failure leaves the account signed in, as
+    /// it was, with the problem.
+    ///
+    /// While the page is open the state is `signingIn`, so the sync engine
+    /// stops (`isSignedIn`); it starts again after, and sends what waits.
     public func signIn(using authenticate: WebAuthentication) async {
-        guard state == .signedOut else { return }
+        let previous: State = state
+        guard previous != .signingIn else { return }
         state = .signingIn
         problem = nil
         do {
@@ -133,10 +147,16 @@ public final class AccountStore {
             // `redeem` refuses any account but a personal one.
             let signIn = try await client.redeem(code: code, verifier: attempt.verifier)
             try await tokens.signIn(with: signIn)
+            if case .signedIn(let username) = previous, username == nil || username != signIn.account.username {
+                // After the new token is stored: if it could not be, the
+                // account and its data stay as they were.
+                forgetLocalData()
+            }
             remember(username: signIn.account.username)
             state = .signedIn(username: signIn.account.username)
         } catch {
-            state = .signedOut
+            // Signed in before: still signed in, with the token it had.
+            state = previous
             problem = Self.problem(signingInAfter: error)
         }
     }

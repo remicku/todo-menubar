@@ -46,6 +46,8 @@ struct TodoMenuBarApp: App {
             SettingsView()
                 .environment(environment.account)
                 .environment(environment.accessCheck)
+                // "Sign-in required" shows in the account section too.
+                .environment(environment.today)
                 // The view leaves the screen when its window closes.
                 .onDisappear(perform: SettingsWindowBehavior.didClose)
         }

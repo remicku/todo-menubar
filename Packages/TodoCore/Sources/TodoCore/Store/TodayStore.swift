@@ -23,6 +23,9 @@ import os
 /// they change, and read back at launch (step 4.4): a tick made offline, or
 /// a task added just before a quit, is sent at the next launch.
 ///
+/// A change Microsoft refuses for good stays known, in memory, so that its
+/// row says so with "Retry" (`failure(of:)`, `retry(_:)`, step 4.5).
+///
 /// `@MainActor @Observable`, like `AccountStore`: the views read it, and
 /// SwiftUI redraws them when the snapshot, the operations, `today` or
 /// `status` change. `SyncEngine` hands it the snapshots, moves `today` on at
@@ -39,7 +42,16 @@ public final class TodayStore {
     /// Stored rather than read from the clock, so that SwiftUI sees it
     /// change: a snapshot becomes stale at midnight even when no refresh
     /// can run. `SyncEngine` sets it when the day changes.
-    public internal(set) var today: LocalDay
+    ///
+    /// A new day also forgets the changes Microsoft refused: they were
+    /// about the day before.
+    public internal(set) var today: LocalDay {
+        didSet {
+            if today != oldValue, !refused.isEmpty {
+                refused = []
+            }
+        }
+    }
 
     /// What the sync indicator says (§3.1). `SyncEngine` sets it.
     public internal(set) var status: SyncStatus = .idle
@@ -54,6 +66,15 @@ public final class TodayStore {
     private(set) var sending: PendingOperation?
     /// The operations not sent yet.
     private(set) var queued: [PendingOperation] = []
+    /// Refused by Microsoft for good (§4.6), oldest first: each row shows
+    /// its refusal until "Retry", a new tick or untick of its task, the next
+    /// day, or a sign-out. Not saved: a quit forgets them too.
+    ///
+    /// A refused tick or untick is no longer applied, so its row shows what
+    /// the snapshot says. A refused create still is, so its row stays with
+    /// its title for "Retry": with the task Graph made if My Day refused it,
+    /// under its temporary ID if Graph did.
+    private(set) var refused: [PendingOperation] = []
     /// How many operations the panel has queued so far. `SyncEngine`
     /// watches it to send them: a count that only the panel moves, so that
     /// the engine's own changes to the queue (taking an operation, putting
@@ -140,9 +161,10 @@ public final class TodayStore {
         openTasks.count
     }
 
-    /// Every operation applied over the snapshot, oldest first.
+    /// Every operation applied over the snapshot, oldest first: the refused
+    /// creates, whose rows stay for "Retry", then the others.
     private var operations: [PendingOperation] {
-        settled.map(\.operation) + unanswered
+        refused.filter(\.isCreate) + settled.map(\.operation) + unanswered
     }
 
     /// The operations Microsoft has not answered for good: what the outbox
@@ -165,6 +187,23 @@ public final class TodayStore {
         return snapshot.day != today
     }
 
+    /// Why Microsoft refused the last change made to `task`, for its row;
+    /// `nil` when nothing was refused (§4.6, step 4.5).
+    public func failure(of task: TodoTask) -> ChangeFailure? {
+        guard let operation = refused.last(where: { $0.taskID == task.id }) else { return nil }
+        if case .create(_, _, _?) = operation.change {
+            return .notInMyDay
+        }
+        return .notSaved
+    }
+
+    /// Whether `task` can be ticked or unticked: not a new task Graph
+    /// refused to create, which exists nowhere but in the panel. "Retry"
+    /// sends it again first.
+    public func canChangeCompletion(of task: TodoTask) -> Bool {
+        !refused.contains { $0.taskID == task.id && $0.isUncreated }
+    }
+
     // MARK: What the panel does
 
     /// Ticks or unticks `task` (§3.1): the panel shows it at once, and
@@ -175,11 +214,16 @@ public final class TodayStore {
     /// nothing, and the server creates no new occurrence of a recurring task
     /// (G16). Unless the snapshot changed meanwhile: then removing it would
     /// not show what the person asked for, and the new change is queued.
+    ///
+    /// A tick or an untick refused earlier is forgotten: the new change
+    /// replaces it, and the row no longer says it could not be saved.
     public func setCompleted(_ isCompleted: Bool, for task: TodoTask) {
+        guard canChangeCompletion(of: task) else { return }
         guard let shown = overlay.tasks.first(where: { $0.id == task.id }), shown.isCompleted != isCompleted else {
             // Not shown, or already so: a second click before the redraw.
             return
         }
+        refused.removeAll { $0.taskID == task.id && $0.isCompletionChange }
         if let index = queued.lastIndex(where: { $0.taskID == task.id }), queued[index].isCompletionChange {
             var without = queued
             without.remove(at: index)
@@ -216,6 +260,18 @@ public final class TodayStore {
         saveOutbox()
         operationsAdded += 1
         return true
+    }
+
+    /// Sends again the change Microsoft refused on `task` (its row's
+    /// "Retry"): it joins the queue as a new change, made now, so its
+    /// 24 hours start again. A new task goes to the top again; one My Day
+    /// refused is only put in My Day, since Graph has it already.
+    public func retry(_ task: TodoTask) {
+        guard let index = refused.lastIndex(where: { $0.taskID == task.id }) else { return }
+        let operation = refused.remove(at: index)
+        queued.append(PendingOperation(operation.change, at: now()))
+        saveOutbox()
+        operationsAdded += 1
     }
 
     /// The panel has shown that changes were given up (`hasExpiredChanges`):
@@ -280,24 +336,36 @@ public final class TodayStore {
         saveOutbox()
     }
 
-    /// Microsoft refused `id`: forgotten, and the row shows what the
-    /// snapshot says. A task that was never created takes the changes made
-    /// to it since with it: they have no task to go to.
-    func dropSending(_ id: UUID) {
-        guard let operation = sending, operation.id == id else { return }
+    /// Microsoft refused `id` for good: it leaves the queue and its row says
+    /// so (`failure(of:)`). A refused tick or untick no longer shows, so the
+    /// row shows what the snapshot says; it replaces an earlier refused one
+    /// of the same task. A new task stays on screen, with its title.
+    func refuseSending(_ id: UUID) {
+        guard let operation = removeSending(id) else { return }
+        if operation.isCompletionChange {
+            refused.removeAll { $0.taskID == operation.taskID && $0.isCompletionChange }
+        }
+        refused.append(operation)
+    }
+
+    /// `id` could not reach Microsoft within 24 hours (§4.6): dropped, with
+    /// no row to say so, and the panel says it once (`hasExpiredChanges`).
+    func expireSending(_ id: UUID) {
+        guard removeSending(id) != nil else { return }
+        hasExpiredChanges = true
+    }
+
+    /// Takes `id` out of the queue for good. A task that was never created
+    /// takes the changes made to it since with it: they have no task to go
+    /// to.
+    private func removeSending(_ id: UUID) -> PendingOperation? {
+        guard let operation = sending, operation.id == id else { return nil }
         sending = nil
         if case .create(let localID, _, nil) = operation.change {
             queued.removeAll { $0.taskID == localID }
         }
         saveOutbox()
-    }
-
-    /// `id` could not reach Microsoft within 24 hours (§4.6): dropped like a
-    /// refused change, and the panel says so (`hasExpiredChanges`).
-    func expireSending(_ id: UUID) {
-        guard sending?.id == id else { return }
-        dropSending(id)
-        hasExpiredChanges = true
+        return operation
     }
 
     /// `id` will be tried again: back to the front of the queue. The outbox
@@ -350,6 +418,7 @@ public final class TodayStore {
         settled = []
         sending = nil
         queued = []
+        refused = []
         hasExpiredChanges = false
         do {
             try cache.delete()
@@ -376,6 +445,17 @@ public final class TodayStore {
     }
 }
 
+/// Why a change made in the panel did not reach Microsoft, as its row says
+/// it (§4.6, step 4.5). Not a sentence: `TodoCore` holds no user-visible
+/// text (decision 18).
+public enum ChangeFailure: Equatable, Sendable {
+    /// Microsoft refused it: "Could not save", and "Retry".
+    case notSaved
+    /// Graph created the new task in the default list, and My Day refused
+    /// it: "Not in My Day", and "Retry" asks My Day again.
+    case notInMyDay
+}
+
 extension PendingOperation {
     /// A tick or an untick, as opposed to a create or a change of My Day.
     var isCompletionChange: Bool {
@@ -383,6 +463,16 @@ extension PendingOperation {
         case .complete, .uncomplete: true
         case .create, .addToMyDay: false
         }
+    }
+
+    /// The creation of a task, whatever became of it.
+    var isCreate: Bool {
+        if case .create = change { true } else { false }
+    }
+
+    /// A create whose task Graph has not made: it exists only in the panel.
+    var isUncreated: Bool {
+        if case .create(_, _, nil) = change { true } else { false }
     }
 
     /// Whether this ticks one of the tasks `ids`.

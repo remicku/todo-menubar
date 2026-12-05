@@ -3,7 +3,8 @@ import TodoCore
 
 /// One task in the panel (PLAN.md §3.1): the checkbox, the title, the star,
 /// and a second line with the due day, the reminder and the list when there
-/// is something to show.
+/// is something to show. When Microsoft refused the last change made to
+/// the task, a line under them says so, with "Retry" (§4.6, step 4.5).
 ///
 /// The checkbox ticks and unticks the task. A click on the title opens To
 /// Do in step 6.5, and the star stays display-only in V1.
@@ -13,15 +14,34 @@ struct TaskRow: View {
     let details: TaskDetails
     /// The day of the person at the Mac, for "Due yesterday", "Due today"…
     let today: LocalDay
+    /// Why the last change to the task did not reach Microsoft, if it did
+    /// not (`TodayStore.failure(of:)`).
+    let failure: ChangeFailure?
+    /// Whether the checkbox works: not on a new task Graph refused to
+    /// create (`TodayStore.canChangeCompletion(of:)`).
+    let canToggle: Bool
+    /// Called by "Retry"; the panel sends the refused change again.
+    let retry: () -> Void
     /// Called when the checkbox is clicked; the panel ticks or unticks.
     let toggle: () -> Void
 
     private let dayText = DayText(locale: AppConfig.interfaceLocale, calendar: .current)
     private let timeText = TimeText(locale: AppConfig.interfaceLocale, calendar: .current)
 
-    init(task: TodoTask, list: TaskList?, today: LocalDay, toggle: @escaping () -> Void) {
+    init(
+        task: TodoTask,
+        list: TaskList?,
+        today: LocalDay,
+        failure: ChangeFailure? = nil,
+        canToggle: Bool = true,
+        retry: @escaping () -> Void = {},
+        toggle: @escaping () -> Void
+    ) {
         self.task = task
         self.today = today
+        self.failure = failure
+        self.canToggle = canToggle
+        self.retry = retry
         self.toggle = toggle
         details = TaskDetails(task: task, list: list, today: today, calendar: .current)
     }
@@ -29,27 +49,33 @@ struct TaskRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             checkbox
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    // A `String`, not a literal: shown as Microsoft returns
-                    // it, never looked up in the string catalog.
-                    Text(task.title)
-                        .strikethrough(task.isCompleted)
-                        .foregroundStyle(task.isCompleted ? .secondary : .primary)
-                        .lineLimit(3)
-                    if !details.isEmpty {
-                        detailLine
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        // A `String`, not a literal: shown as Microsoft returns
+                        // it, never looked up in the string catalog.
+                        Text(task.title)
+                            .strikethrough(task.isCompleted)
+                            .foregroundStyle(task.isCompleted ? .secondary : .primary)
+                            .lineLimit(3)
+                        if !details.isEmpty {
+                            detailLine
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // Completed tasks have no star in the mockup.
+                    if !task.isCompleted {
+                        star
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // Completed tasks have no star in the mockup.
-                if !task.isCompleted {
-                    star
+                // VoiceOver reads the task as one item, the title then the
+                // details, after the checkbox, which is a button of its own.
+                .accessibilityElement(children: .combine)
+                // Outside that item: "Retry" stays a button VoiceOver can press.
+                if let failure {
+                    failureLine(failure)
                 }
             }
-            // VoiceOver reads the task as one item, the title then the
-            // details, after the checkbox, which is a button of its own.
-            .accessibilityElement(children: .combine)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 5)
@@ -69,6 +95,8 @@ struct TaskRow: View {
         }
         // The image alone, without a button's bezel.
         .buttonStyle(.plain)
+        // A new task Graph refused exists nowhere yet: nothing to tick.
+        .disabled(!canToggle)
         // VoiceOver reads the label, and a pointer that rests on the circle
         // shows it as a tooltip.
         .accessibilityLabel(checkboxLabel)
@@ -94,6 +122,34 @@ struct TaskRow: View {
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
         }
+    }
+
+    /// "⚠ Could not save · Retry", or "⚠ Not in My Day · Retry" for a new
+    /// task My Day refused, which is in the default list all the same.
+    private func failureLine(_ failure: ChangeFailure) -> some View {
+        HStack(spacing: 4) {
+            Label {
+                switch failure {
+                case .notSaved:
+                    Text("Could not save", comment: "Under a task: Microsoft refused the change made to it in the panel (a tick, a new task).")
+                case .notInMyDay:
+                    Text("Not in My Day", comment: "Under a new task: it was created in the default list, but Microsoft To Do's My Day view refused it.")
+                }
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .imageScale(.small)
+            }
+            .foregroundStyle(failure == .notSaved ? Color.red : Color.orange)
+            Text(verbatim: "·")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Button(action: retry) {
+                Text("Retry", comment: "Button under a task whose change Microsoft refused: sends the change again.")
+            }
+            .buttonStyle(.link)
+        }
+        .font(.caption)
+        .lineLimit(1)
     }
 
     /// "Due yesterday · 🔔 2:00 PM · School": the parts that exist, in that
@@ -197,6 +253,24 @@ struct TaskRow: View {
         TaskRow(task: task("Email the internship supervisor", important: true, due: 0, reminder: .now), list: nil, today: today) {}
         TaskRow(task: task("Book a doctor's appointment"), list: nil, today: today) {}
         TaskRow(task: task("Buy coffee", completed: true), list: nil, today: today) {}
+    }
+    .frame(width: 340)
+    .padding(.vertical)
+}
+
+#Preview("Refused changes") {
+    let today = LocalDay(date: .now, calendar: .current)
+    func task(_ title: String, due: Int? = nil) -> TodoTask {
+        TodoTask(
+            id: title, listID: "list-tasks", title: title, isCompleted: false, importance: .normal,
+            dueDay: due.map { today.advanced(by: $0) }, reminderDate: nil, isReminderOn: false,
+            createdAt: nil, myDayOrder: nil, isRecurring: false, isInMyDay: true
+        )
+    }
+    return VStack(alignment: .leading, spacing: 0) {
+        TaskRow(task: task("Call the bank", due: 0), list: nil, today: today, failure: .notSaved) {}
+        TaskRow(task: task("Water the plants"), list: nil, today: today, failure: .notSaved, canToggle: false) {}
+        TaskRow(task: task("Buy stamps"), list: nil, today: today, failure: .notInMyDay) {}
     }
     .frame(width: 340)
     .padding(.vertical)

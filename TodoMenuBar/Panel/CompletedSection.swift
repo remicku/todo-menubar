@@ -11,6 +11,10 @@ struct CompletedSection: View {
     let today: LocalDay
     /// Kept by the panel, so that the section stays as it was left.
     @Binding var isExpanded: Bool
+    /// Why the last change to a task did not reach Microsoft, if it did not.
+    let failure: (TodoTask) -> ChangeFailure?
+    /// Sends again a change Microsoft refused (a row's "Retry").
+    let retry: (TodoTask) -> Void
     /// Unticks a task: the panel moves it back among the open ones.
     let untick: (TodoTask) -> Void
 
@@ -31,7 +35,9 @@ struct CompletedSection: View {
 
             if isExpanded {
                 ForEach(tasks) { task in
-                    TaskRow(task: task, list: list(task), today: today) {
+                    TaskRow(task: task, list: list(task), today: today, failure: failure(task)) {
+                        retry(task)
+                    } toggle: {
                         untick(task)
                     }
                 }

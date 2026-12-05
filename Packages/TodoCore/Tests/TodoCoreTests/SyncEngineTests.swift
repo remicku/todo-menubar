@@ -633,7 +633,7 @@ struct SyncEngineTests {
         #expect(harness.store.status == .synced(at: Harness.start))
     }
 
-    @Test("A write refused for another reason is dropped, the row goes back, and the next one goes")
+    @Test("A write refused for another reason leaves the queue, the row goes back and says so, and the next one goes; Retry sends it again")
     func refusedWrite() async {
         let harness = await withTasks(writes: [.fail(APIError.status(400, code: "invalidRequest"))])
 
@@ -644,7 +644,17 @@ struct SyncEngineTests {
         #expect(await eventually { harness.store.settled.count == 1 })
         #expect(harness.store.queued.isEmpty)
         #expect(harness.store.openTasks.map(\.id) == ["open-1"])
+        #expect(harness.store.failure(of: sampleTask("open-1")) == .notSaved)
         #expect(harness.provider.updates == [.init(update: .setCompleted(true), taskID: "open-2")])
+        // No timer of its own: refused for good.
+        #expect(!(await harness.engine.isWaitingToWrite))
+
+        harness.store.retry(sampleTask("open-1"))
+
+        #expect(await eventually { harness.writer.writes.map(\.taskID) == ["open-1", "open-2", "open-1"] })
+        #expect(await eventually { harness.store.settled.count == 2 })
+        #expect(harness.store.failure(of: sampleTask("open-1")) == nil)
+        #expect(harness.store.completedTasks.map(\.id).first == "open-1")
     }
 
     @Test("Refused after a new token: Sign-in required, the tick stays; a refresh that works sends it")
@@ -805,7 +815,7 @@ struct SyncEngineTests {
         #expect(await harness.myDay.writes.first?.taskID == "server-2")
     }
 
-    @Test("A create Graph refuses is dropped with the changes made to it, quietly, and the next operation goes", arguments: [400, 404])
+    @Test("A create Graph refuses stays on screen, saying so, without the changes made to it, and the next operation goes", arguments: [400, 404])
     func createRefused(status: Int) async throws {
         let harness = await withTasks(writes: [.fail(APIError.status(status))])
 
@@ -816,8 +826,9 @@ struct SyncEngineTests {
         #expect(await eventually { harness.writer.writes.map(\.taskID) == ["open-1"] })
         #expect(harness.writer.creates == ["Task 9"])
         #expect(await harness.myDay.writes.isEmpty)
-        #expect(!harness.store.openTasks.contains { $0.title == "Task 9" })
-        #expect(!harness.store.completedTasks.contains { $0.title == "Task 9" })
+        let row = try #require(harness.store.openTasks.first)
+        #expect(row.title == "Task 9" && !row.isCompleted)
+        #expect(harness.store.failure(of: row) == .notSaved)
         // A 404 to a create is about the list: no task was deleted, nothing
         // to refresh at once.
         #expect(harness.provider.updates == [.init(update: .setCompleted(true), taskID: "open-1")])
@@ -825,8 +836,8 @@ struct SyncEngineTests {
         #expect(harness.provider.calls.count == 1)
     }
 
-    @Test("A task My Day refuses for good is dropped from the panel; it stays in its list")
-    func addToMyDayRefused() async {
+    @Test("A task My Day refuses for good stays, as not in My Day; Retry asks My Day again, without creating the task again")
+    func addToMyDayRefused() async throws {
         let harness = Harness()
         await harness.started()
         await harness.myDay.scriptWrites([APIError.status(400, code: "invalidRequest")])
@@ -836,10 +847,20 @@ struct SyncEngineTests {
         #expect(await eventually { await harness.myDay.writes.count == 1 })
         #expect(await eventually { await !harness.engine.isWriting })
         #expect(harness.store.queued.isEmpty && harness.store.settled.isEmpty && harness.store.sending == nil)
-        #expect(harness.store.openTasks.isEmpty)
+        let row = try #require(harness.store.openTasks.first)
+        #expect(row.id == "server-1" && row.title == "Task 9")
+        #expect(harness.store.failure(of: row) == .notInMyDay)
         await giveWay()
         #expect(harness.writer.creates == ["Task 9"])
         #expect(await harness.myDay.writes.count == 1)
+
+        harness.store.retry(row)
+
+        #expect(await eventually { await harness.myDay.writes.count == 2 })
+        #expect(await eventually { harness.store.settled.count == 1 })
+        #expect(harness.writer.creates == ["Task 9"])
+        #expect(await harness.myDay.writes.map(\.taskID) == ["server-1", "server-1"])
+        #expect(harness.store.failure(of: row) == nil)
     }
 
     @Test("A task deleted between its creation and My Day leaves quietly, with a refresh at once")
