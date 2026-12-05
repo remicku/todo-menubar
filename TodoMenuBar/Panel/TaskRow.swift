@@ -7,7 +7,9 @@ import TodoCore
 /// the task, a line under them says so, with "Retry" (§4.6, step 4.5).
 ///
 /// The checkbox ticks and unticks the task. A click on the title opens To
-/// Do in step 6.5, and the star stays display-only in V1.
+/// Do in step 6.5, and the star stays display-only in V1. The row the
+/// keyboard is on is tinted (`isSelected`, step 6.1); Space ticks it, which
+/// the panel does.
 struct TaskRow: View {
     let task: TodoTask
     /// What the second line shows, computed in `TodoCore` (`TaskDetails`).
@@ -20,6 +22,9 @@ struct TaskRow: View {
     /// Whether the checkbox works: not on a new task Graph refused to
     /// create (`TodayStore.canChangeCompletion(of:)`).
     let canToggle: Bool
+    /// Whether the keyboard is on this row (§3.1): the panel passes `true`
+    /// only while its list has the keyboard.
+    let isSelected: Bool
     /// Called by "Retry"; the panel sends the refused change again.
     let retry: () -> Void
     /// Called when the checkbox is clicked; the panel ticks or unticks.
@@ -34,6 +39,7 @@ struct TaskRow: View {
         today: LocalDay,
         failure: ChangeFailure? = nil,
         canToggle: Bool = true,
+        isSelected: Bool = false,
         retry: @escaping () -> Void = {},
         toggle: @escaping () -> Void
     ) {
@@ -41,6 +47,7 @@ struct TaskRow: View {
         self.today = today
         self.failure = failure
         self.canToggle = canToggle
+        self.isSelected = isSelected
         self.retry = retry
         self.toggle = toggle
         details = TaskDetails(task: task, list: list, today: today, calendar: .current)
@@ -71,6 +78,9 @@ struct TaskRow: View {
                 // VoiceOver reads the task as one item, the title then the
                 // details, after the checkbox, which is a button of its own.
                 .accessibilityElement(children: .combine)
+                // On that item, not on the whole row: on the row it would
+                // reach the checkbox and "Retry" as well.
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
                 // Outside that item: "Retry" stays a button VoiceOver can press.
                 if let failure {
                     failureLine(failure)
@@ -79,6 +89,7 @@ struct TaskRow: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 5)
+        .selectionHighlight(isSelected)
     }
 
     // MARK: Parts
@@ -237,6 +248,23 @@ struct TaskRow: View {
     }
 }
 
+extension View {
+    /// The mark of the row the keyboard is on in the panel (§3.1, step
+    /// 6.1): a rounded tint behind the whole row, inset from the panel's
+    /// edges. A tint rather than the system's solid selection colour, on
+    /// which the red of an overdue day and the blue of the checkbox would
+    /// be hard to read.
+    func selectionHighlight(_ isSelected: Bool) -> some View {
+        background {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.18))
+                    .padding(.horizontal, 6)
+            }
+        }
+    }
+}
+
 #Preview("Rows") {
     // Made-up tasks: real titles and list names never go into the repository.
     let today = LocalDay(date: .now, calendar: .current)
@@ -250,7 +278,7 @@ struct TaskRow: View {
     }
     return VStack(alignment: .leading, spacing: 0) {
         TaskRow(task: task("Hand in the compilers assignment", due: -1, list: school.id), list: school, today: today) {}
-        TaskRow(task: task("Email the internship supervisor", important: true, due: 0, reminder: .now), list: nil, today: today) {}
+        TaskRow(task: task("Email the internship supervisor", important: true, due: 0, reminder: .now), list: nil, today: today, isSelected: true) {}
         TaskRow(task: task("Book a doctor's appointment"), list: nil, today: today) {}
         TaskRow(task: task("Buy coffee", completed: true), list: nil, today: today) {}
     }
