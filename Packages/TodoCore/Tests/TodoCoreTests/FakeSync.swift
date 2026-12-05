@@ -269,13 +269,26 @@ final class FakeTodayProvider: TodayProvider {
     }
 }
 
-/// A `TaskWriter` that answers what the test says, and records each write:
-/// the ticks in `writes`, the creates in `creates`. One script answers both,
-/// in the order they come.
+/// A `TaskWriter` that answers what the test says, and records each call:
+/// the ticks in `writes`, the creates in `creates`, the searches for a
+/// created task in `lookups`. One script answers all three, in the order
+/// they come.
+///
+/// It stands for Graph too: the tasks its creates made (`.ok`, or
+/// `.appliedThenFail`) are on the "server", where `findTask` finds them by
+/// title. The fake knows no dates: the engine's `since` is only recorded.
+/// One writer can serve two engines in turn, as Graph serves the app
+/// before and after a quit.
 final class FakeTaskWriter: TaskWriter {
     struct Write: Hashable, Sendable {
         let isCompleted: Bool
         let taskID: String
+    }
+
+    /// One call to `findTask(title:createdSince:)`.
+    struct Lookup: Hashable, Sendable {
+        let title: String
+        let since: Date
     }
 
     enum Answer: Sendable {
@@ -283,7 +296,10 @@ final class FakeTaskWriter: TaskWriter {
         case ok
         /// This error.
         case fail(any Error)
-        /// Nothing until `release(with:)`.
+        /// The server does the work, then the app gets this error instead
+        /// of the answer: a timeout after the request was sent.
+        case appliedThenFail(any Error)
+        /// Nothing until `release(with:)`, then the answer given there.
         case hold
     }
 
@@ -291,9 +307,12 @@ final class FakeTaskWriter: TaskWriter {
         var writes: [Write] = []
         /// The titles of the creates asked for, in order.
         var creates: [String] = []
-        /// The answers to the next writes, in order; then `ok`.
+        var lookups: [Lookup] = []
+        /// The tasks the creates made, with their titles.
+        var server: [(title: String, address: TaskAddress)] = []
+        /// The answers to the next calls, in order; then `ok`.
         var script: [Answer] = []
-        var held: [CheckedContinuation<Void, any Error>] = []
+        var held: [CheckedContinuation<Answer, Never>] = []
     }
 
     /// The list a created task goes to: the default list of the samples.
@@ -320,6 +339,16 @@ final class FakeTaskWriter: TaskWriter {
         state.withLock { $0.creates }
     }
 
+    /// Every search for a created task, in order.
+    var lookups: [Lookup] {
+        state.withLock { $0.lookups }
+    }
+
+    /// The tasks the creates made, by address, in order.
+    var serverTasks: [TaskAddress] {
+        state.withLock { $0.server.map(\.address) }
+    }
+
     /// Writes waiting for `release(with:)`.
     var heldCount: Int {
         state.withLock { $0.held.count }
@@ -343,39 +372,53 @@ final class FakeTaskWriter: TaskWriter {
             state.creates.append(title)
             return (state.creates.count, state.script.isEmpty ? .ok : state.script.removeFirst())
         }
-        try await respond(with: answer)
-        return Self.created(number)
+        let address = Self.created(number)
+        try await respond(with: answer) {
+            self.state.withLock { $0.server.append((title, address)) }
+        }
+        return address
     }
 
-    private func respond(with answer: Answer) async throws {
+    func findTask(title: String, createdSince since: Date) async throws -> TaskAddress? {
+        let answer = state.withLock { (state: inout State) -> Answer in
+            state.lookups.append(Lookup(title: title, since: since))
+            return state.script.isEmpty ? .ok : state.script.removeFirst()
+        }
+        try await respond(with: answer)
+        return state.withLock { state in state.server.first { $0.title == title }?.address }
+    }
+
+    /// Answers a call: `applied` is what the server does when the work is
+    /// carried out, whether the app hears of it or not.
+    private func respond(with answer: Answer, applied: () -> Void = {}) async throws {
         switch answer {
         case .ok:
-            return
+            applied()
         case .fail(let error):
             throw error
+        case .appliedThenFail(let error):
+            applied()
+            throw error
         case .hold:
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            let released = await withCheckedContinuation { (continuation: CheckedContinuation<Answer, Never>) in
                 state.withLock { $0.held.append(continuation) }
             }
+            try await respond(with: released, applied: applied)
         }
     }
 
-    /// Answers the oldest write held.
+    /// Answers the oldest call held.
     func release(with answer: Answer) {
-        guard let held = state.withLock({ (state: inout State) -> CheckedContinuation<Void, any Error>? in
+        guard let held = state.withLock({ (state: inout State) -> CheckedContinuation<Answer, Never>? in
             state.held.isEmpty ? nil : state.held.removeFirst()
         }) else {
             Issue.record("No write is held")
             return
         }
-        switch answer {
-        case .ok:
-            held.resume()
-        case .fail(let error):
-            held.resume(throwing: error)
-        case .hold:
+        if case .hold = answer {
             Issue.record("A release answers")
         }
+        held.resume(returning: answer)
     }
 }
 

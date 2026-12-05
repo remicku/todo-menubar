@@ -9,7 +9,12 @@ import Foundation
 /// "toggle"), so that applying it to a snapshot that already has it changes
 /// nothing: a refresh can land before or after the server acts, and the
 /// row shows the same.
-public struct PendingOperation: Identifiable, Hashable, Sendable {
+///
+/// `Codable` for the outbox (`Sync/Outbox.swift`), which keeps the operations
+/// not sent yet across a quit (§4.6, step 4.4). The file uses these names:
+/// renaming a property or a case makes an older file unreadable, and the
+/// changes it held are lost.
+public struct PendingOperation: Identifiable, Hashable, Sendable, Codable {
     /// Names this operation in the queue, so that the one that succeeded is
     /// the one removed, even when two are alike.
     public let id: UUID
@@ -18,10 +23,17 @@ public struct PendingOperation: Identifiable, Hashable, Sendable {
     /// what is left.
     public internal(set) var change: Change
     /// When the person acted. A task created here gets it as its creation
-    /// date; the outbox gives up an operation 24 hours after it (§4.6).
+    /// date; the sync engine gives up an operation 24 hours after it (§4.6).
     public let date: Date
+    /// Creates only, until Graph's answer gives the task (`Change.create`'s
+    /// `created`): since when a request may have made the task without the
+    /// app learning it. Set just before the `POST` goes, and kept when the
+    /// answer never came (a timeout, a lost connection, the app quit
+    /// meanwhile), so that the next try asks Graph for the task before it
+    /// creates another (§4.6). `nil` when no request can have made it.
+    public internal(set) var maybeCreatedSince: Date?
 
-    public enum Change: Hashable, Sendable {
+    public enum Change: Hashable, Sendable, Codable {
         /// Tick the task (Graph's `status`). The list is part of the address
         /// of a task in both APIs.
         case complete(taskID: String, listID: String)
@@ -44,10 +56,11 @@ public struct PendingOperation: Identifiable, Hashable, Sendable {
     }
 
     /// - Parameter date: now, from the caller's clock.
-    public init(_ change: Change, at date: Date, id: UUID = UUID()) {
+    public init(_ change: Change, at date: Date, id: UUID = UUID(), maybeCreatedSince: Date? = nil) {
         self.id = id
         self.change = change
         self.date = date
+        self.maybeCreatedSince = maybeCreatedSince
     }
 
     /// The creation of a task titled `title`, under a new temporary ID.
@@ -105,7 +118,7 @@ public struct PendingOperation: Identifiable, Hashable, Sendable {
 /// Where a task lives on Microsoft's side: its ID and its list's ID. Both
 /// APIs name a task by the two (`/lists/{listId}/tasks/{taskId}`,
 /// `/taskfolders/{listId}/tasks/{taskId}`).
-public struct TaskAddress: Hashable, Sendable {
+public struct TaskAddress: Hashable, Sendable, Codable {
     public let taskID: String
     public let listID: String
 

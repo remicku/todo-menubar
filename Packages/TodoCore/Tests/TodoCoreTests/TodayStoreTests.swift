@@ -12,7 +12,7 @@ struct TodayStoreTests {
         let snapshot = try fixtureSnapshot()
         try SnapshotStore(directory: folder.url).save(snapshot)
 
-        let store = TodayStore(cache: SnapshotStore(directory: folder.url), today: fixtureDay)
+        let store = TodayStore(cache: SnapshotStore(directory: folder.url), outbox: Outbox(directory: folder.url), today: fixtureDay)
 
         #expect(store.snapshot == snapshot)
         #expect(!store.isStale)
@@ -21,7 +21,7 @@ struct TodayStoreTests {
     @Test("Nothing saved: no tasks, nothing stale")
     func launchEmpty() {
         let folder = TemporaryDirectory()
-        let store = TodayStore(cache: SnapshotStore(directory: folder.url), today: fixtureDay)
+        let store = TodayStore(cache: SnapshotStore(directory: folder.url), outbox: Outbox(directory: folder.url), today: fixtureDay)
 
         #expect(store.snapshot == nil)
         #expect(store.openTasks.isEmpty && store.completedTasks.isEmpty)
@@ -32,7 +32,7 @@ struct TodayStoreTests {
     @Test("Open and completed tasks keep the snapshot's order; the count is of the open ones")
     func split() throws {
         let folder = TemporaryDirectory()
-        let store = TodayStore(cache: SnapshotStore(directory: folder.url), today: fixtureDay)
+        let store = TodayStore(cache: SnapshotStore(directory: folder.url), outbox: Outbox(directory: folder.url), today: fixtureDay)
         let snapshot = try fixtureSnapshot()
 
         store.show(snapshot)
@@ -50,7 +50,7 @@ struct TodayStoreTests {
         let folder = TemporaryDirectory()
         try SnapshotStore(directory: folder.url).save(try fixtureSnapshot(on: fixtureDay.advanced(by: -1)))
 
-        let store = TodayStore(cache: SnapshotStore(directory: folder.url), today: fixtureDay)
+        let store = TodayStore(cache: SnapshotStore(directory: folder.url), outbox: Outbox(directory: folder.url), today: fixtureDay)
         #expect(store.isStale)
         // Still shown, greyed by the panel.
         #expect(store.remainingCount == 8)
@@ -65,13 +65,13 @@ struct TodayStoreTests {
         // The clock was set back: the snapshot is of tomorrow.
         try SnapshotStore(directory: folder.url).save(try fixtureSnapshot(on: fixtureDay.advanced(by: 1)))
 
-        #expect(TodayStore(cache: SnapshotStore(directory: folder.url), today: fixtureDay).isStale)
+        #expect(TodayStore(cache: SnapshotStore(directory: folder.url), outbox: Outbox(directory: folder.url), today: fixtureDay).isStale)
     }
 
     @Test("At midnight, the snapshot on screen becomes stale")
     func midnight() throws {
         let folder = TemporaryDirectory()
-        let store = TodayStore(cache: SnapshotStore(directory: folder.url), today: fixtureDay)
+        let store = TodayStore(cache: SnapshotStore(directory: folder.url), outbox: Outbox(directory: folder.url), today: fixtureDay)
         store.show(try fixtureSnapshot())
         #expect(!store.isStale)
 
@@ -84,14 +84,14 @@ struct TodayStoreTests {
     func showSaves() throws {
         let folder = TemporaryDirectory()
         try SnapshotStore(directory: folder.url).save(try fixtureSnapshot(on: fixtureDay.advanced(by: -1)))
-        let store = TodayStore(cache: SnapshotStore(directory: folder.url), today: fixtureDay)
+        let store = TodayStore(cache: SnapshotStore(directory: folder.url), outbox: Outbox(directory: folder.url), today: fixtureDay)
         let today = try fixtureSnapshot()
 
         store.show(today)
 
         #expect(store.snapshot == today)
         #expect(SnapshotStore(directory: folder.url).load() == today)
-        #expect(TodayStore(cache: SnapshotStore(directory: folder.url), today: fixtureDay).snapshot == today)
+        #expect(TodayStore(cache: SnapshotStore(directory: folder.url), outbox: Outbox(directory: folder.url), today: fixtureDay).snapshot == today)
     }
 
     @Test("A snapshot that cannot be saved is shown all the same")
@@ -99,7 +99,7 @@ struct TodayStoreTests {
         let folder = TemporaryDirectory()
         // A file where the cache's folder should be: every save fails.
         try Data().write(to: folder.url)
-        let store = TodayStore(cache: SnapshotStore(directory: folder.url), today: fixtureDay)
+        let store = TodayStore(cache: SnapshotStore(directory: folder.url), outbox: Outbox(directory: folder.url), today: fixtureDay)
         let snapshot = try fixtureSnapshot()
 
         store.show(snapshot)
@@ -111,7 +111,7 @@ struct TodayStoreTests {
     @Test("Forgetting clears the screen and the file")
     func forget() throws {
         let folder = TemporaryDirectory()
-        let store = TodayStore(cache: SnapshotStore(directory: folder.url), today: fixtureDay)
+        let store = TodayStore(cache: SnapshotStore(directory: folder.url), outbox: Outbox(directory: folder.url), today: fixtureDay)
         store.show(try fixtureSnapshot(on: fixtureDay.advanced(by: -1)))
 
         store.forget()
@@ -120,7 +120,7 @@ struct TodayStoreTests {
         #expect(store.openTasks.isEmpty && store.remainingCount == 0)
         #expect(!store.isStale)
         #expect(folder.fileNames.isEmpty)
-        #expect(TodayStore(cache: SnapshotStore(directory: folder.url), today: fixtureDay).snapshot == nil)
+        #expect(TodayStore(cache: SnapshotStore(directory: folder.url), outbox: Outbox(directory: folder.url), today: fixtureDay).snapshot == nil)
     }
 
     // MARK: Ticks and unticks
@@ -128,7 +128,7 @@ struct TodayStoreTests {
     /// A store showing two open tasks, then a completed one.
     private func ticking() -> (store: TodayStore, folder: TemporaryDirectory) {
         let folder = TemporaryDirectory()
-        let store = TodayStore(cache: SnapshotStore(directory: folder.url), today: fixtureDay, now: { tickDate })
+        let store = TodayStore(cache: SnapshotStore(directory: folder.url), outbox: Outbox(directory: folder.url), today: fixtureDay, now: { tickDate })
         store.show(sampleSnapshot([sampleTask("open-1"), sampleTask("open-2"), sampleTask("done-1", completed: true)]))
         return (store, folder)
     }
@@ -329,7 +329,7 @@ struct TodayStoreTests {
     @Test("A new task shows before any snapshot")
     func addWithoutSnapshot() {
         let folder = TemporaryDirectory()
-        let store = TodayStore(cache: SnapshotStore(directory: folder.url), today: fixtureDay)
+        let store = TodayStore(cache: SnapshotStore(directory: folder.url), outbox: Outbox(directory: folder.url), today: fixtureDay)
 
         store.add(title: "Task 9")
 
@@ -404,7 +404,7 @@ struct TodayStoreTests {
     @Test("The top of My Day: the largest order of the snapshot of that day, completed tasks included")
     func topMyDayOrder() {
         let folder = TemporaryDirectory()
-        let store = TodayStore(cache: SnapshotStore(directory: folder.url), today: fixtureDay)
+        let store = TodayStore(cache: SnapshotStore(directory: folder.url), outbox: Outbox(directory: folder.url), today: fixtureDay)
         #expect(store.topMyDayOrder(on: fixtureDay) == nil)
 
         let early = Date(timeIntervalSinceReferenceDate: 816_000_000)
@@ -422,9 +422,9 @@ struct TodayStoreTests {
         #expect(store.topMyDayOrder(on: fixtureDay) == nil)
     }
 
-    @Test("Forgetting drops the changes not sent too")
+    @Test("Forgetting drops the changes not sent too, and deletes the outbox")
     func forgetDropsOperations() throws {
-        let (store, _) = ticking()
+        let (store, folder) = ticking()
         store.setCompleted(true, for: sampleTask("open-1"))
         store.setCompleted(true, for: sampleTask("open-2"))
         let sent = try #require(store.nextOperationToSend())
@@ -432,10 +432,113 @@ struct TodayStoreTests {
         _ = store.nextOperationToSend()
         store.setCompleted(false, for: sampleTask("done-1", completed: true))
 
+        #expect(folder.fileNames.contains("outbox.json"))
+
         store.forget()
 
         #expect(store.queued.isEmpty && store.sending == nil && store.settled.isEmpty)
         #expect(store.openTasks.isEmpty && store.completedTasks.isEmpty)
+        #expect(folder.fileNames.isEmpty)
+    }
+
+    // MARK: Outbox (step 4.4)
+
+    @Test("The changes not answered are saved as they come, and a new store shows them at launch, in order")
+    func outboxAtLaunch() throws {
+        let (store, folder) = ticking()
+        store.setCompleted(true, for: sampleTask("open-1"))
+        store.add(title: "Task 9")
+
+        let again = TodayStore(
+            cache: SnapshotStore(directory: folder.url),
+            outbox: Outbox(directory: folder.url),
+            today: fixtureDay
+        )
+
+        #expect(again.queued == store.queued)
+        #expect(again.completedTasks.map(\.id) == ["open-1", "done-1"])
+        #expect(again.openTasks.map(\.title) == ["Task 9", "open-2"])
+    }
+
+    @Test("The outbox keeps the one being sent first, loses the answered ones, and is no file once empty")
+    func outboxFollowsQueue() throws {
+        let (store, folder) = ticking()
+        let outbox = Outbox(directory: folder.url)
+        store.setCompleted(true, for: sampleTask("open-1"))
+        store.setCompleted(true, for: sampleTask("open-2"))
+        let ids = store.queued.map(\.id)
+
+        let first = try #require(store.nextOperationToSend())
+        #expect(outbox.load().map(\.id) == ids)
+        store.requeueSending(first.id)
+        #expect(outbox.load().map(\.id) == ids)
+
+        _ = store.nextOperationToSend()
+        store.settleSending(first.id, lastRefresh: 1)
+        #expect(outbox.load().map(\.id) == [ids[1]])
+
+        // An untick that undoes a tick still queued: nothing left to send.
+        store.setCompleted(false, for: sampleTask("open-2"))
+        #expect(store.queued.isEmpty && store.sending == nil)
+        #expect(!folder.fileNames.contains("outbox.json"))
+    }
+
+    @Test("A create's request is written down before it goes, cleared when it made nothing, and replaced by the task Graph made")
+    func createAttempt() throws {
+        let (store, folder) = ticking()
+        let outbox = Outbox(directory: folder.url)
+        store.setCompleted(true, for: sampleTask("open-1"))
+        store.add(title: "Task 9")
+        let tick = try #require(store.nextOperationToSend())
+
+        // Only a create is marked.
+        store.recordCreateAttempt(tick.id, at: tickDate)
+        #expect(outbox.load().map(\.maybeCreatedSince) == [nil, nil])
+        store.settleSending(tick.id, lastRefresh: 1)
+
+        let create = try #require(store.nextOperationToSend())
+        store.recordCreateAttempt(create.id, at: tickDate)
+        #expect(outbox.load().map(\.maybeCreatedSince) == [tickDate])
+        store.recordCreateAttempt(create.id, at: nil)
+        #expect(outbox.load().map(\.maybeCreatedSince) == [nil])
+
+        store.recordCreateAttempt(create.id, at: tickDate)
+        let address = TaskAddress(taskID: "server-1", listID: "fake-id-0001")
+        store.recordCreated(create.id, as: address)
+        let saved = try #require(outbox.load().first)
+        #expect(saved.maybeCreatedSince == nil)
+        #expect(saved.change == .create(localID: create.taskID, title: "Task 9", created: address))
+        // Graph made it: no later request can make another.
+        store.recordCreateAttempt(create.id, at: tickDate)
+        #expect(outbox.load().first?.maybeCreatedSince == nil)
+    }
+
+    @Test("A change given up after 24 hours goes with the changes made to its task, and the panel is told until it closes")
+    func expired() throws {
+        let (store, folder) = ticking()
+        store.add(title: "Task 9")
+        let localID = try #require(store.queued.first?.taskID)
+        store.setCompleted(true, for: try #require(store.openTasks.first))
+        store.setCompleted(true, for: sampleTask("open-1"))
+        let create = try #require(store.nextOperationToSend())
+
+        store.expireSending(UUID())
+        #expect(!store.hasExpiredChanges)
+        store.expireSending(create.id)
+
+        #expect(store.hasExpiredChanges)
+        #expect(store.queued.map(\.taskID) == ["open-1"])
+        #expect(!store.openTasks.contains { $0.id == localID } && !store.completedTasks.contains { $0.id == localID })
+        #expect(Outbox(directory: folder.url).load().map(\.taskID) == ["open-1"])
+
+        store.acknowledgeExpiredChanges()
+        #expect(!store.hasExpiredChanges)
+
+        let next = try #require(store.nextOperationToSend())
+        store.expireSending(next.id)
+        #expect(store.hasExpiredChanges)
+        store.forget()
+        #expect(!store.hasExpiredChanges)
     }
 }
 

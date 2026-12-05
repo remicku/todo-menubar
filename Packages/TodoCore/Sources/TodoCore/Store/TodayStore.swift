@@ -14,10 +14,14 @@ import os
 ///
 /// A tick or an untick (`setCompleted(_:for:)`), or a new task (`add(title:)`),
 /// shows at once and joins the queue of pending operations, which
-/// `SyncEngine` sends one at a time, oldest first (§4.6). An operation leaves the screen only once a refresh
-/// that started after Microsoft's answer has brought a new snapshot: until
-/// then, the snapshot on screen may predate the change, and the row would
-/// flicker back.
+/// `SyncEngine` sends one at a time, oldest first (§4.6). An operation
+/// leaves the screen only once a refresh that started after Microsoft's
+/// answer has brought a new snapshot: until then, the snapshot on screen
+/// may predate the change, and the row would flicker back.
+///
+/// The operations not answered yet are saved in `outbox.json` each time
+/// they change, and read back at launch (step 4.4): a tick made offline, or
+/// a task added just before a quit, is sent at the next launch.
 ///
 /// `@MainActor @Observable`, like `AccountStore`: the views read it, and
 /// SwiftUI redraws them when the snapshot, the operations, `today` or
@@ -56,7 +60,13 @@ public final class TodayStore {
     /// one back after a failure) do not wake it again.
     private(set) var operationsAdded = 0
 
+    /// Changes were given up because they could not reach Microsoft within
+    /// 24 hours (§4.6), and the panel has not shown it yet: it says so
+    /// until it closes (`acknowledgeExpiredChanges()`).
+    public private(set) var hasExpiredChanges = false
+
     private let cache: SnapshotStore
+    private let outbox: Outbox
     /// Dates the operations.
     private let now: @Sendable () -> Date
 
@@ -67,15 +77,26 @@ public final class TodayStore {
         category: "TodayStore"
     )
 
-    /// Shows the snapshot saved in `cache`, if there is one.
+    /// Shows the snapshot saved in `cache`, if there is one, with the
+    /// changes saved in `outbox` applied over it; `SyncEngine` sends them
+    /// once it starts.
     ///
     /// - Parameter now: the clock that dates the operations; tests pass
     ///   their own.
-    public init(cache: SnapshotStore, today: LocalDay, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(
+        cache: SnapshotStore,
+        outbox: Outbox,
+        today: LocalDay,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.cache = cache
+        self.outbox = outbox
         self.today = today
         self.now = now
         snapshot = cache.load()
+        // The one being sent at quit goes again first: the file keeps it
+        // first. Sending one again is safe (`nextOperationToSend()`).
+        queued = outbox.load()
     }
 
     // MARK: What the panel shows
@@ -121,7 +142,13 @@ public final class TodayStore {
 
     /// Every operation applied over the snapshot, oldest first.
     private var operations: [PendingOperation] {
-        settled.map(\.operation) + (sending.map { [$0] } ?? []) + queued
+        settled.map(\.operation) + unanswered
+    }
+
+    /// The operations Microsoft has not answered for good: what the outbox
+    /// keeps, in the order they go.
+    private var unanswered: [PendingOperation] {
+        (sending.map { [$0] } ?? []) + queued
     }
 
     /// The snapshot with the operations applied. Computed again at each
@@ -159,6 +186,7 @@ public final class TodayStore {
             let undone = Overlay(settled.map(\.operation) + (sending.map { [$0] } ?? []) + without, on: snapshot)
             if undone.tasks.first(where: { $0.id == task.id })?.isCompleted == isCompleted {
                 queued = without
+                saveOutbox()
                 return
             }
         }
@@ -167,6 +195,7 @@ public final class TodayStore {
             ? .complete(taskID: task.id, listID: task.listID)
             : .uncomplete(taskID: task.id, listID: task.listID)
         queued.append(PendingOperation(change, at: now()))
+        saveOutbox()
         operationsAdded += 1
     }
 
@@ -184,8 +213,17 @@ public final class TodayStore {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return false }
         queued.append(.create(title: title, at: now()))
+        saveOutbox()
         operationsAdded += 1
         return true
+    }
+
+    /// The panel has shown that changes were given up (`hasExpiredChanges`):
+    /// it closed.
+    public func acknowledgeExpiredChanges() {
+        if hasExpiredChanges {
+            hasExpiredChanges = false
+        }
     }
 
     // MARK: What the sync engine does
@@ -193,7 +231,11 @@ public final class TodayStore {
     /// The operation to send next: the one being sent, if the engine stopped
     /// before its answer (a sign-out that failed stops it and starts it
     /// again), otherwise the oldest one queued, which becomes the one being
-    /// sent. Sending one again is safe: each sets a value (§4.6).
+    /// sent. Sending one again is safe: each sets a value (§4.6), and a
+    /// create whose `POST` may have gone asks Graph first.
+    ///
+    /// The outbox is not saved: it keeps the operation being sent first,
+    /// then the queue, which this does not reorder.
     func nextOperationToSend() -> PendingOperation? {
         if let sending { return sending }
         guard !queued.isEmpty else { return nil }
@@ -208,6 +250,7 @@ public final class TodayStore {
         guard let operation = sending, operation.id == id else { return }
         sending = nil
         settled.append((operation, lastRefresh))
+        saveOutbox()
     }
 
     /// Graph created the task of the create `id`, which is being sent: the
@@ -219,8 +262,22 @@ public final class TodayStore {
               case .create(let localID, let title, nil) = operation.change
         else { return }
         operation.change = .create(localID: localID, title: title, created: address)
+        operation.maybeCreatedSince = nil
         sending = operation
         queued = queued.map { $0.retargeted(from: localID, to: address) }
+        saveOutbox()
+    }
+
+    /// The create `id`, being sent, may make its task from `date` on: its
+    /// `POST` is about to go (§4.6). Saved before the request leaves, so
+    /// that if the app quits before the answer, the next try asks Graph for
+    /// the task before it creates another. `nil`: the request made nothing
+    /// after all (it never reached Graph), and the next try need not ask.
+    func recordCreateAttempt(_ id: UUID, at date: Date?) {
+        guard var operation = sending, operation.id == id, case .create(_, _, nil) = operation.change else { return }
+        operation.maybeCreatedSince = date
+        sending = operation
+        saveOutbox()
     }
 
     /// Microsoft refused `id`: forgotten, and the row shows what the
@@ -232,9 +289,19 @@ public final class TodayStore {
         if case .create(let localID, _, nil) = operation.change {
             queued.removeAll { $0.taskID == localID }
         }
+        saveOutbox()
     }
 
-    /// `id` will be tried again: back to the front of the queue.
+    /// `id` could not reach Microsoft within 24 hours (§4.6): dropped like a
+    /// refused change, and the panel says so (`hasExpiredChanges`).
+    func expireSending(_ id: UUID) {
+        guard sending?.id == id else { return }
+        dropSending(id)
+        hasExpiredChanges = true
+    }
+
+    /// `id` will be tried again: back to the front of the queue. The outbox
+    /// is not saved: the order of what it keeps does not change.
     func requeueSending(_ id: UUID) {
         guard let operation = sending, operation.id == id else { return }
         sending = nil
@@ -275,18 +342,36 @@ public final class TodayStore {
         }
     }
 
-    /// Forgets the tasks, on screen and on disk, and the changes not sent:
-    /// the account signed out (`AccountStore`), and they are not for whoever
-    /// signs in next.
+    /// Forgets the tasks, on screen and on disk, and the changes not sent,
+    /// in memory and in the outbox: the account signed out (`AccountStore`),
+    /// and they are not for whoever signs in next.
     public func forget() {
         snapshot = nil
         settled = []
         sending = nil
         queued = []
+        hasExpiredChanges = false
         do {
             try cache.delete()
         } catch {
             Self.logger.error("snapshot not deleted: \(AccessCheck.summary(of: error), privacy: .public)")
+        }
+        do {
+            try outbox.delete()
+        } catch {
+            Self.logger.error("outbox not deleted: \(AccessCheck.summary(of: error), privacy: .public)")
+        }
+    }
+
+    /// Saves the operations Microsoft has not answered yet, after each
+    /// change to them. Like the snapshot, on the main actor: a few
+    /// operations take well under a millisecond. A queue that cannot be
+    /// saved is still sent: only a quit before then would lose it.
+    private func saveOutbox() {
+        do {
+            try outbox.save(unanswered)
+        } catch {
+            Self.logger.error("outbox not saved: \(AccessCheck.summary(of: error), privacy: .public)")
         }
     }
 }

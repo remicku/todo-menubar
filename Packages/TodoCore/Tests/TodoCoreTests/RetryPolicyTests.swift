@@ -159,4 +159,46 @@ struct RetryPolicyTests {
     func offline(error: any Error, expected: Bool) {
         #expect(RetryPolicy.isOffline(error) == expected)
     }
+
+    // MARK: Lost answers (step 4.4)
+
+    /// Failures, and whether the request may have been carried out all the
+    /// same. Typed here: a literal this mixed is too much for the type
+    /// checker inside `@Test`.
+    static let lostAnswers: [(any Error, Bool)] = [
+        // The API answered and refused.
+        (APIError.status(400), false),
+        (APIError.status(401), false),
+        (APIError.status(404), false),
+        (APIError.status(408), false),
+        (APIError.status(429, retryAfter: .seconds(30)), false),
+        // The request never left, or no token went with it.
+        (URLError(.notConnectedToInternet), false),
+        (URLError(.dataNotAllowed), false),
+        (URLError(.internationalRoamingOff), false),
+        (URLError(.cannotFindHost), false),
+        (URLError(.cannotConnectToHost), false),
+        (URLError(.dnsLookupFailed), false),
+        (APIError.untrustedHost("example.com"), false),
+        (OAuthError.reauthenticationRequired, false),
+        (OAuthError.notSignedIn, false),
+        (OAuthError.temporarilyUnavailable, false),
+        // The answer was lost, or did not say.
+        (URLError(.timedOut), true),
+        (URLError(.networkConnectionLost), true),
+        (URLError(.cancelled), true),
+        (URLError(.badServerResponse), true),
+        (APIError.status(500), true),
+        (APIError.status(503), true),
+        (APIError.status(504), true),
+        // A 2xx the app could not read: the work was done.
+        (APIError.invalidResponse, true),
+        (CancellationError(), true),
+        (StoreFailure(), true),
+    ]
+
+    @Test("Only a failure that proves the request was not carried out rules out a task made all the same", arguments: lostAnswers)
+    func mayHaveBeenApplied(error: any Error, expected: Bool) {
+        #expect(RetryPolicy.mayHaveBeenApplied(error) == expected)
+    }
 }

@@ -4,9 +4,10 @@ import Foundation
 /// (PLAN.md §4.4, §4.5, §4.6): the rules every caller shares, as pure functions.
 ///
 /// Nothing here waits or sends anything. `AuthorizedClient` reads the
-/// server's `Retry-After` into the error it throws; the sync engine (step 3.6)
-/// and the outbox (step 4.4) decide when to try again, from the kind of the
-/// failure and that wait.
+/// server's `Retry-After` into the error it throws; the sync engine decides
+/// when to try a refresh or a write again (steps 3.6, 4.2), from the kind of
+/// the failure and that wait, and whether a create must be looked for before
+/// it is sent again (step 4.4).
 public enum RetryPolicy {
     /// The longest wait the app takes from `Retry-After`. A server may ask for
     /// more; the app tries again after a minute anyway, so that a wrong value
@@ -122,6 +123,51 @@ public enum RetryPolicy {
         guard let error = error as? URLError else { return false }
         return [.notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff]
             .contains(error.code)
+    }
+
+    /// Whether the request that failed with `error` may have been carried
+    /// out by the server all the same: its answer was lost, not refused.
+    ///
+    /// It matters for a create, the one request that is not safe to send
+    /// twice (§4.6): after such a failure, the sync engine asks Graph for
+    /// the task before it sends the `POST` again. Erring towards "maybe"
+    /// costs one read; erring the other way makes a second task. So only
+    /// the failures that prove the request was not carried out say no:
+    ///
+    /// - an HTTP status below 500: the API answered, and refused (a 429 or
+    ///   a 408 too: throttled, or the request never arrived whole);
+    /// - no connection at all, or no server found: the request never left;
+    /// - a refused token, or a host the token may not go to: nothing was
+    ///   sent.
+    ///
+    /// A 5xx may come after the work was done (a gateway timeout), and an
+    /// unreadable 2xx did the work. A timeout, a lost connection, a
+    /// cancelled request (the app stopping) and any error the app does not
+    /// know are all "maybe".
+    public static func mayHaveBeenApplied(_ error: any Error) -> Bool {
+        switch error {
+        case let error as APIError:
+            switch error {
+            case .status(let status, _, _):
+                return status >= 500
+            case .invalidResponse:
+                return true
+            case .untrustedHost:
+                return false
+            }
+        case let error as URLError:
+            return ![
+                .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff,
+                .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
+            ].contains(error.code)
+        case is OAuthError:
+            // No token, so no request: `AuthorizedClient` asks for the token
+            // first, and again after a 401, which the API answers before it
+            // acts.
+            return false
+        default:
+            return true
+        }
     }
 
     /// The kind of an HTTP error status. A 401 reaches this point only after

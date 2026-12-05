@@ -41,11 +41,22 @@ import os
 ///   apart (2 s, 5 s, 15 s, 60 s, then every 5 minutes), or the server's
 ///   `Retry-After`. A write that failed for lack of a network goes at once
 ///   when the network comes back, or when a refresh works.
+/// - **A create whose answer never came** (a timeout, a lost connection, a
+///   5xx, the app quit while it was out): Graph may have made the task.
+///   The next try first looks for an open task of the default list with
+///   the same title, created since the request went, and creates one only
+///   if there is none. The store writes down that the request goes before
+///   it leaves, so that this holds after a quit too.
 /// - **401 after a new token**: the operation stays, and the indicator says
 ///   "Sign-in required"; an event that refreshes tries again.
 /// - **Another 4xx**: the operation is dropped and the row goes back to
 ///   what the snapshot says. Step 4.5 shows the error on the row. A task
 ///   created by Graph and refused by My Day stays in the default list.
+/// - **Older than 24 hours** when its turn comes: dropped without being
+///   sent, and the panel says that a change could not be sent.
+///
+/// The operations not answered yet live in the store, which keeps them in
+/// `outbox.json`: those left at a quit are sent after the next `start()`.
 ///
 /// Each confirmed write is also handed to the provider
 /// (`TodayProvider.apply(_:toTask:)`), which may keep tasks from an
@@ -85,6 +96,16 @@ public actor SyncEngine {
     /// With the Mac online, ten minutes without a refresh that works turn
     /// the indicator orange (`SyncStatus.stalled`).
     static let watchdogDelay: Duration = .seconds(10 * 60)
+    /// An operation not sent within this time after the person acted is
+    /// given up when its turn comes (§4.6): a tick made days ago may no
+    /// longer be what the person wants.
+    static let operationLifetime: TimeInterval = 24 * 60 * 60
+    /// When the app looks for a task an earlier `POST` may have made, how
+    /// long before that request the task may have been created by
+    /// Microsoft's clock: room for the Mac's clock to be a little ahead.
+    /// Only an open task with the same title, made by another device in
+    /// that minute, could be taken for it.
+    static let createLookupMargin: TimeInterval = 60
 
     // MARK: Dependencies
 
@@ -557,6 +578,11 @@ public actor SyncEngine {
                 writing = nil
                 return
             }
+            if now().timeIntervalSince(operation.date) >= Self.operationLifetime {
+                Self.logger.error("write older than 24 hours, dropped unsent")
+                await MainActor.run { store.expireSending(operation.id) }
+                continue
+            }
             let error = await send(&operation)
             guard session == self.session else { return }
             guard await handle(error, of: operation) else {
@@ -592,7 +618,7 @@ public actor SyncEngine {
                     // An earlier try created it: My Day is what is left.
                     address = created
                 } else {
-                    address = try await writer.createTask(title: title)
+                    address = try await createTask(of: operation, title: title)
                     operation.change = .create(localID: localID, title: title, created: address)
                     let store = store
                     let id = operation.id
@@ -608,6 +634,44 @@ public actor SyncEngine {
             return nil
         } catch {
             return error
+        }
+    }
+
+    /// The first step of a create: the task Graph made for `operation`.
+    ///
+    /// Each `POST` makes a task, and one whose answer was lost may have
+    /// made it all the same (§4.6). So the store writes down that a task may
+    /// exist from now on before the request leaves
+    /// (`PendingOperation.maybeCreatedSince`), and keeps it unless the
+    /// failure proves the request was not carried out
+    /// (`RetryPolicy.mayHaveBeenApplied(_:)`). A try that finds it set asks
+    /// Graph for the task first, and creates one only if there is none.
+    private func createTask(of operation: PendingOperation, title: String) async throws -> TaskAddress {
+        if let since = operation.maybeCreatedSince {
+            Self.logger.notice("a create may have reached Graph: looking for its task first")
+            if let found = try await writer.findTask(
+                title: title,
+                createdSince: since.addingTimeInterval(-Self.createLookupMargin)
+            ) {
+                Self.logger.notice("the task was created: not created again")
+                return found
+            }
+            // None: no earlier request made it. The mark stays as it is:
+            // it is older than this request, so it covers this one too.
+            return try await writer.createTask(title: title)
+        }
+        let store = store
+        let id = operation.id
+        let sentAt = now()
+        await MainActor.run { store.recordCreateAttempt(id, at: sentAt) }
+        do {
+            return try await writer.createTask(title: title)
+        } catch {
+            if !RetryPolicy.mayHaveBeenApplied(error) {
+                // The request never reached Graph: the next try need not look.
+                await MainActor.run { store.recordCreateAttempt(id, at: nil) }
+            }
+            throw error
         }
     }
 

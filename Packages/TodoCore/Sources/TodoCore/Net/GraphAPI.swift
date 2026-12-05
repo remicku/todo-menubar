@@ -3,7 +3,8 @@ import Foundation
 /// The official Microsoft Graph v1.0 API, for To Do (PLAN.md §1.1, §4.2).
 ///
 /// It reads the lists (step 2.5) and the open tasks due in a window (step
-/// 3.4), ticks and unticks a task (step 4.2), and creates one (step 4.3).
+/// 3.4), ticks and unticks a task (step 4.2), creates one (step 4.3), and
+/// reads every open task of a list (step 4.4).
 /// The bearer token, the host check and the retry after a 401 belong to
 /// `AuthorizedClient` (step 3.2).
 public struct GraphAPI: Sendable {
@@ -57,6 +58,23 @@ public struct GraphAPI: Sendable {
             .appending(queryItems: [URLQueryItem(name: "$filter", value: filter)])
         let tasks: [GraphTask] = try await collection(at: url)
         // Graph's tasks do not name their list: the request does.
+        return tasks.map { TodoTask(graph: $0, listID: listID) }
+    }
+
+    /// Every open task of the list `listID`, all pages read: the filter on
+    /// the status alone, which M0 checked (G10, `graph_tasks_open.json`).
+    ///
+    /// The sync engine reads the default list this way when a create may
+    /// have reached Graph without an answer, to find the task before it
+    /// creates another (§4.6). A list can hold many open tasks; that case is
+    /// rare.
+    public func openTasks(listID: String) async throws -> [TodoTask] {
+        let url = Self.baseURL
+            .appending(path: "me/todo/lists")
+            .appending(idSegment: listID)
+            .appending(path: "tasks")
+            .appending(queryItems: [URLQueryItem(name: "$filter", value: "status ne 'completed'")])
+        let tasks: [GraphTask] = try await collection(at: url)
         return tasks.map { TodoTask(graph: $0, listID: listID) }
     }
 

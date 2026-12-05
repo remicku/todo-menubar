@@ -55,8 +55,8 @@ public final class AccountStore {
     private let tokens: AccessTokenProvider
     private let store: any TokenStore
     private let defaults: UserDefaults
-    /// Deletes what the app keeps of the account's data, the snapshot cache
-    /// (`TodayStore.forget()`) and later the outbox (step 4.4).
+    /// Deletes what the app keeps of the account's data: the snapshot cache
+    /// and the outbox (`TodayStore.forget()`).
     private let forgetLocalData: @MainActor () -> Void
 
     /// The `UserDefaults` key of the signed-in account's username.
