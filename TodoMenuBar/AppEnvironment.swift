@@ -1,5 +1,7 @@
 import Foundation
+import KeyboardShortcuts
 import Observation
+import os
 import TodoCore
 
 /// Builds the app's long-lived objects from `TodoCore` once, at launch, and
@@ -31,6 +33,14 @@ final class AppEnvironment {
     private let triggers: SystemTriggers?
 
     init() {
+        // Step 5.1: the quick-add shortcut only writes a log line, which shows
+        // that the recorded shortcut works from any app; step 5.2 makes it
+        // open the quick-add panel. Set before the client ID check: the
+        // popup exists signed out too (it says "Sign in from Settings").
+        KeyboardShortcuts.onKeyDown(for: .quickAdd) {
+            Self.logger.debug("quick-add shortcut pressed")
+        }
+
         guard let configuration = AppConfig.oauth else {
             account = nil
             accessCheck = nil
@@ -114,6 +124,9 @@ final class AppEnvironment {
         guard let sync else { return }
         Task { await sync.setPanelVisible(visible) }
     }
+
+    /// The subsystem is the bundle identifier (decision 22), as in `TodoCore`.
+    private static let logger = Logger(subsystem: AppConfig.bundleIdentifier, category: "QuickAdd")
 
     /// Where the app keeps `snapshot.json` and `outbox.json`: a folder named
     /// after the bundle identifier in Application Support, Apple's usual

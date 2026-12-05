@@ -1,4 +1,5 @@
 import AppKit
+import KeyboardShortcuts
 import SwiftUI
 import TodoCore
 
@@ -8,7 +9,8 @@ import TodoCore
 /// checkboxes and pickers are bound to constants (`.constant(…)`), so a click
 /// leaves them as they are. Each control comes to life in its own step: the
 /// account in 2.4, the source picker in 6.2, the shortcut in 5.1, launch at
-/// login in 6.4, the rest in 6.3. The account and Quit work already.
+/// login in 6.4, the rest in 6.3. The account, the shortcut and Quit work
+/// already.
 struct SettingsView: View {
     /// `nil` when the app has no client ID (`AppEnvironment`).
     @Environment(AccountStore.self) private var account: AccountStore?
@@ -53,10 +55,12 @@ struct SettingsView: View {
 
             Section("Shortcut") {
                 LabeledContent {
-                    // The default shortcut (§0), shown as text until step 5.1
-                    // puts the recorder here. Key symbols are not translated:
-                    // `verbatim` keeps them out of the string catalog.
-                    Text(verbatim: "⌃⌥T")
+                    // Shows the shortcut (⌃⌥T until changed); a click records
+                    // a new one, ✕ clears it. The library saves it and moves
+                    // the hot key itself. Its own few words ("Record
+                    // Shortcut"…) come translated from its bundle, not from
+                    // our catalog.
+                    KeyboardShortcuts.Recorder(for: .quickAdd)
                 } label: {
                     Text("Quick add", comment: "Label of the keyboard shortcut that opens the quick-add field from any app.")
                 }

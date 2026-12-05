@@ -15,6 +15,12 @@
     {
       "kind": "local",
       "path": "Packages/TodoCore",
+    }, {
+      "kind": "remote",
+      "repository": "https://github.com/sindresorhus/KeyboardShortcuts",
+      "version": {
+        "up-to-next-major-version": "3.1.0",
+      },
     },
   ],
   "files": [
@@ -56,6 +62,10 @@
       ],
       "package-product-members": [
         {
+          "package": "KeyboardShortcuts",
+          "product-name": "KeyboardShortcuts",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
           "package": "TodoCore",
           "product-name": "TodoCore",
           "build-phase": { "build-phase": "frameworks" },
