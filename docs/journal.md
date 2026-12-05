@@ -1037,3 +1037,36 @@ The owner checked by hand, and everything worked. The app's access was removed a
 
 - Whether Microsoft refuses the access token the app already holds as soon as the app is revoked is not known: if not, the indicator turns red only when that token expires (an hour at most) or at the next launch, which mints a new one. The hand check relaunches the app after revoking.
 - Step 6.6: "Refresh token revoked" in the resilience matrix is this step's check; the watchdog during sleep (above).
+
+## 2026-12-05 — Step 5.1, shortcut and recorder (Claude Code, Claude Opus 5.5)
+
+**Done.** `TodoMenuBar/QuickAdd/ShortcutNames.swift` (the name `quickAdd`, ⌃⌥T by default); `KeyboardShortcuts.Recorder` in the Shortcut section of `SettingsView`, in place of the text of step 1.4; in `AppEnvironment`, a handler that writes a debug line, `quick-add shortcut pressed` (category `QuickAdd`), which step 5.2 replaces with the panel. The owner added the package (§5B B11): KeyboardShortcuts 3.1.0, "Up to Next Major", pinned at commit `772133d` in `Package.resolved`, which is committed. No change to `TodoCore` (337 tests) and no new string in the catalog.
+
+Before the manual step, the owner asked whether the package can be trusted, why it comes from GitHub and why Apple has nothing native. The answer: a well-known author whose App Store apps use it, MIT licence; Swift Package Manager has no central registry, a package is a git repository; Apple's only API for a global shortcut without a permission is Carbon's `RegisterEventHotKey`, which the library wraps, and it has no recorder, the expensive part (decision 11). Shown the plan's alternative (the Carbon wrapper with a fixed ⌃⌥T, the recorder in V2), the owner kept the library.
+
+Verified: `make build`, `make test`, `make check`, `make check-signing` (entitlements unchanged, no provisioning profile), with no compiler warning; the build that followed left the catalog as it was. The built app holds `KeyboardShortcuts_KeyboardShortcuts.bundle`, with 17 localizations, `fr` included. Before the owner touched the project, the library was built in a scratch package (deleted afterwards), so that the plan's Carbon fallback was ruled out first; its sources were searched for network or permission code (`URLSession`, event taps, `AXIsProcessTrusted`, global monitors): none, the hot keys go through `RegisterEventHotKey`.
+
+The owner checked by hand: the settings showed ⌃⌥T; pressed in Safari, it wrote the log line; changed to ⌃⌥Y in the recorder, pressed in Safari, the line again; after a quit and a relaunch, ⌃⌥Y was still there; cleared with ✕, then a relaunch: the field stayed empty, without coming back to ⌃⌥T. No permission dialog: the log of `tccd`, the privacy daemon, holds no line naming the app over the half hour of the check.
+
+**Where reality differed from the plan** (`PLAN.md` M9, P22, §4.1, §5B B11 and step 5.1 corrected):
+
+- *In 3.x the default is `initial:`*; `default:` still compiles, with a deprecation warning. The new name says what it does: the shortcut is written to `UserDefaults` only when nothing is stored, so a cleared shortcut stays cleared, as the check showed.
+- *The app target has `MemberImportVisibility` on* (P22): `.control` and `.option` needed `import AppKit` in a file that imported only the library.
+- *One more file than listed*: `AppEnvironment.swift`, for the handler.
+
+**Choices.**
+
+- *A handler that only logs, in this step.* Without one the library registers no hot key: "no permission dialog" would prove nothing, and the shortcut would be seen working only in step 5.2, under the panel. It is set before the client ID check, since the popup exists signed out too (step 5.3), and on key down, as Spotlight opens; step 5.2 keeps or changes that for the panel.
+- *The recorder inside the existing `LabeledContent`*, whose `Text` label keeps the translator comment of "Quick add", rather than the library's `Recorder("Quick add", name:)`, whose `LocalizedStringKey` takes no comment (P18).
+- *The library's own words* (the recorder's placeholder, its alerts about conflicts) come from its bundle: they cannot go through `Localizable.xcstrings`, and their French exists. An exception to "every user-visible string goes through the catalog", like the system's own controls.
+
+**Considered and rejected.**
+
+- *The plan's Carbon fallback* (about 60 lines, ⌃⌥T fixed, the recorder in V2): only for a library that does not build; the owner chose the library knowing it.
+- *`NSEvent.addGlobalMonitorForEvents`*, mentioned in the discussion: it needs a permission and sees the keystroke without being able to keep it from the app in front.
+
+**Open points.**
+
+- The shortcut was left cleared at the end of the check: record one again (⌃⌥T or another) before the check of step 5.2.
+- On a system language the app has no translation for (German), the recorder speaks that language while the rest of the app falls back to English: the library picks from its own 17. Harmless.
+- Step 5.2: the handler becomes the panel's toggle.
