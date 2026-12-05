@@ -159,6 +159,67 @@ struct AccountStoreTests {
         #expect(harness.account.state == .signedIn(username: Self.username))
     }
 
+    // MARK: Signing in again (step 4.5)
+
+    @Test("Signing in again as the same account replaces the token and keeps the account's tasks and changes; the engine stops while the page is open")
+    func signInAgain() async throws {
+        let harness = Harness(
+            [try tokenAnswer(idToken: fakeIDToken(tenant: Self.personalTenant, username: Self.username))],
+            store: TestTokenStore(),
+            rememberedUsername: Self.username
+        )
+        let account = harness.account
+        var stateDuringPage: AccountStore.State?
+
+        await account.signIn { url, scheme in
+            stateDuringPage = account.state
+            return try await SignInPage().approve(url: url, callbackScheme: scheme)
+        }
+
+        #expect(stateDuringPage == .signingIn)
+        #expect(account.state == .signedIn(username: Self.username))
+        #expect(account.problem == nil)
+        #expect(await harness.store.current == "fake-refresh-token-2")
+        #expect(harness.localData.forgotten == 0)
+    }
+
+    @Test("Signing in again as another account, or after one the app could not name, forgets the first one's tasks and changes", arguments: [
+        "someone-else@example.com" as String?, nil,
+    ])
+    func signInAgainOtherAccount(remembered: String?) async throws {
+        let harness = Harness(
+            [try tokenAnswer(idToken: fakeIDToken(tenant: Self.personalTenant, username: Self.username))],
+            store: TestTokenStore(),
+            rememberedUsername: remembered
+        )
+        await harness.account.loadSavedAccount()
+
+        await harness.account.signIn(using: SignInPage().approve)
+
+        #expect(harness.account.state == .signedIn(username: Self.username))
+        #expect(harness.rememberedUsername == Self.username)
+        #expect(harness.localData.forgotten == 1)
+    }
+
+    @Test("Signing in again that fails, or that the person abandons, leaves the account signed in as it was", arguments: [
+        Outcome.otherTenant, .offline, .refused,
+    ])
+    func signInAgainFails(outcome: Outcome) async throws {
+        let harness = Harness(try outcome.answers(), store: TestTokenStore(), rememberedUsername: Self.username)
+
+        await harness.account.signIn(using: SignInPage().approve)
+
+        #expect(harness.account.state == .signedIn(username: Self.username))
+        #expect(harness.account.problem != nil)
+        #expect(await harness.store.current == "fake-refresh-token-1")
+        #expect(harness.rememberedUsername == Self.username)
+        #expect(harness.localData.forgotten == 0)
+
+        await harness.account.signIn(using: SignInPage(answer: .close).approve)
+        #expect(harness.account.state == .signedIn(username: Self.username))
+        #expect(harness.account.problem == nil)
+    }
+
     // MARK: Signing out
 
     @Test("Signing out forgets the refresh token, the username and the local data")

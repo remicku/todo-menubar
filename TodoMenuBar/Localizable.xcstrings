@@ -142,6 +142,17 @@
         }
       }
     },
+    "Could not save" : {
+      "comment" : "Under a task: Microsoft refused the change made to it in the panel (a tick, a new task).",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de l’enregistrement"
+          }
+        }
+      }
+    },
     "Display" : {
       "comment" : "Settings section title: what the panel shows.",
       "localizations" : {
@@ -336,6 +347,17 @@
         }
       }
     },
+    "Not in My Day" : {
+      "comment" : "Under a new task: it was created in the default list, but Microsoft To Do's My Day view refused it.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas dans Ma journée"
+          }
+        }
+      }
+    },
     "Not synced yet" : {
       "comment" : "Sync indicator: for ten minutes or more, no sync with Microsoft To Do has worked since the app started.",
       "localizations" : {
@@ -390,6 +412,17 @@
         }
       }
     },
+    "Open the settings to sign in again" : {
+      "comment" : "Tooltip of the sync indicator when it says \"Sign-in required\": a click opens the settings.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir les réglages pour vous reconnecter"
+          }
+        }
+      }
+    },
     "Quick add" : {
       "comment" : "Label of the keyboard shortcut that opens the quick-add field from any app.",
       "localizations" : {
@@ -418,6 +451,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Actualiser"
+          }
+        }
+      }
+    },
+    "Retry" : {
+      "comment" : "Button under a task whose change Microsoft refused: sends the change again.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réessayer"
           }
         }
       }
@@ -504,7 +548,7 @@
       }
     },
     "Sign-in required" : {
-      "comment" : "Sync indicator: Microsoft no longer accepts the app's sign-in; the person must sign in again in the settings.",
+      "comment" : "Microsoft no longer accepts the app's sign-in: the person must sign in again in the settings. Shown by the sync indicator, and in the settings.",
       "localizations" : {
         "fr" : {
           "stringUnit" : {

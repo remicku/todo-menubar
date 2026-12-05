@@ -15,8 +15,12 @@ import TodoCore
 /// | signInRequired | red    | Sign-in required                |
 ///
 /// Nothing at all while idle: nobody is signed in, and the panel says so.
+/// "Sign-in required" is a button: a click opens the settings, where the
+/// person signs in again (step 4.5).
 struct SyncIndicator: View {
     let status: SyncStatus
+    /// Opens the settings, from "Sign-in required".
+    let openSettings: () -> Void
 
     /// The state on screen. It follows `status` at once, except in one case:
     /// a refresh that starts after a success shows "Syncing…" only once it
@@ -25,8 +29,9 @@ struct SyncIndicator: View {
     /// flash at each poll.
     @State private var shown: SyncStatus
 
-    init(status: SyncStatus) {
+    init(status: SyncStatus, openSettings: @escaping () -> Void = {}) {
         self.status = status
+        self.openSettings = openSettings
         _shown = State(initialValue: status)
     }
 
@@ -92,10 +97,15 @@ struct SyncIndicator: View {
                 }
             }
         case .signInRequired:
-            // Step 4.5 makes it open the settings.
-            dot(.red) {
-                Text("Sign-in required", comment: "Sync indicator: Microsoft no longer accepts the app's sign-in; the person must sign in again in the settings.")
+            Button(action: openSettings) {
+                dot(.red) {
+                    Text("Sign-in required", comment: "Microsoft no longer accepts the app's sign-in: the person must sign in again in the settings. Shown by the sync indicator, and in the settings.")
+                }
             }
+            // The look of the other states, without a button's bezel.
+            .buttonStyle(.plain)
+            .help(Text("Open the settings to sign in again", comment: "Tooltip of the sync indicator when it says \"Sign-in required\": a click opens the settings."))
+            .accessibilityHint(Text("Open the settings to sign in again", comment: "Tooltip of the sync indicator when it says \"Sign-in required\": a click opens the settings."))
         }
     }
 

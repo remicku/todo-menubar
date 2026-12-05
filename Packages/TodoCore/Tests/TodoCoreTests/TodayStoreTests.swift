@@ -223,7 +223,7 @@ struct TodayStoreTests {
         #expect(store.queued.map(\.taskID) == ["open-2"])
     }
 
-    @Test("A refused operation is dropped and the row goes back; one to retry goes back first in line")
+    @Test("A refused tick leaves the queue and the row goes back, saying so; one to retry goes back first in line")
     func dropAndRequeue() throws {
         let (store, _) = ticking()
         store.setCompleted(true, for: sampleTask("open-1"))
@@ -236,9 +236,12 @@ struct TodayStoreTests {
         #expect(store.openTasks.isEmpty)
 
         let again = try #require(store.nextOperationToSend())
-        store.dropSending(again.id)
+        store.refuseSending(again.id)
         #expect(store.queued.map(\.taskID) == ["open-2"])
         #expect(store.openTasks.map(\.id) == ["open-1"])
+        #expect(store.failure(of: sampleTask("open-1")) == .notSaved)
+        #expect(store.failure(of: sampleTask("open-2")) == nil)
+        #expect(store.canChangeCompletion(of: sampleTask("open-1")))
     }
 
     @Test("A confirmed tick stays on screen until a refresh started after the answer")
@@ -374,31 +377,122 @@ struct TodayStoreTests {
         #expect(store.sending?.taskID == "server-1")
     }
 
-    @Test("A create refused before Graph made the task drops the changes made to it; once made, they stay")
+    @Test("A new task Graph refuses stays on top, saying so, without the changes made to it, and cannot be ticked")
     func createDropped() throws {
-        let (store, _) = ticking()
+        let (store, folder) = ticking()
         store.add(title: "Task 9")
         let localID = try #require(store.queued.first?.taskID)
         store.setCompleted(true, for: try #require(store.openTasks.first))
         store.setCompleted(true, for: sampleTask("open-1"))
 
         let create = try #require(store.nextOperationToSend())
-        store.dropSending(create.id)
+        store.refuseSending(create.id)
 
         #expect(store.queued.map(\.taskID) == ["open-1"])
-        #expect(!store.openTasks.contains { $0.id == localID } && !store.completedTasks.contains { $0.id == localID })
+        let row = try #require(store.openTasks.first)
+        #expect(row.id == localID && row.title == "Task 9" && !row.isCompleted)
+        #expect(store.failure(of: row) == .notSaved)
+        #expect(!store.canChangeCompletion(of: row))
+        store.setCompleted(true, for: row)
+        #expect(store.queued.map(\.taskID) == ["open-1"])
+        // Refused: not in the outbox, which holds only what waits.
+        #expect(Outbox(directory: folder.url).load().map(\.taskID) == ["open-1"])
+    }
 
-        // Refused at its second step: Graph made the task, in its list, and
-        // the tick made on it still goes there.
-        let (other, _) = ticking()
-        other.add(title: "Task 10")
-        other.setCompleted(true, for: try #require(other.openTasks.first))
-        let second = try #require(other.nextOperationToSend())
-        other.recordCreated(second.id, as: TaskAddress(taskID: "server-1", listID: "fake-id-0001"))
+    @Test("A new task My Day refuses stays, as not in My Day, and the tick made on it still goes to Graph's task")
+    func createNotInMyDay() throws {
+        let (store, _) = ticking()
+        store.add(title: "Task 10")
+        store.setCompleted(true, for: try #require(store.openTasks.first))
+        let create = try #require(store.nextOperationToSend())
+        store.recordCreated(create.id, as: TaskAddress(taskID: "server-1", listID: "fake-id-0001"))
 
-        other.dropSending(second.id)
+        store.refuseSending(create.id)
 
-        #expect(other.queued.map(\.change) == [.complete(taskID: "server-1", listID: "fake-id-0001")])
+        #expect(store.queued.map(\.change) == [.complete(taskID: "server-1", listID: "fake-id-0001")])
+        let row = try #require(store.completedTasks.first)
+        #expect(row.id == "server-1" && row.title == "Task 10")
+        #expect(store.failure(of: row) == .notInMyDay)
+        #expect(store.canChangeCompletion(of: row))
+    }
+
+    @Test("Retry sends a refused change again, as a change made now, and the row no longer says it failed")
+    func retry() throws {
+        let clock = ManualClock(startDate: tickDate)
+        let folder = TemporaryDirectory()
+        let store = TodayStore(
+            cache: SnapshotStore(directory: folder.url),
+            outbox: Outbox(directory: folder.url),
+            today: fixtureDay,
+            now: { clock.date }
+        )
+        store.show(sampleSnapshot([sampleTask("open-1"), sampleTask("open-2")]))
+        store.setCompleted(true, for: sampleTask("open-1"))
+        store.add(title: "Task 9")
+        let localID = try #require(store.queued.last?.taskID)
+        let tick = try #require(store.nextOperationToSend())
+        store.refuseSending(tick.id)
+        let create = try #require(store.nextOperationToSend())
+        store.recordCreated(create.id, as: TaskAddress(taskID: "server-1", listID: "fake-id-0001"))
+        store.refuseSending(create.id)
+        let added = store.operationsAdded
+        clock.advance(by: .seconds(60))
+
+        store.retry(sampleTask("open-1"))
+        store.retry(try #require(store.openTasks.first { $0.id == "server-1" }))
+
+        #expect(store.queued.map(\.change) == [
+            .complete(taskID: "open-1", listID: "fake-id-0001"),
+            .create(localID: localID, title: "Task 9", created: TaskAddress(taskID: "server-1", listID: "fake-id-0001")),
+        ])
+        #expect(store.queued.allSatisfy { $0.id != tick.id && $0.id != create.id })
+        // 24 hours from the retry, not from the first try.
+        #expect(store.queued.map(\.date) == [tickDate.addingTimeInterval(60), tickDate.addingTimeInterval(60)])
+        #expect(store.operationsAdded == added + 2)
+        #expect(store.failure(of: sampleTask("open-1")) == nil)
+        #expect(store.completedTasks.first?.id == "open-1")
+        #expect(Outbox(directory: folder.url).load().count == 2)
+        // Nothing refused is left to retry.
+        store.retry(sampleTask("open-2"))
+        #expect(store.queued.count == 2)
+    }
+
+    @Test("A new tick or untick replaces a refused one")
+    func newChangeReplacesRefusal() throws {
+        let (store, _) = ticking()
+        store.setCompleted(true, for: sampleTask("open-1"))
+        store.refuseSending(try #require(store.nextOperationToSend()).id)
+        #expect(store.failure(of: sampleTask("open-1")) == .notSaved)
+
+        store.setCompleted(true, for: sampleTask("open-1"))
+
+        #expect(store.failure(of: sampleTask("open-1")) == nil)
+        #expect(store.queued.map(\.taskID) == ["open-1"])
+    }
+
+    @Test("Refusals are forgotten the next day, and at sign-out; a change given up after 24 hours shows none")
+    func refusalsForgotten() throws {
+        let (store, _) = ticking()
+        store.setCompleted(true, for: sampleTask("open-1"))
+        store.add(title: "Task 9")
+        store.refuseSending(try #require(store.nextOperationToSend()).id)
+        store.refuseSending(try #require(store.nextOperationToSend()).id)
+        #expect(store.openTasks.map(\.title) == ["Task 9", "open-1", "open-2"])
+
+        store.today = fixtureDay.advanced(by: 1)
+
+        #expect(store.failure(of: sampleTask("open-1")) == nil)
+        #expect(store.openTasks.map(\.title) == ["open-1", "open-2"])
+
+        store.setCompleted(true, for: sampleTask("open-2"))
+        store.refuseSending(try #require(store.nextOperationToSend()).id)
+        store.forget()
+        store.show(sampleSnapshot([sampleTask("open-2")]))
+        #expect(store.failure(of: sampleTask("open-2")) == nil)
+
+        store.setCompleted(true, for: sampleTask("open-2"))
+        store.expireSending(try #require(store.nextOperationToSend()).id)
+        #expect(store.failure(of: sampleTask("open-2")) == nil)
     }
 
     @Test("The top of My Day: the largest order of the snapshot of that day, completed tasks included")
