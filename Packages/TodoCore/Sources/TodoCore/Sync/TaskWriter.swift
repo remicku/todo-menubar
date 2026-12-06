@@ -6,13 +6,22 @@ import Foundation
 /// without HTTP.
 ///
 /// My Day is not here: Graph knows nothing of it (G1). The engine puts a
-/// task in My Day through `MyDayService`.
+/// task in My Day through `MyDayService`, or, in the official fallback,
+/// gives it today's date here (`setDueDay`).
 public protocol TaskWriter: Sendable {
     /// Ticks the task (`true`) or unticks it (`false`).
     ///
     /// - Throws: what `AuthorizedClient` throws; `RetryPolicy` says what it
     ///   means. `APIError.status(404)`: the task no longer exists.
     func setCompleted(_ isCompleted: Bool, taskID: String, listID: String) async throws
+
+    /// Gives the task the due date `day`, as the To Do apps write it in
+    /// `timeZone`: the second step of a create while the panel lists tasks
+    /// by due date instead of My Day (§4.4, step 6.2).
+    ///
+    /// - Throws: what `AuthorizedClient` throws. `APIError.status(404)`: the
+    ///   task no longer exists.
+    func setDueDay(_ day: LocalDay, timeZone: TimeZone, taskID: String, listID: String) async throws
 
     /// Creates an open task titled `title` in the default list (§4.6), and
     /// returns where it is.

@@ -271,8 +271,8 @@ final class FakeTodayProvider: TodayProvider {
 
 /// A `TaskWriter` that answers what the test says, and records each call:
 /// the ticks in `writes`, the creates in `creates`, the searches for a
-/// created task in `lookups`. One script answers all three, in the order
-/// they come.
+/// created task in `lookups`, the due dates in `dueDays`. One script answers
+/// all four, in the order they come.
 ///
 /// It stands for Graph too: the tasks its creates made (`.ok`, or
 /// `.appliedThenFail`) are on the "server", where `findTask` finds them by
@@ -289,6 +289,14 @@ final class FakeTaskWriter: TaskWriter {
     struct Lookup: Hashable, Sendable {
         let title: String
         let since: Date
+    }
+
+    /// One call to `setDueDay(_:timeZone:taskID:listID:)`.
+    struct DueDay: Hashable, Sendable {
+        let day: LocalDay
+        let timeZone: TimeZone
+        let taskID: String
+        let listID: String
     }
 
     enum Answer: Sendable {
@@ -308,6 +316,7 @@ final class FakeTaskWriter: TaskWriter {
         /// The titles of the creates asked for, in order.
         var creates: [String] = []
         var lookups: [Lookup] = []
+        var dueDays: [DueDay] = []
         /// The tasks the creates made, with their titles.
         var server: [(title: String, address: TaskAddress)] = []
         /// The answers to the next calls, in order; then `ok`.
@@ -344,6 +353,11 @@ final class FakeTaskWriter: TaskWriter {
         state.withLock { $0.lookups }
     }
 
+    /// Every due date asked for, in order, held ones included.
+    var dueDays: [DueDay] {
+        state.withLock { $0.dueDays }
+    }
+
     /// The tasks the creates made, by address, in order.
     var serverTasks: [TaskAddress] {
         state.withLock { $0.server.map(\.address) }
@@ -362,6 +376,14 @@ final class FakeTaskWriter: TaskWriter {
     func setCompleted(_ isCompleted: Bool, taskID: String, listID: String) async throws {
         let answer = state.withLock { (state: inout State) -> Answer in
             state.writes.append(Write(isCompleted: isCompleted, taskID: taskID))
+            return state.script.isEmpty ? .ok : state.script.removeFirst()
+        }
+        try await respond(with: answer)
+    }
+
+    func setDueDay(_ day: LocalDay, timeZone: TimeZone, taskID: String, listID: String) async throws {
+        let answer = state.withLock { (state: inout State) -> Answer in
+            state.dueDays.append(DueDay(day: day, timeZone: timeZone, taskID: taskID, listID: listID))
             return state.script.isEmpty ? .ok : state.script.removeFirst()
         }
         try await respond(with: answer)

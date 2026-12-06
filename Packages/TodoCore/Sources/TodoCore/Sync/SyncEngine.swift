@@ -24,11 +24,28 @@ import os
 /// old day). So does the panel opening during a refresh that does not know
 /// it is open, since an opening panel sweeps sooner (§4.4).
 ///
+/// **Two sources** (§4.4, step 6.2). The engine reads My Day
+/// (`MyDayFeedProvider`) unless the person chose the tasks due today and
+/// overdue in the settings (`setSource(_:)`), which it then reads from the
+/// official API alone (`DueDateProvider`). Reading My Day, it switches to
+/// the official source by itself when the feed breaks (`FallbackPolicy`):
+/// three failures in a row that a retry will not fix, after which the feed
+/// is tried again every 30 minutes. A feed whose sign-in Microsoft refuses
+/// while Graph's works (a consent of the undocumented API alone, §4.3) is
+/// read from the official source at once, and counts toward the switch;
+/// when Graph refuses too, the account needs a sign-in. Each snapshot is
+/// labelled with its source (`TodaySnapshot.Source`): the panel's title
+/// and its banner follow it. While reading the official source with the
+/// panel closed, the engine polls every 5 minutes, as decision 29 sweeps,
+/// since each read costs a request per list.
+///
 /// **Writes.** The engine watches the store's queue of pending operations
 /// and sends them one at a time, oldest first, while refreshes go on. A
 /// tick goes to Graph. A new task takes two steps (§4.6): Graph creates it
 /// in the default list, then Substrate puts it in My Day, today, an hour
-/// above the top task (decision 27); a retry sends only the step left.
+/// above the top task (decision 27); while the panel lists tasks by due
+/// date, Graph gives it today as its due date instead. A retry sends only
+/// the step left.
 /// What the engine does with each answer is the table of §4.6:
 ///
 /// - **Done**: the operation stays on screen until a refresh that starts
@@ -89,6 +106,10 @@ public actor SyncEngine {
 
     static let pollIntervalWhileVisible: Duration = .seconds(15)
     static let pollIntervalWhileHidden: Duration = .seconds(60)
+    /// With the panel closed, the official source is read this often, as
+    /// the due-today sweep of Mode A (decision 29): a read costs a request
+    /// per list.
+    static let officialPollIntervalWhileHidden: Duration = .seconds(5 * 60)
     static let refreshDelayAfterWrite: Duration = .milliseconds(1500)
     /// How far above the top of My Day a new task goes (decision 27). The
     /// phone adds about 70 minutes (S4); any step works, since the values
@@ -110,7 +131,11 @@ public actor SyncEngine {
 
     // MARK: Dependencies
 
+    /// Reads My Day: `MyDayFeedProvider` in the app.
     private let provider: any TodayProvider
+    /// Reads the tasks due today and overdue from the official API:
+    /// `DueDateProvider` in the app.
+    private let official: any TodayProvider
     /// Sends the pending operations: `GraphAPI` in the app.
     private let writer: any TaskWriter
     /// Puts a new task in My Day: `SubstrateMyDayService` in the app.
@@ -129,6 +154,11 @@ public actor SyncEngine {
     /// Moves at each `stop()`. Work started in an earlier session finds a
     /// different number when it comes back, and changes nothing.
     private var session = 0
+    /// The person's choice in the settings.
+    private var source: TodaySource
+    /// When My Day gives way to the official source, and when it is tried
+    /// again (§4.4). A new one at each start and at each choice of source.
+    private var policy = FallbackPolicy()
     private var isPanelVisible = false
     /// What the Mac says about its network (`networkChanged(isOnline:)`).
     private var isOnline = true
@@ -191,7 +221,11 @@ public actor SyncEngine {
     )
 
     /// - Parameters:
-    ///   - provider: reads today's tasks: `MyDayFeedProvider` in the app.
+    ///   - provider: reads My Day: `MyDayFeedProvider` in the app.
+    ///   - official: reads the tasks due today and overdue, when chosen or
+    ///     when My Day breaks: `DueDateProvider` in the app.
+    ///   - source: the source chosen in the settings at launch;
+    ///     `setSource(_:)` changes it.
     ///   - writer: sends the changes made in the panel: `GraphAPI` in the app.
     ///   - myDay: puts the tasks added in the panel into My Day:
     ///     `SubstrateMyDayService` in the app.
@@ -206,6 +240,8 @@ public actor SyncEngine {
     ///     zone when it changes.
     public init<C: Clock<Duration>>(
         provider: any TodayProvider,
+        official: any TodayProvider,
+        source: TodaySource = .myDay,
         writer: any TaskWriter,
         myDay: any MyDayService,
         store: TodayStore,
@@ -215,6 +251,8 @@ public actor SyncEngine {
         calendar: Calendar = .autoupdatingCurrent
     ) {
         self.provider = provider
+        self.official = official
+        self.source = source
         self.writer = writer
         self.myDay = myDay
         self.store = store
@@ -273,7 +311,25 @@ public actor SyncEngine {
         signInRequired = false
         holdUntil = nil
         watchdogTripped = false
+        // The fallback lasts for the session: the next one tries My Day first.
+        policy = FallbackPolicy()
         await publishStatus()
+    }
+
+    /// The person chose where today's tasks come from (the settings, §3.3).
+    /// The next refresh reads it, at once unless the server asked for a
+    /// wait (`Retry-After`), whose end the timer waits for. Choosing My Day
+    /// tries the feed first, whatever happened to it before.
+    ///
+    /// Returns without waiting for that refresh, like `networkChanged`.
+    public func setSource(_ source: TodaySource) async {
+        guard source != self.source else { return }
+        self.source = source
+        policy = FallbackPolicy()
+        Self.logger.notice("source chosen: \(source.rawValue, privacy: .public)")
+        guard isStarted, holdUntil.map({ now() >= $0 }) ?? true else { return }
+        // A refresh under way reads the other source: one more after it.
+        _ = requestRun(forPanel: false, needsFreshRead: true)
     }
 
     // MARK: Events
@@ -431,22 +487,87 @@ public actor SyncEngine {
         await publishStatus()
     }
 
-    /// Reads the provider's snapshots to the end and shows each one. The
-    /// first one makes the refresh a success: the provider throws only
-    /// before it (`TodayProvider`), and the rest of the stream is the
-    /// slow part, which the indicator does not wait for.
+    /// Reads today's tasks from the source of the moment and shows each
+    /// snapshot (§4.4, step 6.2): the official source when the person chose
+    /// it or while the fallback lasts; otherwise My Day, then the official
+    /// source in the same refresh when the feed's failure calls for it.
     private func read(_ day: LocalDay, forPanel: Bool, run: Int, session: Int) async -> Outcome {
+        func reading(_ provider: any TodayProvider, as source: TodaySnapshot.Source) async -> Outcome {
+            await show(provider, as: source, day: day, forPanel: forPanel, run: run, session: session)
+        }
+        if source == .dueDate {
+            return await reading(official, as: .dueDate)
+        }
+        let plan = policy.read(at: now())
+        if plan == .official {
+            return await reading(official, as: .dueDateFallback)
+        }
+
+        let outcome = await reading(provider, as: .myDay)
+        // Stopped, or the person chose the other source meanwhile (a new
+        // policy, a refresh queued): this read says nothing about either.
+        guard session == self.session, source == .myDay else { return outcome }
+        guard case .failed(let error) = outcome else {
+            if case .delivered = outcome {
+                if plan == .probe {
+                    Self.logger.notice("My Day works again: back to My Day")
+                }
+                policy.myDayWorked()
+            }
+            return outcome
+        }
+        let kind = RetryPolicy.classify(error)
+        switch (plan, kind) {
+        case (_, .cancelled):
+            return outcome
+        case (.probe, _):
+            _ = policy.myDayFailed(kind, at: now())
+            Self.logger.notice("My Day still unavailable: \(AccessCheck.summary(of: error), privacy: .public)")
+            return await reading(official, as: .dueDateFallback)
+        case (_, .structural):
+            guard policy.myDayFailed(kind, at: now()) else { return outcome }
+            Self.logger.error("My Day failed three times in a row: listing tasks by due date (\(AccessCheck.summary(of: error), privacy: .public))")
+            return await reading(official, as: .dueDateFallback)
+        case (_, .auth):
+            // Microsoft refused the feed's sign-in. If Graph accepts its
+            // own, only the undocumented API is refused (a consent, §4.3):
+            // the official source stands in, and the refusal counts toward
+            // the switch like any failure a retry will not fix. If Graph
+            // refuses too, the account needs a sign-in, and Graph's error
+            // says so.
+            let fallback = await reading(official, as: .dueDateFallback)
+            guard case .delivered = fallback, session == self.session, source == .myDay else { return fallback }
+            let switched = policy.myDayFailed(.structural, at: now())
+            Self.logger.error("My Day refused its sign-in, Graph did not\(switched ? ", three times in a row" : ""): listing tasks by due date (\(AccessCheck.summary(of: error), privacy: .public))")
+            return fallback
+        case (_, .transient):
+            return outcome
+        }
+    }
+
+    /// Reads `provider`'s snapshots to the end and shows each one, labelled
+    /// `source`. The first one makes the refresh a success: the provider
+    /// throws only before it (`TodayProvider`), and the rest of the stream
+    /// is the slow part, which the indicator does not wait for.
+    private func show(
+        _ provider: any TodayProvider,
+        as source: TodaySnapshot.Source,
+        day: LocalDay,
+        forPanel: Bool,
+        run: Int,
+        session: Int
+    ) async -> Outcome {
         var delivered = false
         do {
             for try await snapshot in provider.snapshots(for: day, panelOpened: forPanel) {
-                guard session == self.session, await deliver(snapshot, run: run), session == self.session else {
+                guard session == self.session, await deliver(snapshot.labelled(source), run: run), session == self.session else {
                     return delivered ? .delivered : .nothing
                 }
                 if !delivered {
                     delivered = true
                     // Debug level: not kept by macOS, seen in a live
                     // `log stream --level debug` only. A count, no title.
-                    Self.logger.debug("refresh ok: \(snapshot.tasks.count, privacy: .public) tasks")
+                    Self.logger.debug("refresh ok: \(snapshot.tasks.count, privacy: .public) tasks from \(source.rawValue, privacy: .public)")
                     recordSuccess()
                     await publishStatus()
                 }
@@ -458,7 +579,14 @@ public actor SyncEngine {
     }
 
     private var pollInterval: Duration {
-        isPanelVisible ? Self.pollIntervalWhileVisible : Self.pollIntervalWhileHidden
+        if isPanelVisible { return Self.pollIntervalWhileVisible }
+        return readsOfficialSource ? Self.officialPollIntervalWhileHidden : Self.pollIntervalWhileHidden
+    }
+
+    /// Whether the refreshes read the official source rather than My Day:
+    /// chosen, or while the fallback lasts.
+    private var readsOfficialSource: Bool {
+        source == .dueDate || policy.isFallingBack
     }
 
     private func recordSuccess() {
@@ -628,7 +756,7 @@ public actor SyncEngine {
                     // for the next start, if the store still holds it.
                     try Task.checkCancellation()
                 }
-                try await addToMyDay(address)
+                try await makeTodays(address)
             case .addToMyDay(let taskID, let listID):
                 try await addToMyDay(TaskAddress(taskID: taskID, listID: listID))
             }
@@ -676,6 +804,29 @@ public actor SyncEngine {
         }
     }
 
+    /// The second step of a create: the task at `address` becomes one of
+    /// today's, the way the panel lists them at the moment of sending. Put
+    /// into My Day; or, while the panel lists tasks by due date, given today
+    /// as its due date (§4.4, step 6.2): My Day is not shown then, and may
+    /// be what broke. Before any snapshot, the source the engine reads says.
+    ///
+    /// Decided at each try: a task whose second step failed in My Day, and
+    /// that the fallback now lists, gets the due date at its retry.
+    private func makeTodays(_ address: TaskAddress) async throws {
+        let store = store
+        let shown = await MainActor.run { store.snapshot?.source }
+        guard shown?.isMyDay ?? !readsOfficialSource else {
+            try await writer.setDueDay(
+                currentDay(),
+                timeZone: calendar.timeZone,
+                taskID: address.taskID,
+                listID: address.listID
+            )
+            return
+        }
+        try await addToMyDay(address)
+    }
+
     /// Puts the task at `address` into My Day, today at the moment of
     /// sending (an add made before midnight and sent after goes to the new
     /// day), above every task My Day has (decision 27).
@@ -706,7 +857,10 @@ public actor SyncEngine {
         guard let error else {
             writeFailures = 0
             if let update = operation.taskUpdate {
+                // Both keep tasks between reads; each ignores a task it
+                // never showed.
                 await provider.apply(update, toTask: operation.taskID)
+                await official.apply(update, toTask: operation.taskID)
             }
             await settle(operation)
             writeSucceeded()
@@ -718,6 +872,7 @@ public actor SyncEngine {
             // until the refresh, at once, that no longer has the task.
             writeFailures = 0
             await provider.apply(.deleted, toTask: operation.taskID)
+            await official.apply(.deleted, toTask: operation.taskID)
             await settle(operation)
             refreshAfterWrite(in: .zero)
             return true

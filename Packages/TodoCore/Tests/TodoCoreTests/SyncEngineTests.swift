@@ -22,7 +22,10 @@ struct SyncEngineTests {
         }()
 
         let clock = ManualClock(startDate: start)
+        /// My Day.
         let provider: FakeTodayProvider
+        /// The tasks due today and overdue, from the official API.
+        let official: FakeTodayProvider
         let writer: FakeTaskWriter
         let myDay = FakeMyDayService()
         let folder: TemporaryDirectory
@@ -34,13 +37,17 @@ struct SyncEngineTests {
         ///   for the next launch, with the files it left (`snapshot.json`,
         ///   `outbox.json`) and the same Graph (`writer`, whose script
         ///   `writes` then does not set). Its clock starts at `start` again.
+        /// - Parameter source: the source chosen in the settings at launch.
         init(
             _ script: [FakeTodayProvider.Answer] = [],
             fallback: FakeTodayProvider.Answer = .snapshots(1),
+            official officialScript: [FakeTodayProvider.Answer] = [],
+            source: TodaySource = .myDay,
             writes: [FakeTaskWriter.Answer] = [],
             relaunching earlier: Harness? = nil
         ) {
             provider = FakeTodayProvider(script, fallback: fallback)
+            official = FakeTodayProvider(officialScript)
             writer = earlier?.writer ?? FakeTaskWriter(writes)
             folder = earlier?.folder ?? TemporaryDirectory()
             let clock = clock
@@ -53,6 +60,8 @@ struct SyncEngineTests {
             let signedIn = signedIn
             engine = SyncEngine(
                 provider: provider,
+                official: official,
+                source: source,
                 writer: writer,
                 myDay: myDay,
                 store: store,
@@ -83,12 +92,22 @@ struct SyncEngineTests {
             await engine.settled()
         }
 
-        /// Moves the clock forward, and checks that no refresh comes of it.
+        /// Moves the clock forward, then waits for the refresh this makes to
+        /// read the official source for the `calls`-th time, and to end.
+        func advance(_ seconds: Double, untilOfficialCall calls: Int) async {
+            clock.advance(by: .seconds(seconds))
+            #expect(await eventually { official.calls.count == calls }, "official call \(calls) after \(seconds) s")
+            await engine.settled()
+        }
+
+        /// Moves the clock forward, and checks that no refresh comes of it,
+        /// from either source.
         func advanceQuietly(_ seconds: Double) async {
-            let calls = provider.calls.count
+            let calls = (provider.calls.count, official.calls.count)
             clock.advance(by: .seconds(seconds))
             await giveWay()
-            #expect(provider.calls.count == calls, "no call after \(seconds) s")
+            #expect(provider.calls.count == calls.0, "no call after \(seconds) s")
+            #expect(official.calls.count == calls.1, "no official call after \(seconds) s")
         }
 
         /// Waits until `count` calls of `refresh(reason:)` wait for a refresh.
@@ -305,9 +324,14 @@ struct SyncEngineTests {
 
     @Test("After a refusal only a sign-in fixes, the timer stops; events try again")
     func signInRequired() async {
+        // The account: Microsoft refuses the sign-in of both APIs.
         let harness = Harness(fallback: .fail(OAuthError.reauthenticationRequired))
+        harness.official.setFallback(.fail(OAuthError.reauthenticationRequired))
         await harness.started()
         #expect(harness.store.status == .signInRequired)
+        // Graph was asked whether it is My Day alone; it was not.
+        #expect(harness.official.calls.count == 1)
+        #expect(harness.store.snapshot == nil)
 
         await harness.advanceQuietly(15 * 60)
         #expect(harness.store.status == .signInRequired)
@@ -316,6 +340,7 @@ struct SyncEngineTests {
         await harness.engine.refresh(reason: .panelOpened)
         #expect(harness.provider.calls.count == 2)
         #expect(harness.store.status == .synced(at: harness.at(15 * 60)))
+        #expect(harness.store.snapshot?.source == .myDay)
     }
 
     @Test("A refresh dropped for another reason than a sign-out does not stop the timer")
@@ -1116,6 +1141,250 @@ struct SyncEngineTests {
         #expect(harness.writer.writes.count == 1)
         #expect(harness.store.queued.isEmpty && harness.store.sending == nil)
         #expect(harness.store.openTasks.map(\.id) == ["open-1", "open-2"])
+    }
+
+    // MARK: Sources and the official fallback (§4.4, step 6.2)
+
+    /// A failure of the feed that a retry will not fix: the endpoint is gone.
+    private static let feedGone = APIError.status(404, code: "invalidRequest")
+
+    /// A harness whose feed has failed three times in a row, so that it
+    /// lists tasks by due date since `at(7)`: the backoff tried again 2 s,
+    /// then 5 s after the first failure.
+    private func fallenBack() async -> Harness {
+        let harness = Harness(fallback: .fail(Self.feedGone))
+        await harness.started()
+        await harness.advance(2, untilCall: 2)
+        await harness.advance(5, untilCall: 3)
+        return harness
+    }
+
+    @Test("Three failures of the feed that a retry will not fix switch to the tasks by due date, in the same refresh; two do not")
+    func threeFailuresSwitch() async {
+        let harness = Harness(fallback: .fail(Self.feedGone))
+        await harness.started()
+        await harness.advance(2, untilCall: 2)
+        // Two: the last snapshot stays, the indicator says the error.
+        #expect(harness.official.calls.isEmpty)
+        #expect(harness.store.status == .failing(nextTry: harness.at(7)))
+
+        await harness.advance(5, untilCall: 3)
+
+        #expect(harness.official.calls == [.init(day: Harness.today, panelOpened: false)])
+        #expect(harness.store.snapshot?.source == .dueDateFallback)
+        #expect(harness.store.snapshot?.fetchedAt == FakeTodayProvider.snapshot(day: Harness.today, call: 1).fetchedAt)
+        #expect(harness.store.status == .synced(at: harness.at(7)))
+        // From now on, the official source alone, every 5 minutes while the
+        // panel is closed: each read costs a request per list.
+        await harness.advanceQuietly(299)
+        await harness.advance(1, untilOfficialCall: 2)
+        #expect(harness.provider.calls.count == 3)
+        #expect(harness.store.snapshot?.source == .dueDateFallback)
+    }
+
+    @Test("Failures a retry may fix never switch, and do not break a run of the others", arguments: [
+        APIError.status(503) as any Error,
+        APIError.status(429, retryAfter: nil, code: "activityLimitReached"),
+        URLError(.timedOut),
+        URLError(.notConnectedToInternet),
+    ])
+    func transientNeverSwitches(error: any Error) async {
+        let harness = Harness(fallback: .fail(error))
+        await harness.started()
+        // Six in a row, along the backoff: 2 s, 5 s, 15 s, 60 s, 5 minutes.
+        for (call, wait) in zip(2..., [2.0, 5, 15, 60, 300]) {
+            await harness.advance(wait, untilCall: call)
+        }
+        #expect(harness.official.calls.isEmpty)
+
+        // Between two failures that count, one that does not: three that
+        // count are still three in a row.
+        harness.provider.script(.fail(Self.feedGone), .fail(error), .fail(Self.feedGone), .fail(Self.feedGone))
+        await harness.advance(300, untilCall: 7)
+        await harness.advance(300, untilCall: 8)
+        await harness.advance(300, untilCall: 9)
+        #expect(harness.official.calls.isEmpty)
+        await harness.advance(300, untilCall: 10)
+        #expect(harness.official.calls.count == 1)
+        #expect(harness.store.snapshot?.source == .dueDateFallback)
+    }
+
+    @Test("A read of the feed that works starts the count again")
+    func successResetsCount() async {
+        let harness = Harness([.fail(Self.feedGone), .fail(Self.feedGone), .snapshots(1), .fail(Self.feedGone), .fail(Self.feedGone)])
+        await harness.started()
+        await harness.advance(2, untilCall: 2)
+        await harness.advance(5, untilCall: 3)
+        #expect(harness.store.snapshot?.source == .myDay)
+        await harness.advance(60, untilCall: 4)
+        await harness.advance(2, untilCall: 5)
+
+        #expect(harness.official.calls.isEmpty)
+        #expect(harness.store.snapshot?.source == .myDay)
+    }
+
+    @Test("The feed is tried again 30 minutes after the switch, then every 30 minutes; the first try that works brings My Day back")
+    func probe() async {
+        let harness = await fallenBack()
+        #expect(harness.official.calls.count == 1)
+
+        // Five polls of the official source, then the sixth, 30 minutes
+        // after the switch, tries the feed first; it fails, and the official
+        // source is read in the same refresh.
+        for call in 2...6 {
+            await harness.advance(300, untilOfficialCall: call)
+        }
+        #expect(harness.provider.calls.count == 3)
+        await harness.advance(300, untilCall: 4)
+        #expect(await eventually { harness.official.calls.count == 7 })
+        await harness.engine.settled()
+        #expect(harness.store.snapshot?.source == .dueDateFallback)
+        #expect(harness.store.status == .synced(at: harness.at(7 + 1800)))
+
+        // The next try comes 30 minutes after that one, and works.
+        harness.provider.setFallback(.snapshots(1))
+        for call in 8...12 {
+            await harness.advance(300, untilOfficialCall: call)
+        }
+        await harness.advance(300, untilCall: 5)
+        #expect(harness.official.calls.count == 12)
+        #expect(harness.store.snapshot?.source == .myDay)
+        // My Day again: a poll every 60 s, of the feed.
+        await harness.advance(60, untilCall: 6)
+        #expect(harness.official.calls.count == 12)
+    }
+
+    @Test("Chosen in the settings, the tasks due today and overdue are read alone; back to My Day, the feed is read at once")
+    func chosenSource() async {
+        let harness = Harness(source: .dueDate)
+        await harness.started()
+
+        #expect(harness.provider.calls.isEmpty)
+        #expect(harness.official.calls == [.init(day: Harness.today, panelOpened: false)])
+        #expect(harness.store.snapshot?.source == .dueDate)
+        #expect(harness.store.status == .synced(at: Harness.start))
+        // With the panel closed, every 5 minutes; open, every 15 s.
+        await harness.advanceQuietly(299)
+        await harness.advance(1, untilOfficialCall: 2)
+        await harness.engine.setPanelVisible(true)
+        #expect(harness.official.calls.last == .init(day: Harness.today, panelOpened: true))
+        await harness.advance(15, untilOfficialCall: 4)
+
+        await harness.engine.setSource(.myDay)
+        #expect(await eventually { harness.provider.calls.count == 1 })
+        await harness.engine.settled()
+        #expect(harness.store.snapshot?.source == .myDay)
+
+        // The same choice again changes nothing.
+        await harness.engine.setSource(.myDay)
+        await giveWay()
+        #expect(harness.provider.calls.count == 1)
+
+        await harness.engine.setSource(.dueDate)
+        #expect(await eventually { harness.official.calls.count == 5 })
+        await harness.engine.settled()
+        #expect(harness.store.snapshot?.source == .dueDate)
+        #expect(harness.provider.calls.count == 1)
+    }
+
+    @Test("Choosing My Day during the fallback, or a new session, tries the feed at once")
+    func freshStart() async {
+        let harness = await fallenBack()
+
+        await harness.engine.setSource(.dueDate)
+        await harness.engine.settled()
+        await harness.engine.setSource(.myDay)
+        #expect(await eventually { harness.provider.calls.count == 4 })
+        await harness.engine.settled()
+
+        // That one failed: one in a row, not four. Two more, then the switch.
+        #expect(harness.official.calls.count == 2)
+        await harness.advance(2, untilCall: 5)
+        #expect(harness.official.calls.count == 2)
+
+        await harness.engine.stop()
+        await harness.started()
+        #expect(harness.provider.calls.count == 6)
+        #expect(harness.official.calls.count == 2)
+    }
+
+    @Test("The feed's sign-in refused while Graph's works: the tasks by due date at once, no sign-in asked; three times switch")
+    func myDaySignInRefused() async {
+        // A consent of the undocumented API alone (§4.3).
+        let harness = Harness(fallback: .fail(OAuthError.reauthenticationRequired))
+        await harness.started()
+
+        #expect(harness.official.calls.count == 1)
+        #expect(harness.store.snapshot?.source == .dueDateFallback)
+        #expect(harness.store.status == .synced(at: Harness.start))
+        // Not switched yet: the feed is tried at the next poll, a minute later.
+        await harness.advance(60, untilCall: 2)
+        #expect(harness.official.calls.count == 2)
+        await harness.advance(60, untilCall: 3)
+        #expect(harness.official.calls.count == 3)
+        // Switched: the official source alone, every 5 minutes.
+        await harness.advanceQuietly(299)
+        await harness.advance(1, untilOfficialCall: 4)
+        #expect(harness.provider.calls.count == 3)
+    }
+
+    @Test("While the panel lists tasks by due date, a new task is created, then given today's date, not put in My Day")
+    func addInFallback() async throws {
+        let harness = Harness(source: .dueDate)
+        await harness.started()
+
+        harness.store.add(title: "Task 9")
+
+        // On screen at once, due today, at the top.
+        let row = try #require(harness.store.openTasks.first)
+        #expect(row.title == "Task 9")
+        #expect(row.dueDay == Harness.today)
+        #expect(!row.isInMyDay)
+        #expect(await eventually { harness.writer.dueDays.count == 1 })
+        #expect(harness.writer.creates == ["Task 9"])
+        #expect(harness.writer.dueDays == [.init(
+            day: Harness.today,
+            timeZone: Harness.paris.timeZone,
+            taskID: "server-1",
+            listID: Self.defaultList
+        )])
+        #expect(await harness.myDay.writes.isEmpty)
+        #expect(await eventually { harness.store.settled.count == 1 })
+    }
+
+    @Test("A new task My Day refused gets today's date at its retry, once the panel lists tasks by due date")
+    func retryInFallback() async {
+        let harness = Harness()
+        await harness.started()
+        await harness.myDay.scriptWrites([APIError.status(400, code: "invalidRequest")])
+        harness.store.add(title: "Task 9")
+        #expect(await eventually { harness.store.failure(of: sampleTask("server-1")) == .notInMyDay })
+
+        await harness.engine.setSource(.dueDate)
+        await harness.engine.settled()
+        // "Retry" no longer asks My Day: the row only says it was not saved.
+        #expect(harness.store.failure(of: sampleTask("server-1")) == .notSaved)
+        harness.store.retry(sampleTask("server-1"))
+
+        #expect(await eventually { harness.writer.dueDays.map(\.taskID) == ["server-1"] })
+        #expect(harness.writer.creates == ["Task 9"])
+        #expect(await harness.myDay.writes.count == 1)
+        #expect(await eventually { harness.store.failure(of: sampleTask("server-1")) == nil })
+    }
+
+    @Test("A confirmed tick or a deletion is handed to both sources")
+    func bothSourcesLearn() async {
+        let harness = await withTasks(writes: [.ok, .fail(APIError.status(404, code: "ErrorItemNotFound"))])
+
+        harness.store.setCompleted(true, for: sampleTask("open-1"))
+        harness.store.setCompleted(true, for: sampleTask("open-2"))
+
+        let expected: [FakeTodayProvider.Update] = [
+            .init(update: .setCompleted(true), taskID: "open-1"),
+            .init(update: .deleted, taskID: "open-2"),
+        ]
+        #expect(await eventually { harness.official.updates == expected })
+        #expect(harness.provider.updates == expected)
     }
 }
 

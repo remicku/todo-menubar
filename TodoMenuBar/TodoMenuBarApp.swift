@@ -20,6 +20,9 @@ struct TodoMenuBarApp: App {
                 // `@Environment(TodayStore.self)`.
                 .environment(environment.account)
                 .environment(environment.today)
+                // The title before any task: "Today" if the person chose the
+                // tasks due today and overdue.
+                .environment(environment.preferences)
                 // The panel's content appears each time the panel opens and
                 // disappears when it closes: the engine then refreshes at
                 // once, and polls every 15 s instead of 60 while it is open
@@ -44,6 +47,7 @@ struct TodoMenuBarApp: App {
         // A plain window, opened from the panel's gear (PLAN.md decision 9).
         Window("Settings", id: SettingsWindowBehavior.windowID) {
             SettingsView()
+                .environment(environment.preferences)
                 .environment(environment.account)
                 .environment(environment.accessCheck)
                 // "Sign-in required" shows in the account section too.

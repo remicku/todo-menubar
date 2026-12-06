@@ -14,10 +14,12 @@ struct SnapshotStoreTests {
         try store.save(snapshot)
 
         #expect(store.load() == snapshot)
-        // Both kinds of snapshot, and one with nothing in it.
-        let empty = TodaySnapshot(day: fixtureDay, tasks: [], lists: [], source: .dueDate, fetchedAt: snapshot.fetchedAt)
-        try store.save(empty)
-        #expect(store.load() == empty)
+        // Every source, and a snapshot with nothing in it.
+        for source in [TodaySnapshot.Source.dueDate, .dueDateFallback] {
+            let empty = TodaySnapshot(day: fixtureDay, tasks: [], lists: [], source: source, fetchedAt: snapshot.fetchedAt)
+            try store.save(empty)
+            #expect(store.load() == empty)
+        }
     }
 
     @Test("The fixture snapshot holds every shape the cache must keep")

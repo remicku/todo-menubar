@@ -142,7 +142,7 @@ public final class TodayStore {
         guard !ticked.isEmpty else { return openTasks }
         // The same overlay without these ticks: the tasks are still open
         // there, in their place.
-        let unticked = Overlay(operations.filter { !$0.ticks(oneOf: ticked) }, on: snapshot).tasks
+        let unticked = Overlay(operations.filter { !$0.ticks(oneOf: ticked) }, on: snapshot, today: today).tasks
         let current = Dictionary(overlay.tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return unticked.filter { !$0.isCompleted }.compactMap { current[$0.id] }
     }
@@ -176,7 +176,7 @@ public final class TodayStore {
     /// The snapshot with the operations applied. Computed again at each
     /// read: a few dozen tasks and a handful of operations.
     private var overlay: Overlay {
-        Overlay(operations, on: snapshot)
+        Overlay(operations, on: snapshot, today: today)
     }
 
     /// Whether the snapshot shown is of another day than `today`: the cache
@@ -189,9 +189,14 @@ public final class TodayStore {
 
     /// Why Microsoft refused the last change made to `task`, for its row;
     /// `nil` when nothing was refused (§4.6, step 4.5).
+    ///
+    /// A new task whose second step was refused is "not in My Day" while
+    /// the panel shows My Day. While it lists tasks by due date, "Retry"
+    /// gives the task today's date instead (step 6.2), so the row only says
+    /// that the change could not be saved.
     public func failure(of task: TodoTask) -> ChangeFailure? {
         guard let operation = refused.last(where: { $0.taskID == task.id }) else { return nil }
-        if case .create(_, _, _?) = operation.change {
+        if case .create(_, _, _?) = operation.change, snapshot?.source.isMyDay ?? true {
             return .notInMyDay
         }
         return .notSaved
@@ -227,7 +232,7 @@ public final class TodayStore {
         if let index = queued.lastIndex(where: { $0.taskID == task.id }), queued[index].isCompletionChange {
             var without = queued
             without.remove(at: index)
-            let undone = Overlay(settled.map(\.operation) + (sending.map { [$0] } ?? []) + without, on: snapshot)
+            let undone = Overlay(settled.map(\.operation) + (sending.map { [$0] } ?? []) + without, on: snapshot, today: today)
             if undone.tasks.first(where: { $0.id == task.id })?.isCompleted == isCompleted {
                 queued = without
                 saveOutbox()

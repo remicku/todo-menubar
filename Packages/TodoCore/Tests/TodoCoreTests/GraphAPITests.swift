@@ -1,6 +1,7 @@
 import Foundation
 import Testing
-import TodoCore
+// `@testable` reaches `DateTimeTimeZone`, to read a written due date back.
+@testable import TodoCore
 
 @Suite("Graph API")
 struct GraphAPITests {
@@ -184,6 +185,35 @@ struct GraphAPITests {
         #expect(RetryPolicy.classify(APIError.status(404, code: "ErrorItemNotFound")) == .structural)
         // Sent once: a 404 is not retried.
         #expect(await harness.graphRequests().count == 1)
+    }
+
+    // MARK: Due date
+
+    @Test("A due date is a PATCH of dueDateTime: the start of the day where the Mac is, written in UTC", arguments: [
+        ("Europe/Paris", "2026-11-14T23:00:00"),
+        ("America/New_York", "2026-11-15T05:00:00"),
+    ])
+    func setDueDay(zone: String, dateTime: String) async throws {
+        let harness = Harness([try tokenAnswer(), try .json(200, ["id": "fake-id-0036=="])])
+
+        try await harness.graph.setDueDay(
+            try day(2026, 11, 15),
+            timeZone: try #require(TimeZone(identifier: zone)),
+            taskID: "fake-id-0036==",
+            listID: "fake-id-0001=="
+        )
+
+        let request = try #require(await harness.graphRequests().first)
+        #expect(request.method == .patch)
+        #expect(request.url.path(percentEncoded: true) == "/v1.0/me/todo/lists/fake-id-0001%3D%3D/tasks/fake-id-0036%3D%3D")
+        #expect(request.headers["Authorization"] == "Bearer fake-access-token")
+        #expect(request.headers["Content-Type"] == "application/json")
+        // The due date, and nothing else, in the shape Graph returns it (G12).
+        let body = try JSONSerialization.jsonObject(with: try #require(request.body)) as? [String: [String: String]]
+        #expect(body == ["dueDateTime": ["dateTime": dateTime, "timeZone": "UTC"]])
+        // Read back with the app's own rule, it is that day (decision 31).
+        let written = DateTimeTimeZone(text: dateTime, timeZone: "UTC")
+        #expect(written.dayOfMidnight == (try day(2026, 11, 15)))
     }
 
     // MARK: Create

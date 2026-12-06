@@ -3,8 +3,8 @@ import Foundation
 /// The official Microsoft Graph v1.0 API, for To Do (PLAN.md §1.1, §4.2).
 ///
 /// It reads the lists (step 2.5) and the open tasks due in a window (step
-/// 3.4), ticks and unticks a task (step 4.2), creates one (step 4.3), and
-/// reads every open task of a list (step 4.4).
+/// 3.4), ticks and unticks a task (step 4.2), creates one (step 4.3), reads
+/// every open task of a list (step 4.4), and sets a due date (step 6.2).
 /// The bearer token, the host check and the retry after a 401 belong to
 /// `AuthorizedClient` (step 3.2).
 public struct GraphAPI: Sendable {
@@ -112,6 +112,40 @@ public struct GraphAPI: Sendable {
         )
     }
 
+    /// Gives the task `taskID` of the list `listID` the due date `day`:
+    /// `PATCH /me/todo/lists/{listId}/tasks/{taskId}` with `{"dueDateTime":
+    /// {"dateTime": "2026-11-14T23:00:00", "timeZone": "UTC"}}`, for November
+    /// 15 in Paris.
+    ///
+    /// The value is the first instant of `day` in `timeZone`, written in UTC:
+    /// what Graph returns for a due date set in the To Do apps (G12), and
+    /// what the app reads back as `day` (decision 31). The official fallback
+    /// puts a task added in the panel among today's tasks this way, where
+    /// My Day cannot be reached (§4.4, step 6.2).
+    ///
+    /// Only the due date is sent. Setting a value makes the request safe to
+    /// send again; Graph's answer, the whole task, is not read.
+    ///
+    /// - Throws: `APIError.status(404)` when the task no longer exists.
+    public func setDueDay(_ day: LocalDay, timeZone: TimeZone, taskID: String, listID: String) async throws {
+        let url = Self.baseURL
+            .appending(path: "me/todo/lists")
+            .appending(idSegment: listID)
+            .appending(path: "tasks")
+            .appending(idSegment: taskID)
+        let dueDateTime = ["dateTime": Self.dateTimeText(day.start(in: timeZone)), "timeZone": "UTC"]
+        let body = try JSONEncoder().encode(["dueDateTime": dueDateTime])
+        _ = try await client.send(
+            HTTPRequest(
+                method: .patch,
+                url: url,
+                headers: ["Content-Type": "application/json", "Accept": "application/json"],
+                body: body
+            ),
+            to: .graph
+        )
+    }
+
     /// Creates an open task titled `title` in the list `listID`:
     /// `POST /me/todo/lists/{listId}/tasks` with `{"title": …}`, as M0 did
     /// (E5). Graph answers 201 with the new task, whose ID the app needs
@@ -151,6 +185,17 @@ public struct GraphAPI: Sendable {
     /// UTC, to the second.
     private static func filterText(_ date: Date) -> String {
         date.formatted(Date.ISO8601FormatStyle())
+    }
+
+    /// An instant as the `dateTime` of Graph's `dateTimeTimeZone`, in UTC and
+    /// without a zone, which the object names apart: `2026-11-14T23:00:00`.
+    private static func dateTimeText(_ date: Date) -> String {
+        date.formatted(
+            Date.ISO8601FormatStyle(timeZone: .gmt)
+                .year().month().day()
+                .dateTimeSeparator(.standard)
+                .time(includingFractionalSeconds: false)
+        )
     }
 
     // MARK: Requests

@@ -9,9 +9,12 @@ import TodoCore
 /// checkboxes and pickers are bound to constants (`.constant(…)`), so a click
 /// leaves them as they are. Each control comes to life in its own step: the
 /// account in 2.4, the source picker in 6.2, the shortcut in 5.1, launch at
-/// login in 6.4, the rest in 6.3. The account, the shortcut and Quit work
-/// already.
+/// login in 6.4, the rest in 6.3. The account, the source of today's tasks,
+/// the shortcut and Quit work already.
 struct SettingsView: View {
+    /// What the controls change, saved for the next launch. `nil` only in
+    /// a preview.
+    @Environment(Preferences.self) private var preferences: Preferences?
     /// `nil` when the app has no client ID (`AppEnvironment`).
     @Environment(AccountStore.self) private var account: AccountStore?
     @Environment(AccessCheck.self) private var accessCheck: AccessCheck?
@@ -29,7 +32,9 @@ struct SettingsView: View {
             }
 
             Section {
-                Picker("Today's tasks", selection: .constant(TodaySource.myDay)) {
+                // The sync engine reads the other source at once
+                // (`AppEnvironment`); the panel's title follows the tasks.
+                Picker("Today's tasks", selection: todaySource) {
                     Text("My Day (To Do)", comment: "Where today's tasks come from: Microsoft To Do's My Day view.")
                         .tag(TodaySource.myDay)
                     Text("Due today and overdue", comment: "Where today's tasks come from: the tasks whose due date is today or earlier.")
@@ -93,10 +98,15 @@ struct SettingsView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// The two sources of "today" (PLAN.md §4.4). A placeholder until the
-    /// preference exists in step 6.2.
-    private enum TodaySource: Hashable {
-        case myDay, dueDate
+    /// "Today's tasks" (PLAN.md §4.4): My Day, or the tasks due today and
+    /// overdue. Without preferences (a preview), My Day, and a click changes
+    /// nothing.
+    private var todaySource: Binding<TodaySource> {
+        Binding {
+            preferences?.todaySource ?? .myDay
+        } set: { source in
+            preferences?.todaySource = source
+        }
     }
 
     /// The `wellknownListName` of the default list (PLAN.md G5), used as the

@@ -12,6 +12,10 @@ import os
 /// Signed out, the list area says how to sign in instead, and there is no
 /// add field.
 ///
+/// While it lists the tasks due today and overdue instead of My Day (§4.4,
+/// step 6.2), its title is "Today"; when that is because My Day could not be
+/// read, a banner above the tasks says so.
+///
 /// The keyboard (§3.1, step 6.1): the panel opens with the keyboard on the
 /// list and nothing selected, so nothing is highlighted until an arrow key
 /// is pressed; ↑ and ↓ move the selection, Space ticks or unticks the task,
@@ -26,6 +30,9 @@ struct PanelView: View {
     /// Today's tasks and the sync state. `@Observable`: the panel redraws
     /// when the snapshot, the day or the status changes.
     @Environment(TodayStore.self) private var store: TodayStore?
+    /// The source chosen in the settings, for the title before any task is
+    /// known. `nil` only in a preview.
+    @Environment(Preferences.self) private var preferences: Preferences?
 
     /// The "Completed" section starts collapsed (§3.1), then stays as left.
     @State private var showsCompleted = false
@@ -67,6 +74,11 @@ struct PanelView: View {
         VStack(spacing: 0) {
             header
             Divider()
+            // The tasks on screen stand in for My Day, which failed (§3.1).
+            if signedInStore?.snapshot?.source == .dueDateFallback {
+                MyDayUnavailableBanner()
+                Divider()
+            }
             if let store = signedInStore, store.hasExpiredChanges {
                 ExpiredChangesNotice()
                 Divider()
@@ -106,15 +118,22 @@ struct PanelView: View {
         account?.isSignedIn == true ? store : nil
     }
 
+    /// Whether the panel shows My Day, rather than the tasks due today and
+    /// overdue: as the tasks on screen say, or, before any, as the settings
+    /// choose.
+    private var showsMyDay: Bool {
+        if let snapshot = signedInStore?.snapshot {
+            return snapshot.source.isMyDay
+        }
+        return preferences?.todaySource != .dueDate
+    }
+
     // MARK: Header
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline) {
-                // `comment:` is shown to translators next to the string in the
-                // catalog (`Localizable.xcstrings`). The same text is used for
-                // the menu-bar icon's VoiceOver label, with the same comment.
-                Text("My Day", comment: "The name of Microsoft To Do's My Day view, as the To Do apps write it in this language.")
+                title
                     .font(.title2.bold())
                 Spacer()
                 if let store = signedInStore, store.snapshot != nil {
@@ -137,6 +156,19 @@ struct PanelView: View {
         .padding(.horizontal, 16)
         .padding(.top, 14)
         .padding(.bottom, 10)
+    }
+
+    /// "My Day", or "Today" while the panel lists tasks by due date (§3.5).
+    @ViewBuilder
+    private var title: some View {
+        if showsMyDay {
+            // `comment:` is shown to translators next to the string in the
+            // catalog (`Localizable.xcstrings`). The same text is used for
+            // the menu-bar icon's VoiceOver label, with the same comment.
+            Text("My Day", comment: "The name of Microsoft To Do's My Day view, as the To Do apps write it in this language.")
+        } else {
+            Text("Today", comment: "Panel title while it lists the tasks due today and overdue, from their due dates, instead of Microsoft To Do's My Day.")
+        }
     }
 
     // MARK: List area
@@ -176,7 +208,7 @@ struct PanelView: View {
         if store.snapshot != nil || !isEmpty {
             Group {
                 if isEmpty {
-                    EmptyMyDay()
+                    EmptyMyDay(listsByDueDate: !showsMyDay)
                         .frame(height: Self.messageHeight)
                 } else {
                     scrollingRows(of: store)

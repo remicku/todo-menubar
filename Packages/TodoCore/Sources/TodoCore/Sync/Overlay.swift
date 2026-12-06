@@ -25,18 +25,26 @@ public struct Overlay: Equatable, Sendable {
     ///   it (decision 27): of two, the newer is above. It shows under its
     ///   temporary ID, then under the server's once Graph has created it,
     ///   with its list; once the snapshot has that ID, the snapshot's task
-    ///   shows instead, where the provider put it.
+    ///   shows instead, where the provider put it. In a snapshot of tasks
+    ///   listed by due date, it is due `today`, as the engine makes it
+    ///   (step 6.2), rather than in My Day.
     /// - A task added to My Day goes to the top too, unless it is in My Day
     ///   already.
     /// - An operation on a task that is not shown changes nothing. The task
     ///   was deleted, moved to another list (its ID changed, G6), or no
     ///   longer belongs to today.
     ///
-    /// - Parameter snapshot: `nil` before the first one; created tasks show
-    ///   all the same.
-    public init(_ operations: [PendingOperation], on snapshot: TodaySnapshot?) {
+    /// - Parameters:
+    ///   - snapshot: `nil` before the first one; created tasks show all the
+    ///     same.
+    ///   - today: the day of the person at the Mac, the due day of a task
+    ///     created while the snapshot lists tasks by due date; the
+    ///     snapshot's own day when `nil`.
+    public init(_ operations: [PendingOperation], on snapshot: TodaySnapshot?, today: LocalDay? = nil) {
         var tasks = snapshot?.tasks ?? []
         var pendingIDs: Set<String> = []
+        // Where a created task goes, as the engine sends it (`makeTodays`).
+        let createdDueDay = snapshot.flatMap { $0.source.isMyDay ? nil : (today ?? $0.day) }
 
         for operation in operations {
             let index = tasks.firstIndex { $0.id == operation.taskID }
@@ -47,7 +55,13 @@ public struct Overlay: Equatable, Sendable {
                 tasks[index].isCompleted = false
             case (.create(_, let title, let created), nil):
                 tasks.insert(
-                    Self.createdTask(id: operation.taskID, listID: created?.listID ?? "", title: title, at: operation.date),
+                    Self.createdTask(
+                        id: operation.taskID,
+                        listID: created?.listID ?? "",
+                        title: title,
+                        dueDay: createdDueDay,
+                        at: operation.date
+                    ),
                     at: 0
                 )
             case (.addToMyDay, let index?):
@@ -81,21 +95,22 @@ public struct Overlay: Equatable, Sendable {
 
     /// A task as the panel shows it before the snapshot has it: the title,
     /// and the list once Graph has created it there. Before, `listID` is
-    /// empty, which names no list and shows none.
-    private static func createdTask(id: String, listID: String, title: String, at date: Date) -> TodoTask {
+    /// empty, which names no list and shows none. In My Day, unless it is
+    /// given a due day instead.
+    private static func createdTask(id: String, listID: String, title: String, dueDay: LocalDay?, at date: Date) -> TodoTask {
         TodoTask(
             id: id,
             listID: listID,
             title: title,
             isCompleted: false,
             importance: .normal,
-            dueDay: nil,
+            dueDay: dueDay,
             reminderDate: nil,
             isReminderOn: false,
             createdAt: date,
             myDayOrder: nil,
             isRecurring: false,
-            isInMyDay: true
+            isInMyDay: dueDay == nil
         )
     }
 }
