@@ -1256,3 +1256,22 @@ The owner checked by hand, comparing with the phone, in three rounds. First buil
 - The quick-add popup still says "Add to My Day" while the panel lists tasks by due date; the task gets today's date all the same.
 - "Include tasks due today" (step 6.3) means nothing when "Due today and overdue" is chosen.
 - Step 6.6: the `/etc/hosts` row, above.
+
+## 2026-12-06 — Ticked tasks due today stay in My Day (Claude Code, Claude Opus 5.5)
+
+**Context.** At the end of the checks of step 6.2, back in "My Day (To Do)", the panel showed My Day empty, while the phone and the Mac app showed in My Day's completed tasks the task the owner had created due today, then ticked. Such a task is in My Day only because it is due today (S10): it comes from the due-today sweep, which asked Graph for open tasks only. Once ticked, the next sweep no longer returned it, and it left the panel. Step 4.2 had rejected taking the sweep's filter off `status ne 'completed'` because "what the official apps do with them is not known"; this check is that fact (`PLAN.md` S10). Asked when to correct it, the owner chose now, apart from step 6.2.
+
+**Done.** The due-today sweep of My Day asks for open and completed tasks due that day (`GraphAPI.tasks(listID:dueFrom:dueTo:)`, with the filter on the due date alone, which M0 checked, G11), and keeps them all; the completed ones go to "Completed", after those of the feed. `DueTaskSweep` takes `includingCompleted`: the official source of step 6.2 keeps asking for open tasks only, since its window goes back to 2000. `GraphAPI`'s three task reads now share one private request. Three tests changed in `MyDayFeedProviderTests`: a completed task due today is added among the completed ones, the filter has no condition on the status, and a task ticked in the panel stays completed after the next sweep. 387 tests, as before.
+
+Verified: `make build`, `make test`, `make check`, with no compiler warning. Four bugs were put in one at a time, in a scratch copy of the package, and each made a test fail: My Day's sweep asking for open tasks, My Day dropping the completed tasks it gets, the official source asking for completed tasks, the sweep ignoring its parameter.
+
+The owner checked by hand: back in "My Day (To Do)", the task created due today and ticked shows under "Completed", as on the phone. The two other checks offered (another task due today ticked, still there after the next sweep; then unticked) were not reported; the tests cover them.
+
+**Considered and rejected.**
+
+- *Only the tasks completed today*, with a filter on `completedDateTime`: G13 says Graph records the UTC day as the completed day, wrong for part of the night in Paris, and the filter was not tried with the due date. A task due today and ticked on an earlier day therefore shows among the completed ones too; whether the phone does the same is not known, and the case is rare (ticked the day before its due date).
+- *A second request per list for the completed tasks*: the one request without the condition on the status returns both, at no extra cost.
+
+**Open points.**
+
+- A task due today and ticked on an earlier day: compare with the phone the day it happens.
