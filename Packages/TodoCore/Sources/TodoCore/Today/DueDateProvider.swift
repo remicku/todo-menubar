@@ -14,12 +14,15 @@ import Foundation
 /// so the sequence throws when the lists or any list fail, and the engine
 /// keeps the snapshot it has.
 ///
-/// **Tasks completed during the session** (§4.4). Graph is asked for open
-/// tasks only, so a task ticked in the panel would leave it at the next
-/// refresh. The provider remembers the tasks the app ticked (`apply(_:toTask:)`),
-/// and lists them as completed for the rest of the day, unless a later read
+/// **Tasks completed today** (§4.4). Graph is asked for open tasks only, so
+/// a task ticked in the panel would leave it at the next refresh. The
+/// provider remembers the tasks the app ticked (`apply(_:toTask:)`), and
+/// lists them as completed for the rest of the day, unless a later read
 /// finds them open again (unticked on the phone). A change confirmed while a
-/// sweep ran wins over what that sweep read.
+/// sweep ran wins over what that sweep read. A quit does not lose them: the
+/// app hands the provider the snapshot the last session saved
+/// (`init(graph:remembering:now:)`), whose completed tasks are those ticked
+/// on this Mac. Tasks ticked on another device do not show.
 ///
 /// An actor, because it keeps state between refreshes: the last result and
 /// the app's writes. Run one refresh at a time (`TodayProvider`).
@@ -47,12 +50,32 @@ public actor DueDateProvider: TodayProvider {
 
     /// - Parameters:
     ///   - graph: reads the lists and their tasks.
+    ///   - snapshot: the snapshot the last session saved, if any. When it
+    ///     lists tasks by due date, its completed tasks were ticked on this
+    ///     Mac, and stay for the rest of their day as if ticked in this
+    ///     session; a snapshot of My Day teaches nothing here. Given at
+    ///     creation, so that it is known before the first refresh.
     ///   - now: the clock that dates the sweeps and the writes. Tests pass
     ///     one they can move forward.
-    public init(graph: GraphAPI, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(
+        graph: GraphAPI,
+        remembering snapshot: TodaySnapshot? = nil,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.graph = graph
         sweep = DueTaskSweep(graph: graph)
         self.now = now
+        if let snapshot, !snapshot.source.isMyDay {
+            shown = (snapshot.day, Dictionary(snapshot.tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }))
+            // Dated when that snapshot was read: a read that starts after it
+            // and finds one of them open has the last word (the phone
+            // unticked it).
+            changes = Dictionary(
+                snapshot.tasks.filter(\.isCompleted).map { ($0.id, (task: Optional($0), at: snapshot.fetchedAt)) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            changesDay = snapshot.day
+        }
     }
 
     /// A write of the app changed the task `taskID` (§4.6). A tick keeps the

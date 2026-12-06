@@ -92,7 +92,9 @@ final class AppEnvironment {
         // or when the feed breaks (§4.4).
         let sync = SyncEngine(
             provider: provider,
-            official: DueDateProvider(graph: graph),
+            // The tasks ticked today in that mode, from the snapshot the last
+            // session saved: a quit does not empty "Completed".
+            official: DueDateProvider(graph: graph, remembering: today.snapshot),
             source: preferences.todaySource,
             writer: graph,
             myDay: myDay,
