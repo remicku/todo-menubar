@@ -11,13 +11,16 @@ import TodoCore
 /// way to send a request (§4.3).
 @MainActor
 final class AppEnvironment {
+    /// The person's settings (§3.3). Built even without a client ID: the
+    /// settings window shows them all the same.
+    let preferences: Preferences
     /// Who is signed in. `nil` when no client ID is configured.
     let account: AccountStore?
     /// Proves that both tokens work (step 2.5). `nil` with `account`.
     let accessCheck: AccessCheck?
-    /// Reads today's tasks: My Day, plus the tasks due today (§4.4). `nil`
-    /// with `account`. The sync engine asks it; step 6.3 gives it the
-    /// "Include tasks due today" setting.
+    /// Reads My Day, plus the tasks due today (§4.4). `nil` with `account`.
+    /// The sync engine asks it, or the official source in its place; step
+    /// 6.3 gives it the "Include tasks due today" setting.
     let provider: MyDayFeedProvider?
     /// Today's tasks as the panel shows them, starting with the snapshot and
     /// the changes not sent that the last session saved. `nil` with
@@ -36,6 +39,8 @@ final class AppEnvironment {
     let quickAdd: QuickAddController
 
     init() {
+        let preferences = Preferences()
+        self.preferences = preferences
         guard let configuration = AppConfig.oauth else {
             account = nil
             accessCheck = nil
@@ -82,9 +87,13 @@ final class AppEnvironment {
         self.provider = provider
         // Asked on the main actor before each snapshot is shown: once a
         // sign-out has begun, nothing more reaches the panel or the cache.
-        // Ticks and creates go through the official API (§4.2).
+        // Ticks and creates go through the official API (§4.2). The
+        // official source stands in for My Day when the person chooses it,
+        // or when the feed breaks (§4.4).
         let sync = SyncEngine(
             provider: provider,
+            official: DueDateProvider(graph: graph),
+            source: preferences.todaySource,
             writer: graph,
             myDay: myDay,
             store: today,
@@ -107,6 +116,13 @@ final class AppEnvironment {
                 } else {
                     await sync.stop()
                 }
+            }
+        }
+        // Each choice of "Today's tasks" in the settings goes to the engine.
+        // The first value is the one it was built with, which changes nothing.
+        Task {
+            for await source in Observations({ preferences.todaySource }) {
+                await sync.setSource(source)
             }
         }
         // Checks the Keychain in the background; until then the account

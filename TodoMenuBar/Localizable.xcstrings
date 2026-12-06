@@ -359,6 +359,17 @@
         }
       }
     },
+    "My Day is unavailable: showing tasks by due date" : {
+      "comment" : "Banner above the tasks: Microsoft To Do's My Day could not be read, so the panel lists the tasks due today and overdue instead.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ma journée indisponible : tâches affichées par échéance"
+          }
+        }
+      }
+    },
     "New task for today…" : {
       "comment" : "Placeholder of the quick-add field, which a keyboard shortcut opens from any app. The task goes to My Day.",
       "localizations" : {
@@ -387,6 +398,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aucun identifiant client configuré. Voir le README."
+          }
+        }
+      }
+    },
+    "No tasks for today." : {
+      "comment" : "The panel, while it lists the tasks due today and overdue instead of My Day, when no task is due.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune tâche pour aujourd’hui."
           }
         }
       }
@@ -653,6 +675,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tâches"
+          }
+        }
+      }
+    },
+    "Today" : {
+      "comment" : "Panel title while it lists the tasks due today and overdue, from their due dates, instead of Microsoft To Do's My Day.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aujourd’hui"
           }
         }
       }

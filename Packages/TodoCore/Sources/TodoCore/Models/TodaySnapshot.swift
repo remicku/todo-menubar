@@ -22,13 +22,26 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
     /// the time of the answer that defines the day: the feed's in Mode A.
     public let fetchedAt: Date
 
+    /// Where the tasks came from, and why: the panel's title and its banner
+    /// follow it (§3.1). The cache keeps it, so that a launch shows what the
+    /// tasks on screen are until the first refresh.
     public enum Source: String, Hashable, Sendable, Codable {
         /// My Day, read through the undocumented feed (Mode A), with the tasks
         /// due today added from Graph.
         case myDay
-        /// The official fallback: the open tasks due today or earlier, from
-        /// Graph (Mode B).
+        /// The official source: the open tasks due today or earlier, from
+        /// Graph (Mode B, `DueDateProvider`), chosen in the settings.
         case dueDate
+        /// The same official source, standing in for My Day, which could not
+        /// be read (the automatic fallback of §4.4, step 6.2): the panel says
+        /// so in a banner.
+        case dueDateFallback
+
+        /// Whether these are the tasks of My Day, as opposed to tasks listed
+        /// by their due date.
+        public var isMyDay: Bool {
+            self == .myDay
+        }
     }
 
     /// Public for the app's SwiftUI previews, like `TodoTask.init`.
@@ -43,5 +56,12 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
     /// The list `task` belongs to, if the snapshot knows it.
     public func list(of task: TodoTask) -> TaskList? {
         lists.first { $0.id == task.listID }
+    }
+
+    /// The same snapshot with another `source`: the sync engine says why it
+    /// read the official source (chosen, or in place of My Day), which the
+    /// provider cannot know.
+    func labelled(_ source: Source) -> TodaySnapshot {
+        TodaySnapshot(day: day, tasks: tasks, lists: lists, source: source, fetchedAt: fetchedAt)
     }
 }

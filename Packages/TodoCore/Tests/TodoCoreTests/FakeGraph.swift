@@ -67,8 +67,9 @@ final class FakeGraph: Sendable {
     /// A task of a list, written as Graph writes it.
     struct TaskEntry: Sendable {
         var id: String
-        /// Midnight in Paris on November 15, 2026, as Graph writes a due date (G12).
-        var dueDateTime = "2026-11-14T23:00:00.0000000"
+        /// Midnight in Paris on November 15, 2026, as Graph writes a due date
+        /// (G12). `nil`: no due date, and Graph leaves the field out.
+        var dueDateTime: String? = "2026-11-14T23:00:00.0000000"
         var createdDateTime: String?
         var status = "notStarted"
 
@@ -79,8 +80,8 @@ final class FakeGraph: Sendable {
                 "status": status,
                 "importance": "normal",
                 "isReminderOn": false,
-                "dueDateTime": ["dateTime": dueDateTime, "timeZone": "UTC"],
             ]
+            json["dueDateTime"] = dueDateTime.map { ["dateTime": $0, "timeZone": "UTC"] }
             json["createdDateTime"] = createdDateTime
             return json
         }

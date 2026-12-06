@@ -362,6 +362,22 @@ struct TodayStoreTests {
         #expect(store.openTasks.map(\.title) == ["Task 9"])
     }
 
+    @Test("While the panel lists tasks by due date, a new task is due today, even over yesterday's tasks after midnight")
+    func addByDueDate() throws {
+        let folder = TemporaryDirectory()
+        let store = TodayStore(cache: SnapshotStore(directory: folder.url), outbox: Outbox(directory: folder.url), today: fixtureDay)
+        let yesterday = fixtureDay.advanced(by: -1)
+        store.show(sampleSnapshot([sampleTask("open-1")], day: yesterday).labelled(.dueDateFallback))
+        #expect(store.isStale)
+
+        store.add(title: "Task 9")
+
+        let first = try #require(store.openTasks.first)
+        #expect(first.title == "Task 9")
+        #expect(first.dueDay == fixtureDay)
+        #expect(!first.isInMyDay)
+    }
+
     @Test("Once Graph has created it, the row shows the server's ID and list, in its place, and the changes queued on it follow")
     func created() throws {
         let (store, _) = ticking()

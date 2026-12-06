@@ -119,6 +119,26 @@ struct OverlayTests {
         #expect(Overlay([], on: nil).tasks.isEmpty)
     }
 
+    @Test("In a snapshot of tasks by due date, a created task is due today, not in My Day", arguments: [
+        TodaySnapshot.Source.dueDate,
+        .dueDateFallback,
+    ])
+    func createByDueDate(source: TodaySnapshot.Source) throws {
+        let byDueDate = snapshot.labelled(source)
+        let created = operation(.create(localID: "local:1", title: "Task 9"))
+        let today = fixtureDay.advanced(by: 1)
+
+        let first = try #require(Overlay([created], on: byDueDate, today: today).tasks.first)
+
+        #expect(first.id == "local:1")
+        #expect(first.dueDay == today)
+        #expect(!first.isInMyDay)
+        // Without a day given, the snapshot's own.
+        #expect(Overlay([created], on: byDueDate).tasks.first?.dueDay == fixtureDay)
+        // In My Day, none.
+        #expect(Overlay([created], on: snapshot, today: today).tasks.first?.dueDay == nil)
+    }
+
     @Test("A created task can be ticked before the server has it")
     func tickCreated() {
         let overlay = Overlay([
