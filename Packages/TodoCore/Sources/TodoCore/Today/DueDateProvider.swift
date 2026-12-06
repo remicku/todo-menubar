@@ -123,10 +123,11 @@ public actor DueDateProvider: TodayProvider {
         // known (§4.4): the app leaves that list out, as in Mode A.
         let swept = lists.filter { $0.wellKnown != .flaggedEmails }
         // From 2000 to the last instant decision 31 reads as `day`.
-        let found = try await sweep.openTasks(
+        let found = try await sweep.tasks(
             in: swept,
             dueFrom: Self.earliestDueDate,
-            dueTo: DueTaskSweep.window(dueOn: day).to
+            dueTo: DueTaskSweep.window(dueOn: day).to,
+            includingCompleted: false
         )
         let fetchedAt = now()
 

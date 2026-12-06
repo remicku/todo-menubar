@@ -38,7 +38,7 @@ struct DueTaskSweepTests {
         /// Sweeps every list for the tasks due on November 15, 2026.
         func run() async throws -> [TodoTask] {
             let window = DueTaskSweep.window(dueOn: try day(2026, 11, 15))
-            return try await sweep.openTasks(in: lists, dueFrom: window.from, dueTo: window.to)
+            return try await sweep.tasks(in: lists, dueFrom: window.from, dueTo: window.to, includingCompleted: true)
         }
     }
 

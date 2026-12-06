@@ -1,6 +1,6 @@
 import Foundation
 
-/// Asks Graph for the open tasks due in a window, one request per list, two
+/// Asks Graph for the tasks due in a window, one request per list, two
 /// lists at a time (PLAN.md decision 29, §4.4).
 ///
 /// The My Day feed leaves out the tasks that are only due today (S10), and
@@ -33,14 +33,17 @@ struct DueTaskSweep: Sendable {
         return (from, to)
     }
 
-    /// The open tasks of `lists` whose due date falls in the window, list
-    /// after list in the order of `lists`, each list's tasks in Graph's order.
+    /// The tasks of `lists` whose due date falls in the window, list after
+    /// list in the order of `lists`, each list's tasks in Graph's order.
+    /// Open ones only, or completed ones too (`includingCompleted`): My Day
+    /// keeps a task due today once it is ticked (S10), while the official
+    /// source, whose window goes back years, wants the open ones.
     ///
     /// - Throws: the first error of any list. The requests still out are
     ///   cancelled and no other list is asked: the whole sweep failed, and
     ///   its caller keeps its last result (§4.4). A 429 on one list fails
     ///   the sweep like any other error (journal, step 3.2).
-    func openTasks(in lists: [TaskList], dueFrom: Date, dueTo: Date) async throws -> [TodoTask] {
+    func tasks(in lists: [TaskList], dueFrom: Date, dueTo: Date, includingCompleted: Bool) async throws -> [TodoTask] {
         let graph = graph
         return try await withThrowingTaskGroup(of: (index: Int, tasks: [TodoTask]).self) { group in
             // Answers come back in any order; each lands in its list's place.
@@ -53,7 +56,10 @@ struct DueTaskSweep: Sendable {
                 let index = nextIndex
                 let listID = lists[index].id
                 group.addTask {
-                    (index, try await graph.openTasks(listID: listID, dueFrom: dueFrom, dueTo: dueTo))
+                    let tasks = includingCompleted
+                        ? try await graph.tasks(listID: listID, dueFrom: dueFrom, dueTo: dueTo)
+                        : try await graph.openTasks(listID: listID, dueFrom: dueFrom, dueTo: dueTo)
+                    return (index, tasks)
                 }
                 nextIndex += 1
             }

@@ -48,17 +48,18 @@ public struct GraphAPI: Sendable {
     ///     not that day's UTC midnights: see `DueTaskSweep.window(dueOn:)`.
     ///   - dueTo: the latest `dueDateTime` wanted.
     public func openTasks(listID: String, dueFrom: Date, dueTo: Date) async throws -> [TodoTask] {
-        let filter = "status ne 'completed'"
-            + " and dueDateTime/dateTime ge '\(Self.filterText(dueFrom))'"
-            + " and dueDateTime/dateTime le '\(Self.filterText(dueTo))'"
-        let url = Self.baseURL
-            .appending(path: "me/todo/lists")
-            .appending(idSegment: listID)
-            .appending(path: "tasks")
-            .appending(queryItems: [URLQueryItem(name: "$filter", value: filter)])
-        let tasks: [GraphTask] = try await collection(at: url)
-        // Graph's tasks do not name their list: the request does.
-        return tasks.map { TodoTask(graph: $0, listID: listID) }
+        try await tasks(listID: listID, filter: "status ne 'completed' and " + Self.dueFilter(from: dueFrom, to: dueTo))
+    }
+
+    /// The tasks of the list `listID`, open and completed, whose due date
+    /// falls between `dueFrom` and `dueTo`, both included, all pages read.
+    ///
+    /// The due-today sweep of My Day asks this: the official apps keep a
+    /// task due today among My Day's completed tasks once it is ticked
+    /// (S10). The filter on the due date alone is one M0 checked (G11); its
+    /// lower bound keeps out the tasks without a due date.
+    public func tasks(listID: String, dueFrom: Date, dueTo: Date) async throws -> [TodoTask] {
+        try await tasks(listID: listID, filter: Self.dueFilter(from: dueFrom, to: dueTo))
     }
 
     /// Every open task of the list `listID`, all pages read: the filter on
@@ -69,13 +70,25 @@ public struct GraphAPI: Sendable {
     /// creates another (§4.6). A list can hold many open tasks; that case is
     /// rare.
     public func openTasks(listID: String) async throws -> [TodoTask] {
+        try await tasks(listID: listID, filter: "status ne 'completed'")
+    }
+
+    /// The tasks of the list `listID` that `filter` keeps, all pages read.
+    private func tasks(listID: String, filter: String) async throws -> [TodoTask] {
         let url = Self.baseURL
             .appending(path: "me/todo/lists")
             .appending(idSegment: listID)
             .appending(path: "tasks")
-            .appending(queryItems: [URLQueryItem(name: "$filter", value: "status ne 'completed'")])
+            .appending(queryItems: [URLQueryItem(name: "$filter", value: filter)])
         let tasks: [GraphTask] = try await collection(at: url)
+        // Graph's tasks do not name their list: the request does.
         return tasks.map { TodoTask(graph: $0, listID: listID) }
+    }
+
+    /// The due dates from `from` to `to`, both included, as M0 wrote the
+    /// filter (G11).
+    private static func dueFilter(from: Date, to: Date) -> String {
+        "dueDateTime/dateTime ge '\(filterText(from))' and dueDateTime/dateTime le '\(filterText(to))'"
     }
 
     /// Ticks or unticks the task `taskID` of the list `listID`:
