@@ -1342,12 +1342,7 @@ struct SyncEngineTests {
         #expect(!row.isInMyDay)
         #expect(await eventually { harness.writer.dueDays.count == 1 })
         #expect(harness.writer.creates == ["Task 9"])
-        #expect(harness.writer.dueDays == [.init(
-            day: Harness.today,
-            timeZone: Harness.paris.timeZone,
-            taskID: "server-1",
-            listID: Self.defaultList
-        )])
+        #expect(harness.writer.dueDays == [.init(day: Harness.today, taskID: "server-1", listID: Self.defaultList)])
         #expect(await harness.myDay.writes.isEmpty)
         #expect(await eventually { harness.store.settled.count == 1 })
     }

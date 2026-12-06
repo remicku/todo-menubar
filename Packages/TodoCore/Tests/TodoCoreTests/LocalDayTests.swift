@@ -146,22 +146,6 @@ struct LocalDayTests {
         }
     }
 
-    @Test("The start of a day is local midnight, or the first hour where summer time skips midnight", arguments: [
-        ("Europe/Paris", 2026, 11, 15, "2026-11-14T23:00:00Z"),
-        // Summer time: what Graph returned for June 25 in Paris (G12).
-        ("Europe/Paris", 2023, 6, 25, "2023-06-24T22:00:00Z"),
-        ("America/New_York", 2026, 11, 15, "2026-11-15T05:00:00Z"),
-        // Summer time starts at midnight there: the day starts at 01:00.
-        ("America/Santiago", 2026, 9, 6, "2026-09-06T04:00:00Z"),
-        // Far east, noon in UTC is already the next day.
-        ("Pacific/Auckland", 2026, 11, 15, "2026-11-14T11:00:00Z"),
-        ("UTC", 2026, 11, 15, "2026-11-15T00:00:00Z"),
-    ])
-    func start(zone: String, year: Int, month: Int, dayOfMonth: Int, expected: String) throws {
-        let timeZone = try #require(TimeZone(identifier: zone))
-        #expect(try day(year, month, dayOfMonth).start(in: timeZone) == (try instant(expected)))
-    }
-
     @Test("A date read from an API gives the same day as now would, or none outside years 1 to 9999")
     func validating() throws {
         let paris = try calendar("Europe/Paris")

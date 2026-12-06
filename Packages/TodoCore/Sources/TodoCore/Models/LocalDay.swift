@@ -87,16 +87,6 @@ public struct LocalDay: Hashable, Sendable {
         return date
     }
 
-    /// The first instant of this day in `timeZone`: midnight, or the hour a
-    /// change to summer time starts the day with where it skips midnight
-    /// (Santiago, in September). How the To Do apps write a due date before
-    /// Graph converts it to UTC (G12).
-    func start(in timeZone: TimeZone) -> Date {
-        var gregorian = Calendar(identifier: .gregorian)
-        gregorian.timeZone = timeZone
-        return gregorian.startOfDay(for: noon(in: timeZone))
-    }
-
     // MARK: Helpers
 
     /// Day arithmetic runs in UTC, where every day lasts exactly 24 hours.

@@ -114,26 +114,30 @@ public struct GraphAPI: Sendable {
 
     /// Gives the task `taskID` of the list `listID` the due date `day`:
     /// `PATCH /me/todo/lists/{listId}/tasks/{taskId}` with `{"dueDateTime":
-    /// {"dateTime": "2026-11-14T23:00:00", "timeZone": "UTC"}}`, for November
-    /// 15 in Paris.
+    /// {"dateTime": "2026-11-15T12:00:00", "timeZone": "UTC"}}` for November 15.
+    /// The official fallback puts a task added in the panel among today's
+    /// tasks this way, where My Day cannot be reached (§4.4, step 6.2).
     ///
-    /// The value is the first instant of `day` in `timeZone`, written in UTC:
-    /// what Graph returns for a due date set in the To Do apps (G12), and
-    /// what the app reads back as `day` (decision 31). The official fallback
-    /// puts a task added in the panel among today's tasks this way, where
-    /// My Day cannot be reached (§4.4, step 6.2).
+    /// A due date is a calendar day, and Graph keeps the date it is given
+    /// rather than an instant (G18): the start of November 15 in Paris
+    /// written in UTC, `2026-11-14T23:00:00`, the shape Graph *returns* for
+    /// that day (G12), was saved as November 14. Noon in UTC is the day
+    /// whether Graph keeps the date as written or reads it in any zone from
+    /// UTC−11 to UTC+11, so the Mac's own zone does not matter. Graph then
+    /// returns it as local midnight, which the app reads back as `day`
+    /// (decision 31).
     ///
     /// Only the due date is sent. Setting a value makes the request safe to
     /// send again; Graph's answer, the whole task, is not read.
     ///
     /// - Throws: `APIError.status(404)` when the task no longer exists.
-    public func setDueDay(_ day: LocalDay, timeZone: TimeZone, taskID: String, listID: String) async throws {
+    public func setDueDay(_ day: LocalDay, taskID: String, listID: String) async throws {
         let url = Self.baseURL
             .appending(path: "me/todo/lists")
             .appending(idSegment: listID)
             .appending(path: "tasks")
             .appending(idSegment: taskID)
-        let dueDateTime = ["dateTime": Self.dateTimeText(day.start(in: timeZone)), "timeZone": "UTC"]
+        let dueDateTime = ["dateTime": Self.dateTimeText(day.noon(in: .gmt)), "timeZone": "UTC"]
         let body = try JSONEncoder().encode(["dueDateTime": dueDateTime])
         _ = try await client.send(
             HTTPRequest(
@@ -188,7 +192,7 @@ public struct GraphAPI: Sendable {
     }
 
     /// An instant as the `dateTime` of Graph's `dateTimeTimeZone`, in UTC and
-    /// without a zone, which the object names apart: `2026-11-14T23:00:00`.
+    /// without a zone, which the object names apart: `2026-11-15T12:00:00`.
     private static func dateTimeText(_ date: Date) -> String {
         date.formatted(
             Date.ISO8601FormatStyle(timeZone: .gmt)
