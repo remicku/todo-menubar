@@ -1275,3 +1275,23 @@ The owner checked by hand: back in "My Day (To Do)", the task created due today 
 **Open points.**
 
 - A task due today and ticked on an earlier day: compare with the phone the day it happens.
+
+## 2026-12-06 — A refresh ends once its state is shown (Claude Code, Claude Opus 5.5)
+
+**Context.** Run many more times than the 30 runs in a row of step 3.6, the engine tests failed about once in 40 to 80 runs, always on the indicator right after a refresh: `.syncing` where the refresh had left `.synced` or `.failing`. The race had been there since step 3.6. The owner asked for the fix as a commit of its own.
+
+**Cause.** At its end, `SyncEngine.perform` set `current` to `nil`, set the next timer, then handed the indicator's state to the main actor (`publishStatus()`): an `await`, during which the actor runs other work. `settled()`, which the tests use to wait for the end of a refresh, could return in between, `current` already `nil` and the store still at `.syncing`. `refresh(reason:)` waits for the refresh's own task, which ends after the publication, so its callers were not concerned; in the app, the indicator only came a few milliseconds late.
+
+**Done.** A refresh now publishes its state, then clears `current`, then sets the timer of the next one: it is over only once what it changed is on screen. `recordFailure` returns the delay of the next try instead of setting the timer itself.
+
+Verified: `SyncEngineTests` 300 times in a row without a failure, where about four to seven were expected before; `make build`, `make test` (387 tests), `make check`.
+
+**Choices.** A request that comes during the publication now joins the refresh that ends, instead of starting a new one: it gets the tasks read a moment before. One that needs a fresh read (a write, a new day, the panel opening during a refresh that did not know it) still gets one more refresh after it (§4.5). Set after the publication, the timer can no longer fire into the refresh that ends and join it.
+
+**Considered and rejected.**
+
+- *Fixing the tests instead* (a pause, polling the store until it changes, running a failed test again, or turning it off): the engine would still call a refresh over before its state is shown, and the tests have no real sleeps.
+
+**Open points.**
+
+- No test brings the race about on demand: it depends on the order in which the system runs the tasks. The 300 runs are the evidence.
