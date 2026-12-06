@@ -24,16 +24,18 @@ struct DueDateProviderTests {
         let clock = TestClock(start)
         let provider: DueDateProvider
 
-        /// - Parameter tasks: what Graph holds in each list. It ignores the
-        ///   request's filter: the provider's own check keeps the right ones.
-        init(tasks: [String: [FakeGraph.TaskEntry]]) {
+        /// - Parameters:
+        ///   - tasks: what Graph holds in each list. It ignores the request's
+        ///     filter: the provider's own check keeps the right ones.
+        ///   - snapshot: what the last session saved.
+        init(tasks: [String: [FakeGraph.TaskEntry]], remembering snapshot: TodaySnapshot? = nil) {
             let graph = FakeGraph(lists: Self.lists, tasks: tasks)
             self.graph = graph
             http = FakeHTTPClient(responder: { try graph.answer($0) })
             let oauth = OAuthClient(configuration: OAuthClientTests.configuration, http: http)
             let api = AuthorizedClient(http: http, tokens: AccessTokenProvider(client: oauth, store: TestTokenStore()))
             let clock = clock
-            provider = DueDateProvider(graph: GraphAPI(client: api), now: { clock.now() })
+            provider = DueDateProvider(graph: GraphAPI(client: api), remembering: snapshot, now: { clock.now() })
         }
 
         /// Every snapshot of one refresh: one, the provider has no slow part.
@@ -238,6 +240,54 @@ struct DueDateProviderTests {
 
         #expect(snapshot.day == Harness.tomorrow)
         #expect(snapshot.tasks.map(\.id) == ["fake-id-0101"])
+    }
+
+    @Test("After a quit, the tasks ticked today on this Mac are still listed as completed", arguments: [
+        TodaySnapshot.Source.dueDate,
+        .dueDateFallback,
+    ])
+    func rememberedAfterQuit(source: TodaySnapshot.Source) async throws {
+        // What the last session saved: one open task, one ticked in the panel.
+        let saved = try await Harness(tasks: ["fake-id-0002": [Self.task("fake-id-0100"), Self.task("fake-id-0101")]])
+            .refreshed()
+        let ticked = try #require(saved.tasks.last.map { task in
+            TodoTask(
+                id: task.id, listID: task.listID, title: task.title, isCompleted: true, importance: task.importance,
+                dueDay: task.dueDay, reminderDate: nil, isReminderOn: false, createdAt: task.createdAt,
+                myDayOrder: nil, isRecurring: false, isInMyDay: false
+            )
+        })
+        let snapshot = TodaySnapshot(
+            day: Harness.today, tasks: [saved.tasks[0], ticked], lists: saved.lists, source: source,
+            fetchedAt: Harness.start.addingTimeInterval(-60)
+        )
+        // The relaunch: Graph lists the open task only.
+        let harness = Harness(tasks: ["fake-id-0002": [Self.task(saved.tasks[0].id)]], remembering: snapshot)
+
+        let refreshed = try await harness.refreshed()
+
+        #expect(refreshed.tasks.map(\.id) == [saved.tasks[0].id, ticked.id])
+        #expect(refreshed.tasks.map(\.isCompleted) == [false, true])
+        // The next day, forgotten.
+        harness.wait(16 * 60 * 60)
+        #expect(try await harness.refreshed(Harness.tomorrow).tasks.map(\.id) == [saved.tasks[0].id])
+    }
+
+    @Test("After a quit, a task unticked on the phone meanwhile is open; a snapshot of My Day teaches nothing")
+    func rememberedButUnticked() async throws {
+        let saved = TodaySnapshot(
+            day: Harness.today,
+            tasks: [sampleTask("fake-id-0100", completed: true), sampleTask("fake-id-0102", completed: true)],
+            lists: [], source: .dueDate, fetchedAt: Harness.start.addingTimeInterval(-60)
+        )
+        // The phone unticked fake-id-0100: Graph has it open.
+        let unticked = Harness(tasks: ["fake-id-0002": [Self.task("fake-id-0100")]], remembering: saved)
+        let snapshot = try await unticked.refreshed()
+        #expect(snapshot.tasks.map(\.id) == ["fake-id-0100", "fake-id-0102"])
+        #expect(snapshot.tasks.map(\.isCompleted) == [false, true])
+
+        let fromMyDay = Harness(tasks: [:], remembering: saved.labelled(.myDay))
+        #expect(try await fromMyDay.refreshed().tasks.isEmpty)
     }
 
     // MARK: Failures
