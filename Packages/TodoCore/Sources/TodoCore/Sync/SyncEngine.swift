@@ -471,20 +471,29 @@ public actor SyncEngine {
         let outcome = await read(day, forPanel: forPanel, run: id, session: session)
         guard session == self.session else { return }
         isRefreshing = false
-        if current?.id == id {
-            current = nil
-        }
+        let nextTry: Duration?
         switch outcome {
         case .delivered:
-            scheduleTimer(after: pollInterval)
+            nextTry = pollInterval
         case .failed(let error):
-            recordFailure(error)
+            nextTry = recordFailure(error)
         case .nothing:
             // Signed out on the main actor (`stop()` follows), or a stream
             // that broke its promise: poll as usual either way.
-            scheduleTimer(after: pollInterval)
+            nextTry = pollInterval
         }
         await publishStatus()
+        guard session == self.session else { return }
+        // Only now is this refresh over, its state on screen: whoever waits
+        // for it (`settled()`) sees the indicator as it ended. The timer
+        // comes after, so that it can never fire into a refresh that is
+        // ending and join it, instead of starting the next one.
+        if current?.id == id {
+            current = nil
+        }
+        if let nextTry {
+            scheduleTimer(after: nextTry)
+        }
     }
 
     /// Reads today's tasks from the source of the moment and shows each
@@ -604,15 +613,19 @@ public actor SyncEngine {
         sendWrites()
     }
 
-    private func recordFailure(_ error: any Error) {
+    /// Notes what a failed refresh means for the indicator and the next
+    /// try, and returns when that try comes: `nil` when only an event tries
+    /// again (a sign-in is needed).
+    private func recordFailure(_ error: any Error) -> Duration? {
         let kind = RetryPolicy.classify(error)
         switch kind {
         case .cancelled:
             // Abandoned work, not a failure: poll as usual.
-            scheduleTimer(after: pollInterval)
+            return pollInterval
         case .auth:
             signInRequired = true
             Self.logger.notice("refresh refused, sign-in required: \(AccessCheck.summary(of: error), privacy: .public)")
+            return nil
         case .transient, .structural:
             failures += 1
             let delay = RetryPolicy.delay(after: kind, failures: failures) ?? RetryPolicy.backoff(afterFailures: failures)
@@ -622,8 +635,8 @@ public actor SyncEngine {
                 holdUntil = nil
             }
             lastFailure = (RetryPolicy.isOffline(error), now().addingTimeInterval(delay / .seconds(1)))
-            scheduleTimer(after: delay)
             Self.logger.error("refresh failed (\(self.failures, privacy: .public) in a row): \(AccessCheck.summary(of: error), privacy: .public)")
+            return delay
         }
     }
 
