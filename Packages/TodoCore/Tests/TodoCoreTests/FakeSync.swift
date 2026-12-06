@@ -291,10 +291,9 @@ final class FakeTaskWriter: TaskWriter {
         let since: Date
     }
 
-    /// One call to `setDueDay(_:timeZone:taskID:listID:)`.
+    /// One call to `setDueDay(_:taskID:listID:)`.
     struct DueDay: Hashable, Sendable {
         let day: LocalDay
-        let timeZone: TimeZone
         let taskID: String
         let listID: String
     }
@@ -381,9 +380,9 @@ final class FakeTaskWriter: TaskWriter {
         try await respond(with: answer)
     }
 
-    func setDueDay(_ day: LocalDay, timeZone: TimeZone, taskID: String, listID: String) async throws {
+    func setDueDay(_ day: LocalDay, taskID: String, listID: String) async throws {
         let answer = state.withLock { (state: inout State) -> Answer in
-            state.dueDays.append(DueDay(day: day, timeZone: timeZone, taskID: taskID, listID: listID))
+            state.dueDays.append(DueDay(day: day, taskID: taskID, listID: listID))
             return state.script.isEmpty ? .ok : state.script.removeFirst()
         }
         try await respond(with: answer)

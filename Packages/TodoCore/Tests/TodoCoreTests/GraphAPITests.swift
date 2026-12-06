@@ -1,7 +1,6 @@
 import Foundation
 import Testing
-// `@testable` reaches `DateTimeTimeZone`, to read a written due date back.
-@testable import TodoCore
+import TodoCore
 
 @Suite("Graph API")
 struct GraphAPITests {
@@ -189,31 +188,31 @@ struct GraphAPITests {
 
     // MARK: Due date
 
-    @Test("A due date is a PATCH of dueDateTime: the start of the day where the Mac is, written in UTC", arguments: [
-        ("Europe/Paris", "2026-11-14T23:00:00"),
-        ("America/New_York", "2026-11-15T05:00:00"),
-    ])
-    func setDueDay(zone: String, dateTime: String) async throws {
+    @Test("A due date is a PATCH of dueDateTime: noon of the day in UTC, the same day whichever way Graph reads it")
+    func setDueDay() async throws {
         let harness = Harness([try tokenAnswer(), try .json(200, ["id": "fake-id-0036=="])])
 
-        try await harness.graph.setDueDay(
-            try day(2026, 11, 15),
-            timeZone: try #require(TimeZone(identifier: zone)),
-            taskID: "fake-id-0036==",
-            listID: "fake-id-0001=="
-        )
+        try await harness.graph.setDueDay(try day(2026, 11, 15), taskID: "fake-id-0036==", listID: "fake-id-0001==")
 
         let request = try #require(await harness.graphRequests().first)
         #expect(request.method == .patch)
         #expect(request.url.path(percentEncoded: true) == "/v1.0/me/todo/lists/fake-id-0001%3D%3D/tasks/fake-id-0036%3D%3D")
         #expect(request.headers["Authorization"] == "Bearer fake-access-token")
         #expect(request.headers["Content-Type"] == "application/json")
-        // The due date, and nothing else, in the shape Graph returns it (G12).
+        // The due date, and nothing else. Not the start of the day in UTC,
+        // `2026-11-14T23:00:00` for Paris: Graph kept its date, the day
+        // before (G18).
         let body = try JSONSerialization.jsonObject(with: try #require(request.body)) as? [String: [String: String]]
-        #expect(body == ["dueDateTime": ["dateTime": dateTime, "timeZone": "UTC"]])
-        // Read back with the app's own rule, it is that day (decision 31).
-        let written = DateTimeTimeZone(text: dateTime, timeZone: "UTC")
-        #expect(written.dayOfMidnight == (try day(2026, 11, 15)))
+        #expect(body == ["dueDateTime": ["dateTime": "2026-11-15T12:00:00", "timeZone": "UTC"]])
+        // The date as written, and the date of that instant from UTC−11 to
+        // UTC+11, are all November 15.
+        let noon = try instant("2026-11-15T12:00:00Z")
+        for hours in [-11, 0, 11] {
+            let zone = try #require(TimeZone(secondsFromGMT: hours * 3600))
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = zone
+            #expect(LocalDay(date: noon, calendar: calendar) == (try day(2026, 11, 15)), "UTC\(hours)")
+        }
     }
 
     // MARK: Create

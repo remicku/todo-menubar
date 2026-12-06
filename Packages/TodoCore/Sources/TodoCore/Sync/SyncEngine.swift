@@ -816,12 +816,7 @@ public actor SyncEngine {
         let store = store
         let shown = await MainActor.run { store.snapshot?.source }
         guard shown?.isMyDay ?? !readsOfficialSource else {
-            try await writer.setDueDay(
-                currentDay(),
-                timeZone: calendar.timeZone,
-                taskID: address.taskID,
-                listID: address.listID
-            )
+            try await writer.setDueDay(currentDay(), taskID: address.taskID, listID: address.listID)
             return
         }
         try await addToMyDay(address)

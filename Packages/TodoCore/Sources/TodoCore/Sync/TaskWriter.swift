@@ -15,13 +15,12 @@ public protocol TaskWriter: Sendable {
     ///   means. `APIError.status(404)`: the task no longer exists.
     func setCompleted(_ isCompleted: Bool, taskID: String, listID: String) async throws
 
-    /// Gives the task the due date `day`, as the To Do apps write it in
-    /// `timeZone`: the second step of a create while the panel lists tasks
-    /// by due date instead of My Day (§4.4, step 6.2).
+    /// Gives the task the due date `day`: the second step of a create while
+    /// the panel lists tasks by due date instead of My Day (§4.4, step 6.2).
     ///
     /// - Throws: what `AuthorizedClient` throws. `APIError.status(404)`: the
     ///   task no longer exists.
-    func setDueDay(_ day: LocalDay, timeZone: TimeZone, taskID: String, listID: String) async throws
+    func setDueDay(_ day: LocalDay, taskID: String, listID: String) async throws
 
     /// Creates an open task titled `title` in the default list (§4.6), and
     /// returns where it is.
