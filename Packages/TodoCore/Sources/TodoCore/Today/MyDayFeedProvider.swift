@@ -14,7 +14,9 @@ import os
 /// 3. **A first snapshot**: the feed, plus the tasks due today from the last
 ///    sweep of the same day, in the order of the official apps.
 /// 4. **The sweep for tasks due today**, when it is due: every list but the
-///    flagged emails, two at a time (`DueTaskSweep`), a few seconds. It runs
+///    flagged emails, two at a time (`DueTaskSweep`), a few seconds. Open
+///    and completed tasks: the official apps keep a task due today among My
+///    Day's completed tasks once it is ticked (S10). It runs
 ///    every five minutes, and when the panel opens unless the last try is
 ///    less than a minute old. If it succeeds, **a second snapshot** follows;
 ///    if it fails, the last result stays, and the next try comes a minute
@@ -59,8 +61,9 @@ public actor MyDayFeedProvider: TodayProvider {
     /// six-hour read like everything else.
     private var listIDsMissingAfterRead: Set<String> = []
 
-    /// The last successful sweep: the open tasks due on `day`, the ones in My
-    /// Day included (they are dropped when the snapshot is made).
+    /// The last successful sweep: the tasks due on `day`, open and completed,
+    /// the ones in My Day included (they are dropped when the snapshot is
+    /// made).
     private var lastSweep: (day: LocalDay, tasks: [TodoTask], at: Date)?
     /// When the last sweep started, whatever came of it.
     private var lastSweepStart: (day: LocalDay, at: Date)?
@@ -110,9 +113,8 @@ public actor MyDayFeedProvider: TodayProvider {
     /// A write of the app changed the task `taskID`: the tasks due today
     /// kept from the last sweep show the change until the next sweep, which
     /// reads them again (§4.4). A task due today that is ticked thus moves
-    /// to the completed ones, then leaves with the next sweep, which keeps
-    /// open tasks only. Tasks of My Day need nothing: the feed is read at
-    /// every refresh.
+    /// to the completed ones at once, where the next sweep finds it too.
+    /// Tasks of My Day need nothing: the feed is read at every refresh.
     public func apply(_ update: TaskUpdate, toTask taskID: String) {
         guard includesDueTasks else { return }
         updates[taskID] = (update, now())
@@ -245,9 +247,9 @@ public actor MyDayFeedProvider: TodayProvider {
         return panelOpened || !isRecent(lastSweep.at, within: Self.sweepInterval)
     }
 
-    /// The open tasks due on `day`, with the writes confirmed since the sweep
-    /// started applied over them; `nil` when the sweep failed or the setting
-    /// was turned off meanwhile.
+    /// The tasks due on `day`, open and completed, with the writes confirmed
+    /// since the sweep started applied over them; `nil` when the sweep
+    /// failed or the setting was turned off meanwhile.
     private func sweepDueTasks(on day: LocalDay) async -> [TodoTask]? {
         let start = now()
         lastSweepStart = (day, start)
@@ -256,12 +258,12 @@ public actor MyDayFeedProvider: TodayProvider {
         // known (§4.4): the app leaves that list out.
         let swept = lists.filter { $0.wellKnown != .flaggedEmails }
         do {
-            let found = try await sweep.openTasks(in: swept, dueFrom: window.from, dueTo: window.to)
+            let found = try await sweep.tasks(in: swept, dueFrom: window.from, dueTo: window.to, includingCompleted: true)
             guard includesDueTasks else { return nil }
             // The server's filter already did this. Checked again so that
             // the panel follows the app's own reading of a due day (decision
             // 31), whatever the filter does at the edges of the window.
-            let due = found.filter { !$0.isCompleted && $0.dueDay == day }
+            let due = found.filter { $0.dueDay == day }
             lastSweep = (day, due, now())
             // This sweep saw the writes confirmed before it started. A write
             // confirmed while it ran may have come too late for its list.

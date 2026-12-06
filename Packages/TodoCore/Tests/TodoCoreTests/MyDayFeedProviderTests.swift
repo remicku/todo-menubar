@@ -260,7 +260,7 @@ struct MyDayFeedProviderTests {
         #expect(inBoth.first?.myDayOrder != nil)
     }
 
-    @Test("Only open tasks due on the day are added, whatever Graph's filter let through")
+    @Test("Tasks due on the day are added, open and completed, whatever Graph's filter let through")
     func dueDayChecked() async throws {
         let harness = try Harness(tasks: ["fake-id-0002": [
             FakeGraph.TaskEntry(id: "fake-id-0100"),
@@ -273,7 +273,12 @@ struct MyDayFeedProviderTests {
 
         let snapshot = try await harness.refreshed()
 
-        #expect(snapshot.tasks.filter { $0.listID == "fake-id-0002" }.map(\.id) == ["fake-id-0100"])
+        // The completed one among the completed tasks, as the official apps
+        // keep a task due today in My Day once ticked (S10).
+        let due = snapshot.tasks.filter { $0.listID == "fake-id-0002" }
+        #expect(due.map(\.id) == ["fake-id-0100", "fake-id-0103"])
+        #expect(due.map(\.isCompleted) == [false, true])
+        #expect(snapshot.tasks.last?.id == "fake-id-0103")
     }
 
     @Test("Every list but the flagged emails is swept once")
@@ -300,7 +305,8 @@ struct MyDayFeedProviderTests {
         let query = URLComponents(url: request.url, resolvingAgainstBaseURL: false)?.queryItems
         #expect(query == [URLQueryItem(
             name: "$filter",
-            value: "status ne 'completed' and dueDateTime/dateTime ge '2026-11-14T12:00:00Z'"
+            // Open and completed: no condition on the status.
+            value: "dueDateTime/dateTime ge '2026-11-14T12:00:00Z'"
                 + " and dueDateTime/dateTime le '2026-11-15T11:59:59Z'"
         )])
     }
@@ -443,7 +449,7 @@ struct MyDayFeedProviderTests {
 
     // MARK: The app's writes
 
-    @Test("A task due today ticked in the panel shows ticked until the next sweep, which leaves it out")
+    @Test("A task due today ticked in the panel shows ticked at once, and stays so after the next sweep")
     func dueTaskTicked() async throws {
         let harness = try Harness(tasks: ["fake-id-0002": [FakeGraph.TaskEntry(id: "fake-id-0100")]])
         #expect(try await harness.refreshed().tasks.first { $0.id == "fake-id-0100" }?.isCompleted == false)
@@ -467,11 +473,14 @@ struct MyDayFeedProviderTests {
         harness.graph.change { $0.tasks["fake-id-0002"]?[0].status = "notStarted" }
         #expect(try await harness.refreshed().tasks.first { $0.id == "fake-id-0100" }?.isCompleted == false)
 
-        // Ticked, then the next sweep: it keeps open tasks only (§4.4).
+        // Ticked, then the next sweep: Graph has it completed, and it stays
+        // among the completed ones (S10).
         await harness.provider.apply(.setCompleted(true), toTask: "fake-id-0100")
         harness.graph.change { $0.tasks["fake-id-0002"]?[0].status = "completed" }
         harness.wait(5 * 60)
-        #expect(try await harness.refreshed().tasks.contains { $0.id == "fake-id-0100" } == false)
+        let swept = try await harness.refreshed()
+        #expect(swept.tasks.first { $0.id == "fake-id-0100" }?.isCompleted == true)
+        #expect(swept.tasks.last?.id == "fake-id-0100")
     }
 
     @Test("A task due today deleted elsewhere leaves at once")
