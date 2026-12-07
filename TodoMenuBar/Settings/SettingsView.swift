@@ -8,8 +8,7 @@ import TodoCore
 /// Step 1.4 laid it out with inert controls; each came to life in its own
 /// step: the account in 2.4, the shortcut in 5.1, the source of today's
 /// tasks in 6.2, the other display settings, Refresh and the last sync in
-/// 6.3. "Open at login" is still bound to a constant (`.constant(false)`),
-/// so a click leaves it as it is, until step 6.4.
+/// 6.3, "Open at login" in 6.4.
 struct SettingsView: View {
     /// What the controls change, saved for the next launch. `nil` only in
     /// a preview.
@@ -60,7 +59,7 @@ struct SettingsView: View {
             }
 
             Section("General") {
-                Toggle("Open at login", isOn: .constant(false))
+                LoginItemRows()
 
                 LabeledContent {
                     // The sync engine reads at once (`AppEnvironment`), and
@@ -110,6 +109,61 @@ struct SettingsView: View {
 
     /// Stands for a value that does not exist yet. Not a word, so not translated.
     private static let noValue = "—"
+}
+
+/// "Open at login" (PLAN.md §3.3, step 6.4): a switch that shows what macOS
+/// says (`LoginItem`), greyed with the reason under it when this copy of the
+/// app cannot change it.
+private struct LoginItemRows: View {
+    /// Read from macOS, never saved by the app: at each opening of the
+    /// window, after each switch, and each time the app comes back to the
+    /// front, since the person may have changed it in System Settings
+    /// meanwhile.
+    @State private var state = LoginItem.state
+
+    var body: some View {
+        Toggle(isOn: isOn) {
+            Text("Open at login", comment: "Settings switch: open the app each time the person logs in to the Mac.")
+            // A second text in the label of a control in a grouped form is
+            // drawn under the first, smaller and grey, as in System Settings.
+            if !LoginItem.isInApplicationsFolder {
+                Text("Available only to the copy in the Applications folder.", comment: "Under the greyed \"Open at login\" switch, when the app runs from somewhere else, such as a developer's build folder. Applications is the name of the Mac's folder of apps, as the Finder writes it in this language.")
+            } else if state == .blockedInSystemSettings {
+                Text("Switched off in System Settings.", comment: "Under the greyed \"Open at login\" switch, when the person turned the app off in System Settings, the only place it can be turned on again. System Settings is the name of the Mac's settings app, as macOS writes it in this language.")
+            }
+        }
+        // Outside /Applications nothing may change; blocked, only System
+        // Settings can change it (`register()` would fail).
+        .disabled(!LoginItem.isInApplicationsFolder || state == .blockedInSystemSettings)
+        .task {
+            state = LoginItem.state
+            // The person comes back from System Settings: the app becomes
+            // the active one again.
+            for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
+                state = LoginItem.state
+            }
+        }
+
+        if LoginItem.isInApplicationsFolder, state == .blockedInSystemSettings {
+            Button {
+                LoginItem.openSystemSettings()
+            } label: {
+                Text("Open System Settings", comment: "Button that opens System Settings on Login Items, where the person can allow the app to open at login again. System Settings is the name of the Mac's settings app, as macOS writes it in this language.")
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+
+    /// On when macOS opens the app at login. A switch asks macOS, then
+    /// shows what it kept: a refusal brings the switch back.
+    private var isOn: Binding<Bool> {
+        Binding {
+            state == .on
+        } set: { enabled in
+            LoginItem.setEnabled(enabled)
+            state = LoginItem.state
+        }
+    }
 }
 
 #Preview {

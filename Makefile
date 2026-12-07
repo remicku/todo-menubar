@@ -12,7 +12,29 @@ endif
 PROJECT  := TodoMenuBar.xcodeproj
 SCHEME   := TodoMenuBar
 APP_PATH := build/Build/Products/Debug/$(APP_NAME).app
-PLIST    := $(APP_PATH)/Contents/Info.plist
+# The Release build, and where `make install` puts it.
+RELEASE_APP_PATH := build/Build/Products/Release/$(APP_NAME).app
+INSTALL_PATH     := /Applications/$(APP_NAME).app
+
+# The copy `make check-signing` looks at: the Debug build, unless the command
+# names another (`make check-signing SIGNED_APP=/Applications/….app`).
+SIGNED_APP ?= $(APP_PATH)
+
+# One build command for Debug and Release; the configuration comes after it.
+XCODEBUILD := xcodebuild -project $(PROJECT) -scheme $(SCHEME) \
+  -destination 'platform=macOS' -derivedDataPath build -quiet
+
+# Config/Local.xcconfig holds the client ID and the team ID; without it the app
+# would build but could neither sign in nor be signed with your team, so stop
+# early and say why. Used as the first line of a recipe: `$(REQUIRE_LOCAL_CONFIG)`.
+REQUIRE_LOCAL_CONFIG := @test -f Config/Local.xcconfig || { \
+  echo "Config/Local.xcconfig is missing: copy Config/Local.example.xcconfig to it and fill it in (PLAN.md §4.8)." >&2; \
+  exit 1; }
+
+# Waits up to 5 s for the running copy, Debug or installed, to be gone after
+# `pkill`, so that the next copy does not start beside it.
+QUIT_RUNNING_APP := pkill -x "$(APP_NAME)" || true; \
+  for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -qx "$(APP_NAME)" || break; sleep 0.5; done
 
 # Every user-visible string, English and French (PLAN.md §4.8).
 CATALOG  := TodoMenuBar/Localizable.xcstrings
@@ -22,11 +44,9 @@ CATALOG  := TodoMenuBar/Localizable.xcstrings
 STRINGSDATA := build/Build/Intermediates.noindex/TodoMenuBar.build/Debug/TodoMenuBar.build/Objects-normal/*/*.stringsdata
 
 # These names are commands, not files to build.
-.PHONY: build test run check check-signing
+.PHONY: build test run check check-signing install
 
-# Debug build of the app into ./build. Config/Local.xcconfig holds the client ID
-# and the team ID; without it the app would build but could neither sign in nor
-# be signed with your team, so stop early and say why.
+# Debug build of the app into ./build.
 #
 # Then the string catalog is synced with the code, as Xcode does after each
 # build; xcodebuild does not (PLAN.md P6). A new string in the code appears in
@@ -34,11 +54,8 @@ STRINGSDATA := build/Build/Intermediates.noindex/TodoMenuBar.build/Debug/TodoMen
 # marked stale: `make check` fails on both until the catalog is fixed. The tool
 # leaves the file untouched when nothing changed.
 build:
-	@test -f Config/Local.xcconfig || { \
-	  echo "Config/Local.xcconfig is missing: copy Config/Local.example.xcconfig to it and fill it in (PLAN.md §4.8)." >&2; \
-	  exit 1; }
-	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Debug \
-	  -destination 'platform=macOS' -derivedDataPath build -quiet build
+	$(REQUIRE_LOCAL_CONFIG)
+	$(XCODEBUILD) -configuration Debug build
 	xcrun xcstringstool sync $(CATALOG) --stringsdata $(STRINGSDATA)
 
 # Logic tests of the TodoCore package (PLAN.md §7): no network, no Xcode.
@@ -50,8 +67,7 @@ test:
 # `make run L=fr` (or L=en) forces the UI language without touching the system
 # setting: macOS reads -AppleLanguages from the command line before its defaults.
 run: build
-	@pkill -x "$(APP_NAME)" || true
-	@for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -qx "$(APP_NAME)" || break; sleep 0.5; done
+	@$(QUIT_RUNNING_APP)
 	open "$(APP_PATH)" $(if $(L),--args -AppleLanguages '($(L))')
 
 # Secret and personal-data scan, then the translations. Run it before any commit.
@@ -64,17 +80,28 @@ check:
 	python3 scripts/check_strings.py --self-test
 	python3 scripts/check_strings.py
 
-# What macOS sees of the built app. Fails on the two things that would break the
-# free Personal Team setup: an embedded provisioning profile (it would expire
-# after 7 days, PLAN.md decision 1) and a missing client ID. The client ID is
+# What macOS sees of the built app (the Debug build unless SIGNED_APP names
+# another copy). Fails on the three things that would break the free Personal
+# Team setup: an ad hoc signature (the keychain would ask again at each build,
+# PLAN.md M17), an embedded provisioning profile (it would expire after 7 days,
+# PLAN.md decision 1) and a missing client ID. Only the kind of certificate is
+# printed: its full name holds the Apple account's name, and the client ID is
 # reported as "set" or "empty", never printed.
+check-signing: PLIST = $(SIGNED_APP)/Contents/Info.plist
 check-signing:
-	@test -d "$(APP_PATH)" || { echo "No app at $(APP_PATH): run make build first." >&2; exit 1; }
+	@test -d "$(SIGNED_APP)" || { echo "No app at $(SIGNED_APP): run make build first." >&2; exit 1; }
+	@echo "App:          $(SIGNED_APP)"
 	@echo "Bundle name:  $$(plutil -extract CFBundleName raw -o - "$(PLIST)")"
 	@echo "Bundle ID:    $$(plutil -extract CFBundleIdentifier raw -o - "$(PLIST)")"
+	@cert="$$(codesign -dvv "$(SIGNED_APP)" 2>&1 | sed -n 's/^Authority=\([^:]*\).*/\1/p' | head -n 1)"; \
+	if [ -z "$$cert" ]; then \
+	  echo "FAIL: signed ad hoc (\"Sign to Run Locally\"), not with your team's certificate (PLAN.md §5B B9)." >&2; exit 1; \
+	else \
+	  echo "Certificate:  $$cert"; \
+	fi
 	@echo "Entitlements:"
-	@codesign -d --entitlements - --xml "$(APP_PATH)" 2>/dev/null | plutil -p -
-	@if [ -e "$(APP_PATH)/Contents/embedded.provisionprofile" ]; then \
+	@codesign -d --entitlements - --xml "$(SIGNED_APP)" 2>/dev/null | plutil -p -
+	@if [ -e "$(SIGNED_APP)/Contents/embedded.provisionprofile" ]; then \
 	  echo "FAIL: a provisioning profile is embedded in the app." >&2; exit 1; \
 	else \
 	  echo "Provisioning profile: none"; \
@@ -85,3 +112,25 @@ check-signing:
 	else \
 	  echo "Client ID: set"; \
 	fi
+
+# Release build, installed into /Applications (PLAN.md step 6.4): the copy that
+# "Open at login" opens, and the one to use day to day. Run it again once a
+# year, when the signing certificate is renewed (PLAN.md §5C C3).
+#
+# The Release build is checked before anything is replaced, so a build that
+# would not work never takes the place of one that does. Then the running copy
+# quits, Debug or installed, the old copy goes, and `ditto` copies the bundle as
+# macOS made it (permissions, extended attributes, signature). A plain `cp -R`
+# into an existing folder would merge the two versions; `ditto` merges too,
+# hence the `rm` first. The copy's signature is verified, then it opens.
+# The sign-in, the settings and the cached tasks are kept: they belong to the
+# bundle identifier and the signing certificate, not to this file (PLAN.md M17).
+install:
+	$(REQUIRE_LOCAL_CONFIG)
+	$(XCODEBUILD) -configuration Release build
+	@$(MAKE) --no-print-directory check-signing SIGNED_APP="$(RELEASE_APP_PATH)"
+	@$(QUIT_RUNNING_APP)
+	rm -rf "$(INSTALL_PATH)"
+	ditto "$(RELEASE_APP_PATH)" "$(INSTALL_PATH)"
+	codesign --verify --strict "$(INSTALL_PATH)"
+	open "$(INSTALL_PATH)"
