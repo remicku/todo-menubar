@@ -153,6 +153,17 @@
         }
       }
     },
+    "Available only to the copy in the Applications folder." : {
+      "comment" : "Under the greyed \"Open at login\" switch, when the app runs from somewhere else, such as a developer's build folder. Applications is the name of the Mac's folder of apps, as the Finder writes it in this language.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disponible seulement pour la copie du dossier Applications."
+          }
+        }
+      }
+    },
     "Cancel" : {
       "comment" : "Hint under the quick-add field: what the Esc key does.",
       "localizations" : {
@@ -457,6 +468,17 @@
         }
       }
     },
+    "Open System Settings" : {
+      "comment" : "Button that opens System Settings on Login Items, where the person can allow the app to open at login again. System Settings is the name of the Mac's settings app, as macOS writes it in this language.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir Réglages Système"
+          }
+        }
+      }
+    },
     "Open To Do" : {
       "comment" : "Button that opens the Microsoft To Do app. \"To Do\" is the app's name: keep it as is.",
       "localizations" : {
@@ -469,6 +491,7 @@
       }
     },
     "Open at login" : {
+      "comment" : "Settings switch: open the app each time the person logs in to the Mac.",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -642,6 +665,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Échec de la déconnexion. Réessayez."
+          }
+        }
+      }
+    },
+    "Switched off in System Settings." : {
+      "comment" : "Under the greyed \"Open at login\" switch, when the person turned the app off in System Settings, the only place it can be turned on again. System Settings is the name of the Mac's settings app, as macOS writes it in this language.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Désactivé dans Réglages Système."
           }
         }
       }
