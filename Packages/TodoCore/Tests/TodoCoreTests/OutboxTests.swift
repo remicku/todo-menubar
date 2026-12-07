@@ -10,7 +10,7 @@ struct OutboxTests {
         PendingOperation(.complete(taskID: "fake-id-0002", listID: "fake-id-0001"), at: Date(timeIntervalSinceReferenceDate: 816_000_000.123)),
         PendingOperation(.uncomplete(taskID: "fake-id-0003", listID: "fake-id-0001"), at: Date(timeIntervalSinceReferenceDate: 816_000_001)),
         PendingOperation(
-            .create(localID: "local:A", title: "Task 9"),
+            .create(localID: "local:A", title: "Task 9", listID: "fake-id-0007"),
             at: Date(timeIntervalSinceReferenceDate: 816_000_002),
             maybeCreatedSince: Date(timeIntervalSinceReferenceDate: 816_000_003.5)
         ),
@@ -30,6 +30,27 @@ struct OutboxTests {
 
         #expect(outbox.load() == Self.operations)
         #expect(folder.fileNames == ["outbox.json"])
+    }
+
+    @Test("A file saved before new tasks had a list reads them as going to the default list")
+    func beforeLists() throws {
+        let folder = TemporaryDirectory()
+        let outbox = Outbox(directory: folder.url)
+        // As step 4.4 wrote a create: no `listID`.
+        let file = """
+            [{"id":"00000000-0000-0000-0000-000000000001","date":816000002,\
+            "change":{"create":{"localID":"local:A","title":"Task 9"}}},\
+            {"id":"00000000-0000-0000-0000-000000000002","date":816000004,\
+            "change":{"create":{"localID":"local:B","title":"Task 10",\
+            "created":{"taskID":"fake-id-0045","listID":"fake-id-0001"}}}}]
+            """
+        try FileManager.default.createDirectory(at: folder.url, withIntermediateDirectories: true)
+        try Data(file.utf8).write(to: outbox.fileURL)
+
+        #expect(outbox.load().map(\.change) == [
+            .create(localID: "local:A", title: "Task 9", listID: nil),
+            .create(localID: "local:B", title: "Task 10", listID: nil, created: TaskAddress(taskID: "fake-id-0045", listID: "fake-id-0001")),
+        ])
     }
 
     @Test("No file: nothing to send, no error, and the folder need not exist")

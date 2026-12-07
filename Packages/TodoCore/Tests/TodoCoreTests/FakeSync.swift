@@ -110,7 +110,7 @@ final class ManualClock: Clock {
 final class FakeTodayProvider: TodayProvider {
     struct Call: Equatable, Sendable {
         let day: LocalDay
-        let panelOpened: Bool
+        let urgency: ReadUrgency
     }
 
     enum Answer: Sendable {
@@ -204,7 +204,7 @@ final class FakeTodayProvider: TodayProvider {
         )
     }
 
-    func snapshots(for day: LocalDay, panelOpened: Bool) -> AsyncThrowingStream<TodaySnapshot, any Error> {
+    func snapshots(for day: LocalDay, urgency: ReadUrgency) -> AsyncThrowingStream<TodaySnapshot, any Error> {
         let (stream, continuation) = AsyncThrowingStream.makeStream(of: TodaySnapshot.self)
         continuation.onTermination = { [weak self] termination in
             if case .cancelled = termination {
@@ -212,7 +212,7 @@ final class FakeTodayProvider: TodayProvider {
             }
         }
         let (call, answer) = state.withLock { (state: inout State) -> (Int, Answer) in
-            state.calls.append(Call(day: day, panelOpened: panelOpened))
+            state.calls.append(Call(day: day, urgency: urgency))
             let answer = state.script.isEmpty ? state.fallback : state.script.removeFirst()
             let call = state.calls.count
             switch answer {
@@ -285,10 +285,12 @@ final class FakeTaskWriter: TaskWriter {
         let taskID: String
     }
 
-    /// One call to `findTask(title:createdSince:)`.
+    /// One call to `findTask(title:createdSince:inList:)`.
     struct Lookup: Hashable, Sendable {
         let title: String
         let since: Date
+        /// The list asked for: `nil` for the default list.
+        var listID: String? = nil
     }
 
     /// One call to `setDueDay(_:taskID:listID:)`.
@@ -314,6 +316,9 @@ final class FakeTaskWriter: TaskWriter {
         var writes: [Write] = []
         /// The titles of the creates asked for, in order.
         var creates: [String] = []
+        /// The list each create asked for, in the same order: `nil` for the
+        /// default list.
+        var createLists: [String?] = []
         var lookups: [Lookup] = []
         var dueDays: [DueDay] = []
         /// The tasks the creates made, with their titles.
@@ -323,12 +328,14 @@ final class FakeTaskWriter: TaskWriter {
         var held: [CheckedContinuation<Answer, Never>] = []
     }
 
-    /// The list a created task goes to: the default list of the samples.
+    /// The list a created task goes to unless another is asked for: the
+    /// default list of the samples.
     static let defaultListID = "fake-id-0001"
 
-    /// Where the `number`-th create (from 1) puts its task.
-    static func created(_ number: Int) -> TaskAddress {
-        TaskAddress(taskID: "server-\(number)", listID: defaultListID)
+    /// Where the `number`-th create (from 1) puts its task, asked for the
+    /// list `listID`. Every list asked for exists here.
+    static func created(_ number: Int, in listID: String? = nil) -> TaskAddress {
+        TaskAddress(taskID: "server-\(number)", listID: listID ?? defaultListID)
     }
 
     private let state: Mutex<State>
@@ -345,6 +352,11 @@ final class FakeTaskWriter: TaskWriter {
     /// The titles of every create asked for, in order, held ones included.
     var creates: [String] {
         state.withLock { $0.creates }
+    }
+
+    /// The list every create asked for, in order: `nil` for the default list.
+    var createLists: [String?] {
+        state.withLock { $0.createLists }
     }
 
     /// Every search for a created task, in order.
@@ -388,25 +400,29 @@ final class FakeTaskWriter: TaskWriter {
         try await respond(with: answer)
     }
 
-    func createTask(title: String) async throws -> TaskAddress {
+    func createTask(title: String, inList listID: String?) async throws -> TaskAddress {
         let (number, answer) = state.withLock { (state: inout State) -> (Int, Answer) in
             state.creates.append(title)
+            state.createLists.append(listID)
             return (state.creates.count, state.script.isEmpty ? .ok : state.script.removeFirst())
         }
-        let address = Self.created(number)
+        let address = Self.created(number, in: listID)
         try await respond(with: answer) {
             self.state.withLock { $0.server.append((title, address)) }
         }
         return address
     }
 
-    func findTask(title: String, createdSince since: Date) async throws -> TaskAddress? {
+    func findTask(title: String, createdSince since: Date, inList listID: String?) async throws -> TaskAddress? {
         let answer = state.withLock { (state: inout State) -> Answer in
-            state.lookups.append(Lookup(title: title, since: since))
+            state.lookups.append(Lookup(title: title, since: since, listID: listID))
             return state.script.isEmpty ? .ok : state.script.removeFirst()
         }
         try await respond(with: answer)
-        return state.withLock { state in state.server.first { $0.title == title }?.address }
+        let list = listID ?? Self.defaultListID
+        return state.withLock { state in
+            state.server.first { $0.title == title && $0.address.listID == list }?.address
+        }
     }
 
     /// Answers a call: `applied` is what the server does when the work is

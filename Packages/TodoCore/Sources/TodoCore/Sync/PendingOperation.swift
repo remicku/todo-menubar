@@ -41,14 +41,20 @@ public struct PendingOperation: Identifiable, Hashable, Sendable, Codable {
         case uncomplete(taskID: String, listID: String)
         /// A new task for My Day, with the title the person typed. Until the
         /// server has created it, the panel shows it under `localID`, a
-        /// temporary ID (`PendingOperation.create(title:at:)`).
+        /// temporary ID (`PendingOperation.create(title:in:at:)`).
         ///
-        /// Two steps (§4.6): Graph creates the task in the default list,
-        /// then Substrate puts it at the top of My Day. `created` is `nil`
-        /// until the first step has worked, then the task Graph made: a
-        /// retry sends the second step only, and never creates the task
-        /// twice.
-        case create(localID: String, title: String, created: TaskAddress? = nil)
+        /// Two steps (§4.6): Graph creates the task in its list, then
+        /// Substrate puts it at the top of My Day. `listID` is the list
+        /// chosen in the settings when the person added it (step 6.3), `nil`
+        /// for the default list; Graph's lists say at sending whether it
+        /// still exists (`TaskWriter.createTask(title:inList:)`). `created`
+        /// is `nil` until the first step has worked, then the task Graph
+        /// made: a retry sends the second step only, and never creates the
+        /// task twice.
+        ///
+        /// `listID` came after the outbox of step 4.4: a file written before
+        /// has none, and decodes with `nil`, the default list it meant.
+        case create(localID: String, title: String, listID: String? = nil, created: TaskAddress? = nil)
         /// Put a task into My Day (Substrate's `CommittedDay`, at the top:
         /// decision 27). Nothing queues it in V1, where it is the second
         /// step of a create; the engine can send it for a task of any list.
@@ -63,9 +69,10 @@ public struct PendingOperation: Identifiable, Hashable, Sendable, Codable {
         self.maybeCreatedSince = maybeCreatedSince
     }
 
-    /// The creation of a task titled `title`, under a new temporary ID.
-    public static func create(title: String, at date: Date) -> PendingOperation {
-        PendingOperation(.create(localID: temporaryTaskID(), title: title), at: date)
+    /// The creation of a task titled `title` in the list `listID` (`nil`:
+    /// the default list), under a new temporary ID.
+    public static func create(title: String, in listID: String? = nil, at date: Date) -> PendingOperation {
+        PendingOperation(.create(localID: temporaryTaskID(), title: title, listID: listID), at: date)
     }
 
     /// The ID of the task this operation changes, or creates: for a create,
@@ -74,7 +81,7 @@ public struct PendingOperation: Identifiable, Hashable, Sendable, Codable {
         switch change {
         case .complete(let taskID, _), .uncomplete(let taskID, _), .addToMyDay(let taskID, _):
             taskID
-        case .create(let localID, _, let created):
+        case .create(let localID, _, _, let created):
             created?.taskID ?? localID
         }
     }
@@ -86,7 +93,7 @@ public struct PendingOperation: Identifiable, Hashable, Sendable, Codable {
     var changesExistingTask: Bool {
         switch change {
         case .complete, .uncomplete, .addToMyDay: true
-        case .create(_, _, let created): created != nil
+        case .create(_, _, _, let created): created != nil
         }
     }
 

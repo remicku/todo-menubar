@@ -29,6 +29,10 @@ struct SyncEngineTests {
         let writer: FakeTaskWriter
         let myDay = FakeMyDayService()
         let folder: TemporaryDirectory
+        /// The settings, for the list a new task goes to: the default list
+        /// unless a test chooses another.
+        let defaults: TemporaryDefaults
+        let preferences: Preferences
         let signedIn = SignedInFlag()
         let store: TodayStore
         let engine: SyncEngine
@@ -50,11 +54,14 @@ struct SyncEngineTests {
             official = FakeTodayProvider(officialScript)
             writer = earlier?.writer ?? FakeTaskWriter(writes)
             folder = earlier?.folder ?? TemporaryDirectory()
+            defaults = earlier?.defaults ?? TemporaryDefaults()
+            preferences = Preferences(defaults: defaults.defaults)
             let clock = clock
             store = TodayStore(
                 cache: SnapshotStore(directory: folder.url),
                 outbox: Outbox(directory: folder.url),
                 today: Self.today,
+                preferences: preferences,
                 now: { clock.date }
             )
             let signedIn = signedIn
@@ -124,7 +131,7 @@ struct SyncEngineTests {
 
         await harness.started()
 
-        #expect(harness.provider.calls == [.init(day: Harness.today, panelOpened: false)])
+        #expect(harness.provider.calls == [.init(day: Harness.today, urgency: .routine)])
         #expect(harness.store.snapshot == FakeTodayProvider.snapshot(day: Harness.today, call: 1))
         #expect(harness.store.status == .synced(at: Harness.start))
         // Saved for the next launch, by the store.
@@ -218,9 +225,67 @@ struct SyncEngineTests {
 
         // The second one knows the panel is open: it may sweep sooner (§4.4).
         #expect(harness.provider.calls == [
-            .init(day: Harness.today, panelOpened: false),
-            .init(day: Harness.today, panelOpened: true),
+            .init(day: Harness.today, urgency: .routine),
+            .init(day: Harness.today, urgency: .panelOpened),
         ])
+    }
+
+    @Test("A refresh the person asks for during a refresh gets one more after it, which reads everything again")
+    func requested() async {
+        let harness = Harness([.hold])
+        await harness.engine.start()
+        #expect(await eventually { harness.provider.heldCount == 1 })
+
+        let request = Task { await harness.engine.refresh(reason: .requested) }
+        await harness.waitForWaiters(1)
+        harness.provider.release(with: .snapshots(1))
+        await request.value
+
+        // A setting may have changed what to read, and the due-today sweep
+        // runs even if the last one is recent (§4.4).
+        #expect(harness.provider.calls == [
+            .init(day: Harness.today, urgency: .routine),
+            .init(day: Harness.today, urgency: .requested),
+        ])
+
+        // On its own, it reads at once, as urgently.
+        await harness.engine.refresh(reason: .requested)
+        #expect(harness.provider.calls.count == 3)
+        #expect(harness.provider.calls.last?.urgency == .requested)
+    }
+
+    @Test("A refresh the person asks for during one they asked for still gets one more after it; the panel opening joins either")
+    func requestedDuringRequested() async {
+        let harness = Harness([.snapshots(1), .hold])
+        await harness.started()
+        let refresh = Task { await harness.engine.refresh(reason: .requested) }
+        #expect(await eventually { harness.provider.heldCount == 1 })
+
+        // "Include tasks due today" switched while Refresh reads, then the
+        // panel opened: it needs no more than the refresh that follows.
+        let request = Task { await harness.engine.refresh(reason: .requested) }
+        let opening = Task { await harness.engine.setPanelVisible(true) }
+        await harness.waitForWaiters(3)
+        harness.provider.release(with: .snapshots(1))
+        await refresh.value
+        await request.value
+        await opening.value
+
+        #expect(harness.provider.calls.map(\.urgency) == [.routine, .requested, .requested])
+    }
+
+    @Test("The panel opening alone, during a refresh of the timer, gets one more after it, for the panel")
+    func panelAfterRoutine() async {
+        let harness = Harness([.hold])
+        await harness.engine.start()
+        #expect(await eventually { harness.provider.heldCount == 1 })
+
+        let opening = Task { await harness.engine.setPanelVisible(true) }
+        await harness.waitForWaiters(1)
+        harness.provider.release(with: .snapshots(1))
+        await opening.value
+
+        #expect(harness.provider.calls.map(\.urgency) == [.routine, .panelOpened])
     }
 
     @Test("The panel opening during a refresh for the panel joins it")
@@ -253,10 +318,10 @@ struct SyncEngineTests {
         // Opening refreshes at once, for the panel.
         await harness.engine.setPanelVisible(true)
         #expect(harness.provider.calls.count == 3)
-        #expect(harness.provider.calls.last?.panelOpened == true)
+        #expect(harness.provider.calls.last?.urgency == .panelOpened)
         await harness.advanceQuietly(14)
         await harness.advance(1, untilCall: 4)
-        #expect(harness.provider.calls.last?.panelOpened == false)
+        #expect(harness.provider.calls.last?.urgency == .routine)
 
         // Closed: the timer set while it was open runs out, then 60 s.
         await harness.engine.setPanelVisible(false)
@@ -484,7 +549,7 @@ struct SyncEngineTests {
         harness.provider.release(with: .snapshots(1))
         await dayChange.value
 
-        #expect(harness.provider.calls.last == .init(day: Harness.tomorrow, panelOpened: false))
+        #expect(harness.provider.calls.last == .init(day: Harness.tomorrow, urgency: .routine))
         #expect(harness.store.snapshot?.day == Harness.tomorrow)
         #expect(!harness.store.isStale)
     }
@@ -774,6 +839,23 @@ struct SyncEngineTests {
         #expect(harness.store.openTasks.map(\.id) == ["server-1", "open-1", "open-2"])
     }
 
+    @Test("A new task goes to the list chosen when it was added, and into My Day from there; another choice later does not move it")
+    func addInChosenList() async {
+        let harness = Harness()
+        harness.preferences.newTaskList = TaskList(id: "fake-id-0007", name: "List 7", wellKnown: nil)
+        harness.store.add(title: "Task 9")
+        harness.preferences.newTaskList = nil
+        harness.store.add(title: "Task 10")
+
+        await harness.started()
+
+        #expect(await eventually { await harness.myDay.writes.count == 2 })
+        #expect(harness.writer.creates == ["Task 9", "Task 10"])
+        #expect(harness.writer.createLists == ["fake-id-0007", nil])
+        #expect(await harness.myDay.writes.map(\.listID) == ["fake-id-0007", Self.defaultList])
+        #expect(await harness.myDay.writes.map(\.taskID) == ["server-1", "server-2"])
+    }
+
     @Test("With no ordered task in My Day, a new task goes an hour above now")
     func addToEmptyMyDay() async {
         let harness = Harness()
@@ -1036,6 +1118,24 @@ struct SyncEngineTests {
         #expect(harness.store.openTasks.map(\.id) == ["server-1"])
     }
 
+    @Test("A create whose answer was lost is looked for in the list it was added for")
+    func lostAnswerInChosenList() async {
+        let harness = Harness(writes: [.appliedThenFail(URLError(.timedOut))])
+        harness.preferences.newTaskList = TaskList(id: "fake-id-0007", name: "List 7", wellKnown: nil)
+        await harness.started()
+
+        harness.store.add(title: "Task 9")
+        await harness.createFailed(1)
+        // Chosen again before the retry: the task keeps its list.
+        harness.preferences.newTaskList = nil
+        harness.clock.advance(by: .seconds(2))
+
+        #expect(await eventually { await harness.myDay.writes.count == 1 })
+        #expect(harness.writer.lookups == [.init(title: "Task 9", since: harness.at(-60), listID: "fake-id-0007")])
+        #expect(harness.writer.creates == ["Task 9"])
+        #expect(await harness.myDay.writes.first?.listID == "fake-id-0007")
+    }
+
     @Test("A create whose answer was lost before Graph made it is created on the next try; every search starts at the first request")
     func lostAnswerAbsent() async {
         let harness = Harness(writes: [
@@ -1170,7 +1270,7 @@ struct SyncEngineTests {
 
         await harness.advance(5, untilCall: 3)
 
-        #expect(harness.official.calls == [.init(day: Harness.today, panelOpened: false)])
+        #expect(harness.official.calls == [.init(day: Harness.today, urgency: .routine)])
         #expect(harness.store.snapshot?.source == .dueDateFallback)
         #expect(harness.store.snapshot?.fetchedAt == FakeTodayProvider.snapshot(day: Harness.today, call: 1).fetchedAt)
         #expect(harness.store.status == .synced(at: harness.at(7)))
@@ -1260,14 +1360,14 @@ struct SyncEngineTests {
         await harness.started()
 
         #expect(harness.provider.calls.isEmpty)
-        #expect(harness.official.calls == [.init(day: Harness.today, panelOpened: false)])
+        #expect(harness.official.calls == [.init(day: Harness.today, urgency: .routine)])
         #expect(harness.store.snapshot?.source == .dueDate)
         #expect(harness.store.status == .synced(at: Harness.start))
         // With the panel closed, every 5 minutes; open, every 15 s.
         await harness.advanceQuietly(299)
         await harness.advance(1, untilOfficialCall: 2)
         await harness.engine.setPanelVisible(true)
-        #expect(harness.official.calls.last == .init(day: Harness.today, panelOpened: true))
+        #expect(harness.official.calls.last == .init(day: Harness.today, urgency: .panelOpened))
         await harness.advance(15, untilOfficialCall: 4)
 
         await harness.engine.setSource(.myDay)

@@ -51,17 +51,17 @@ struct MyDayFeedProviderTests {
         }
 
         /// Every snapshot of one refresh, in order.
-        func refresh(_ day: LocalDay = Harness.today, panelOpened: Bool = false) async throws -> [TodaySnapshot] {
+        func refresh(_ day: LocalDay = Harness.today, urgency: ReadUrgency = .routine) async throws -> [TodaySnapshot] {
             var snapshots: [TodaySnapshot] = []
-            for try await snapshot in provider.snapshots(for: day, panelOpened: panelOpened) {
+            for try await snapshot in provider.snapshots(for: day, urgency: urgency) {
                 snapshots.append(snapshot)
             }
             return snapshots
         }
 
         /// The last snapshot of one refresh, the fullest.
-        func refreshed(_ day: LocalDay = Harness.today, panelOpened: Bool = false) async throws -> TodaySnapshot {
-            try #require(try await refresh(day, panelOpened: panelOpened).last)
+        func refreshed(_ day: LocalDay = Harness.today, urgency: ReadUrgency = .routine) async throws -> TodaySnapshot {
+            try #require(try await refresh(day, urgency: urgency).last)
         }
 
         /// Moves the clock `seconds` forward.
@@ -330,7 +330,7 @@ struct MyDayFeedProviderTests {
         let before = await harness.http.requests.count
         await harness.http.hold()
 
-        var snapshots = harness.provider.snapshots(for: Harness.today, panelOpened: true).makeAsyncIterator()
+        var snapshots = harness.provider.snapshots(for: Harness.today, urgency: .panelOpened).makeAsyncIterator()
         let first = try await snapshots.next()
 
         // The new task is there at once, with the task due today kept from
@@ -349,19 +349,22 @@ struct MyDayFeedProviderTests {
     }
 
     @Test("When the sweep runs again", arguments: [
-        // Seconds after the last sweep, whether the panel just opened, whether it sweeps.
-        (59.0, true, false),
-        (60.0, true, true),
-        (299.0, false, false),
-        (300.0, false, true),
+        // Seconds after the last sweep, why the refresh reads, whether it sweeps.
+        (59.0, ReadUrgency.panelOpened, false),
+        (60.0, .panelOpened, true),
+        (299.0, .routine, false),
+        (300.0, .routine, true),
+        // The settings' Refresh, after a sweep that worked: at once.
+        (0.0, .requested, true),
+        (59.0, .requested, true),
     ])
-    func sweepTiming(after seconds: TimeInterval, panelOpened: Bool, sweeps: Bool) async throws {
+    func sweepTiming(after seconds: TimeInterval, urgency: ReadUrgency, sweeps: Bool) async throws {
         let harness = try Harness()
         _ = try await harness.refresh()
         let sweptBefore = await harness.sweptLists().count
 
         harness.wait(seconds)
-        let snapshots = try await harness.refresh(panelOpened: panelOpened)
+        let snapshots = try await harness.refresh(urgency: urgency)
 
         #expect(snapshots.count == (sweeps ? 2 : 1))
         // The three lists that are not flagged emails.
@@ -389,7 +392,7 @@ struct MyDayFeedProviderTests {
         #expect(await harness.myDay.days == [Harness.today, tomorrow])
     }
 
-    @Test("A failed sweep keeps the last result, and the next try waits a minute")
+    @Test("A failed sweep keeps the last result, and the next try waits a minute, even when the person asks")
     func failedSweep() async throws {
         let harness = try Harness(tasks: ["fake-id-0002": [FakeGraph.TaskEntry(id: "fake-id-0100")]])
         _ = try await harness.refresh()
@@ -403,7 +406,9 @@ struct MyDayFeedProviderTests {
 
         harness.graph.change { $0.failingLists = [:] }
         harness.wait(59)
-        #expect(try await harness.refresh(panelOpened: true).count == 1)
+        #expect(try await harness.refresh(urgency: .panelOpened).count == 1)
+        // The server may have asked for that minute (`Retry-After`).
+        #expect(try await harness.refresh(urgency: .requested).count == 1)
         harness.wait(1)
         #expect(try await harness.refresh().count == 2)
     }
@@ -502,7 +507,7 @@ struct MyDayFeedProviderTests {
         // are the sweep's, and they wait.
         let before = await harness.http.requests.count
         await harness.http.hold()
-        var snapshots = harness.provider.snapshots(for: Harness.today, panelOpened: false).makeAsyncIterator()
+        var snapshots = harness.provider.snapshots(for: Harness.today, urgency: .routine).makeAsyncIterator()
         _ = try await snapshots.next()
         await harness.http.waitForRequests(before + 2)
 

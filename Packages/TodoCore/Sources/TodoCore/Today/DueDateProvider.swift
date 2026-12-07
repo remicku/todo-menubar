@@ -99,7 +99,7 @@ public actor DueDateProvider: TodayProvider {
     /// One snapshot, after the sweep: see the type's description.
     // `nonisolated`: the protocol asks for a plain function. It only starts
     // the work, which runs on the actor in a task of its own.
-    public nonisolated func snapshots(for day: LocalDay, panelOpened: Bool) -> AsyncThrowingStream<TodaySnapshot, any Error> {
+    public nonisolated func snapshots(for day: LocalDay, urgency: ReadUrgency) -> AsyncThrowingStream<TodaySnapshot, any Error> {
         let (stream, continuation) = AsyncThrowingStream.makeStream(of: TodaySnapshot.self)
         let work = Task {
             do {

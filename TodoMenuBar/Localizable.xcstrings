@@ -414,7 +414,7 @@
       }
     },
     "Not in My Day" : {
-      "comment" : "Under a new task: it was created in the default list, but Microsoft To Do's My Day view refused it.",
+      "comment" : "Under a new task: it was created in its list, but Microsoft To Do's My Day view refused it.",
       "localizations" : {
         "fr" : {
           "stringUnit" : {

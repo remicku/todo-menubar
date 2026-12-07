@@ -41,7 +41,7 @@ struct DueDateProviderTests {
         /// Every snapshot of one refresh: one, the provider has no slow part.
         func refreshed(_ day: LocalDay = Harness.today) async throws -> TodaySnapshot {
             var snapshots: [TodaySnapshot] = []
-            for try await snapshot in provider.snapshots(for: day, panelOpened: false) {
+            for try await snapshot in provider.snapshots(for: day, urgency: .routine) {
                 snapshots.append(snapshot)
             }
             #expect(snapshots.count == 1)

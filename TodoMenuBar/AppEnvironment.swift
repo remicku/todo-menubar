@@ -18,9 +18,9 @@ final class AppEnvironment {
     let account: AccountStore?
     /// Proves that both tokens work (step 2.5). `nil` with `account`.
     let accessCheck: AccessCheck?
-    /// Reads My Day, plus the tasks due today (§4.4). `nil` with `account`.
-    /// The sync engine asks it, or the official source in its place; step
-    /// 6.3 gives it the "Include tasks due today" setting.
+    /// Reads My Day, plus the tasks due today unless the settings turn
+    /// them off (§4.4). `nil` with `account`. The sync engine asks it, or
+    /// the official source in its place.
     let provider: MyDayFeedProvider?
     /// Today's tasks as the panel shows them, starting with the snapshot and
     /// the changes not sent that the last session saved. `nil` with
@@ -54,10 +54,12 @@ final class AppEnvironment {
         }
         // Read now, synchronously, so that the panel has content the first
         // time it opens (§4.5), with the changes a quit left unsent (§4.6).
+        // A task added goes to the list the settings choose then.
         let today = TodayStore(
             cache: SnapshotStore(directory: Self.dataDirectory),
             outbox: Outbox(directory: Self.dataDirectory),
-            today: LocalDay(date: .now, calendar: .current)
+            today: LocalDay(date: .now, calendar: .current),
+            preferences: preferences
         )
         self.today = today
         // One of each for the whole app: the HTTP client owns its URLSession,
@@ -83,7 +85,7 @@ final class AppEnvironment {
         // reads My Day for the provider, and puts new tasks in it for the
         // engine.
         let myDay = SubstrateMyDayService(client: api)
-        let provider = MyDayFeedProvider(myDay: myDay, graph: graph)
+        let provider = MyDayFeedProvider(myDay: myDay, graph: graph, includesDueTasks: preferences.includesDueTasks)
         self.provider = provider
         // Asked on the main actor before each snapshot is shown: once a
         // sign-out has begun, nothing more reaches the panel or the cache.
@@ -125,6 +127,25 @@ final class AppEnvironment {
         Task {
             for await source in Observations({ preferences.todaySource }) {
                 await sync.setSource(source)
+            }
+        }
+        // "Include tasks due today" goes to the provider, and the panel
+        // follows at once: a refresh reads My Day again with it, and sweeps
+        // when it comes back on. The first value is the one the provider
+        // was built with: no refresh for it.
+        Task {
+            for await include in Observations({ preferences.includesDueTasks }) {
+                guard await provider.includesDueTasks != include else { continue }
+                await provider.setIncludesDueTasks(include)
+                await sync.refresh(reason: .requested)
+            }
+        }
+        // The settings' Refresh. `dropFirst()`: the first value is the count
+        // at launch, which nobody asked for. Presses made during a refresh
+        // make one more after it.
+        Task {
+            for await _ in Observations({ today.refreshesRequested }).dropFirst() {
+                await sync.refresh(reason: .requested)
             }
         }
         // Checks the Keychain in the background; until then the account

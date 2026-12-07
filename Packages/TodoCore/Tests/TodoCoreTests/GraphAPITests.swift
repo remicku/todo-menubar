@@ -259,12 +259,66 @@ struct GraphAPITests {
         ])
         let writer: any TaskWriter = harness.graph
 
-        let address = try await writer.createTask(title: "Task 1")
+        let address = try await writer.createTask(title: "Task 1", inList: nil)
 
         #expect(address == TaskAddress(taskID: "fake-id-0045", listID: "fake-id-0001=="))
         let requests = await harness.graphRequests()
         #expect(requests.map(\.method) == [.get, .post])
         #expect(requests.last?.url.path(percentEncoded: true) == "/v1.0/me/todo/lists/fake-id-0001%3D%3D/tasks")
+    }
+
+    /// The lists of an account with the default list, a list of its own and
+    /// the flagged emails, as Graph returns them.
+    static func threeLists() throws -> HTTPResponse {
+        try .json(200, ["value": [
+            ["id": "fake-id-0002", "displayName": "List 2", "wellknownListName": "none"],
+            ["id": "fake-id-0001==", "displayName": "Tâches", "wellknownListName": "defaultList"],
+            ["id": "fake-id-0035", "displayName": "Flagged Emails", "wellknownListName": "flaggedEmails"],
+        ]])
+    }
+
+    @Test("A create goes into the list chosen in the settings while the account has it, read from the lists first")
+    func createInChosenList() async throws {
+        let harness = Harness([try tokenAnswer(), try Self.threeLists(), try fixtureResponse("graph_task_created").withStatus(201)])
+        let writer: any TaskWriter = harness.graph
+
+        let address = try await writer.createTask(title: "Task 1", inList: "fake-id-0002")
+
+        #expect(address == TaskAddress(taskID: "fake-id-0045", listID: "fake-id-0002"))
+        let requests = await harness.graphRequests()
+        #expect(requests.map(\.method) == [.get, .post])
+        #expect(requests.last?.url.path(percentEncoded: true) == "/v1.0/me/todo/lists/fake-id-0002/tasks")
+    }
+
+    @Test("A chosen list the account no longer has, or the flagged emails, gives way to the default list", arguments: [
+        "fake-id-0099",
+        "fake-id-0035",
+    ])
+    func createInMissingList(chosen: String) async throws {
+        let harness = Harness([try tokenAnswer(), try Self.threeLists(), try fixtureResponse("graph_task_created").withStatus(201)])
+        let writer: any TaskWriter = harness.graph
+
+        let address = try await writer.createTask(title: "Task 1", inList: chosen)
+
+        #expect(address.listID == "fake-id-0001==")
+        #expect(await harness.graphRequests().last?.url.path(percentEncoded: true) == "/v1.0/me/todo/lists/fake-id-0001%3D%3D/tasks")
+    }
+
+    @Test("A created task is looked for in the list its create used")
+    func findTaskInChosenList() async throws {
+        let harness = Harness([
+            try tokenAnswer(),
+            try Self.threeLists(),
+            try .json(200, ["value": [
+                ["id": "fake-id-0053", "title": "Task 9", "status": "notStarted", "createdDateTime": "2026-11-15T08:00:00.5Z"],
+            ]]),
+        ])
+        let writer: any TaskWriter = harness.graph
+
+        let found = try await writer.findTask(title: "Task 9", createdSince: try instant("2026-11-15T08:00:00Z"), inList: "fake-id-0002")
+
+        #expect(found == TaskAddress(taskID: "fake-id-0053", listID: "fake-id-0002"))
+        #expect(await harness.graphRequests().last?.url.path(percentEncoded: true) == "/v1.0/me/todo/lists/fake-id-0002/tasks")
     }
 
     // MARK: Looking for a created task (step 4.4)
@@ -289,7 +343,7 @@ struct GraphAPITests {
         ])
         let writer: any TaskWriter = harness.graph
 
-        let found = try await writer.findTask(title: "Task 9", createdSince: try instant("2026-11-15T08:00:00Z"))
+        let found = try await writer.findTask(title: "Task 9", createdSince: try instant("2026-11-15T08:00:00Z"), inList: nil)
 
         #expect(found == TaskAddress(taskID: "fake-id-0053", listID: "fake-id-0001=="))
         let requests = await harness.graphRequests()
@@ -311,7 +365,7 @@ struct GraphAPITests {
         ])
         let writer: any TaskWriter = harness.graph
 
-        let found = try await writer.findTask(title: title, createdSince: try instant("2026-11-15T08:00:00Z"))
+        let found = try await writer.findTask(title: title, createdSince: try instant("2026-11-15T08:00:00Z"), inList: nil)
 
         #expect(found == nil)
         // The same task is found from an earlier date.
@@ -323,7 +377,7 @@ struct GraphAPITests {
                 try .json(200, ["value": []]),
             ])
             let earlier: any TaskWriter = again.graph
-            #expect(try await earlier.findTask(title: title, createdSince: try instant("2026-09-17T17:43:25Z")) != nil)
+            #expect(try await earlier.findTask(title: title, createdSince: try instant("2026-09-17T17:43:25Z"), inList: nil) != nil)
         }
     }
 
@@ -333,7 +387,7 @@ struct GraphAPITests {
         let writer: any TaskWriter = harness.graph
 
         await #expect(throws: APIError.invalidResponse) {
-            try await writer.findTask(title: "Task 9", createdSince: .now)
+            try await writer.findTask(title: "Task 9", createdSince: .now, inList: nil)
         }
         #expect(await harness.graphRequests().map(\.method) == [.get])
     }
@@ -343,7 +397,7 @@ struct GraphAPITests {
         let harness = Harness([try tokenAnswer(), try .json(200, ["value": [list(2)]])])
         let writer: any TaskWriter = harness.graph
 
-        await #expect(throws: APIError.invalidResponse) { try await writer.createTask(title: "Task 1") }
+        await #expect(throws: APIError.invalidResponse) { try await writer.createTask(title: "Task 1", inList: nil) }
         #expect(await harness.graphRequests().map(\.method) == [.get])
     }
 }

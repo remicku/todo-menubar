@@ -31,6 +31,19 @@ struct AccessCheckTests {
         ])
     }
 
+    @Test("The lists read are kept for the settings, in Graph's order, the built-in ones known by their kind")
+    func lists() async throws {
+        let (_, check) = check([try tokenAnswer(), try fixtureResponse("graph_lists"), try tokenAnswer()])
+
+        await check.run()
+
+        let lists = try #require(check.lists)
+        #expect(lists.count == 35)
+        #expect(lists.first == TaskList(id: "fake-id-0001", name: "Tâches", wellKnown: .defaultList))
+        #expect(lists.last?.wellKnown == .flaggedEmails)
+        #expect(lists.dropFirst().dropLast().allSatisfy { $0.wellKnown == nil })
+    }
+
     @Test("Each check fails on its own")
     func eachOnItsOwn() async throws {
         let graphDown = check([try tokenAnswer(), .text(503, ""), try tokenAnswer()]).1
@@ -55,6 +68,7 @@ struct AccessCheckTests {
         await check.run()  // no answer left: offline
 
         #expect(check.listCount == nil)
+        #expect(check.lists == nil)
         // The Substrate token minted by the first run is still valid.
         #expect(check.substrateTokenWorks == true)
     }

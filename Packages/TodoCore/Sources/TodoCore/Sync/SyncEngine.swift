@@ -10,7 +10,8 @@ import os
 /// **When it refreshes.** At `start()`; every 15 s while the panel is open
 /// and every 60 s while it is closed; when the panel opens, the Mac wakes,
 /// the network comes back (`networkChanged(isOnline:)`) or the day changes;
-/// and 1.5 s after a write. A
+/// when the person asks (the settings' Refresh, step 6.3); and 1.5 s after
+/// a write. A
 /// failure waits 2 s, 5 s, 15 s, 60 s, then 5 minutes, unless the server
 /// asked for its own wait (`Retry-After`), which wins; during that wait the
 /// events above are ignored, and the timer tries again when it ends. After
@@ -21,8 +22,10 @@ import os
 /// Two kinds need data newer than what the running one reads, and get one
 /// more refresh after it instead: a write (it may have landed after the
 /// running refresh read the feed) and a new day (the running one reads the
-/// old day). So does the panel opening during a refresh that does not know
-/// it is open, since an opening panel sweeps sooner (§4.4).
+/// old day), and so does what the person asks for (a setting may have
+/// changed what to read). So does a request more urgent than the refresh
+/// under way (`ReadUrgency`): the panel opening, or the person asking,
+/// reads the due-today sweep sooner than a timer does (§4.4).
 ///
 /// **Two sources** (§4.4, step 6.2). The engine reads My Day
 /// (`MyDayFeedProvider`) unless the person chose the tasks due today and
@@ -42,7 +45,8 @@ import os
 /// **Writes.** The engine watches the store's queue of pending operations
 /// and sends them one at a time, oldest first, while refreshes go on. A
 /// tick goes to Graph. A new task takes two steps (§4.6): Graph creates it
-/// in the default list, then Substrate puts it in My Day, today, an hour
+/// in the list chosen when it was added, the default list unless the
+/// settings say otherwise, then Substrate puts it in My Day, today, an hour
 /// above the top task (decision 27); while the panel lists tasks by due
 /// date, Graph gives it today as its due date instead. A retry sends only
 /// the step left.
@@ -60,7 +64,7 @@ import os
 ///   when the network comes back, or when a refresh works.
 /// - **A create whose answer never came** (a timeout, a lost connection, a
 ///   5xx, the app quit while it was out): Graph may have made the task.
-///   The next try first looks for an open task of the default list with
+///   The next try first looks for an open task of the task's list with
 ///   the same title, created since the request went, and creates one only
 ///   if there is none. The store writes down that the request goes before
 ///   it leaves, so that this holds after a quit too.
@@ -69,7 +73,7 @@ import os
 /// - **Another 4xx**: the operation leaves the queue, and its row says it
 ///   could not be saved, with "Retry"; a tick goes back to what the
 ///   snapshot says. A task created by Graph and refused by My Day stays in
-///   the default list, and its row says "Not in My Day".
+///   its list, and its row says "Not in My Day".
 /// - **Older than 24 hours** when its turn comes: dropped without being
 ///   sent, and the panel says that a change could not be sent.
 ///
@@ -100,6 +104,13 @@ public actor SyncEngine {
         case dayChanged
         /// A write succeeded 1.5 s ago, or found its task deleted.
         case write
+        /// The person asked for it (step 6.3): the settings' Refresh, or a
+        /// setting that changes what a refresh reads ("Include tasks due
+        /// today"). Everything is read again, the due-today sweep included
+        /// unless its last try failed less than a minute ago
+        /// (`ReadUrgency.requested`), and with data newer than a refresh
+        /// under way may have read.
+        case requested
     }
 
     // MARK: Timing (§4.5)
@@ -163,12 +174,13 @@ public actor SyncEngine {
     /// What the Mac says about its network (`networkChanged(isOnline:)`).
     private var isOnline = true
 
-    /// The refresh under way. `forPanel`: it was asked for by the panel
-    /// opening.
-    private var current: (id: Int, task: Task<Void, Never>, forPanel: Bool)?
-    /// One more refresh, to start when `current` ends.
+    /// The refresh under way, and how urgent it is for the provider's slow
+    /// part: whether it was asked for by the panel opening, or by the person.
+    private var current: (id: Int, task: Task<Void, Never>, urgency: ReadUrgency)?
+    /// One more refresh, to start when `current` ends, as urgent as the most
+    /// urgent request it answers.
     private var queued: Task<Void, Never>?
-    private var queuedForPanel = false
+    private var queuedUrgency = ReadUrgency.routine
     private var lastRunID = 0
 
     /// A refresh runs and has not delivered its first snapshot yet.
@@ -279,7 +291,7 @@ public actor SyncEngine {
         guard !isStarted else { return }
         isStarted = true
         armWatchdog()
-        startRun(forPanel: false)
+        startRun(urgency: .routine)
         watchQueue()
     }
 
@@ -294,7 +306,7 @@ public actor SyncEngine {
         }
         current = nil
         queued = nil
-        queuedForPanel = false
+        queuedUrgency = .routine
         timer = nil
         watchdog = nil
         afterWrite = nil
@@ -329,7 +341,7 @@ public actor SyncEngine {
         Self.logger.notice("source chosen: \(source.rawValue, privacy: .public)")
         guard isStarted, holdUntil.map({ now() >= $0 }) ?? true else { return }
         // A refresh under way reads the other source: one more after it.
-        _ = requestRun(forPanel: false, needsFreshRead: true)
+        _ = requestRun(urgency: .routine, needsFreshRead: true)
     }
 
     // MARK: Events
@@ -345,9 +357,15 @@ public actor SyncEngine {
             guard isStarted else { return }
         }
         if let holdUntil, now() < holdUntil { return }
+        let urgency: ReadUrgency =
+            switch reason {
+            case .panelOpened: .panelOpened
+            case .requested: .requested
+            case .wake, .dayChanged, .write: .routine
+            }
         let run = requestRun(
-            forPanel: reason == .panelOpened,
-            needsFreshRead: reason == .write || reason == .dayChanged
+            urgency: urgency,
+            needsFreshRead: reason == .write || reason == .dayChanged || reason == .requested
         )
         waiters += 1
         await run.value
@@ -377,7 +395,7 @@ public actor SyncEngine {
         self.isOnline = isOnline
         guard isStarted else { return }
         if returned, holdUntil.map({ now() >= $0 }) ?? true {
-            _ = requestRun(forPanel: false, needsFreshRead: false)
+            _ = requestRun(urgency: .routine, needsFreshRead: false)
         }
         if returned {
             endOfflineWriteWait()
@@ -408,16 +426,18 @@ public actor SyncEngine {
 
     /// The refresh that will answer a request: the one under way, one more
     /// after it, or a new one.
-    private func requestRun(forPanel: Bool, needsFreshRead: Bool) -> Task<Void, Never> {
+    private func requestRun(urgency: ReadUrgency, needsFreshRead: Bool) -> Task<Void, Never> {
         // A refresh already waits for the one under way: it is newer than
         // anything this request needs.
         if let queued {
-            queuedForPanel = queuedForPanel || forPanel
+            queuedUrgency = max(queuedUrgency, urgency)
             return queued
         }
-        guard let current else { return startRun(forPanel: forPanel) }
-        guard needsFreshRead || (forPanel && !current.forPanel) else { return current.task }
-        queuedForPanel = forPanel
+        guard let current else { return startRun(urgency: urgency) }
+        // A request more urgent than the refresh under way (the panel
+        // opening, the person asking) may read the slow part that one skips.
+        guard needsFreshRead || urgency > current.urgency else { return current.task }
+        queuedUrgency = urgency
         let previous = current.task
         let session = session
         let next = Task {
@@ -430,22 +450,22 @@ public actor SyncEngine {
 
     private func startQueued(session: Int) async {
         guard session == self.session else { return }
-        let forPanel = queuedForPanel
+        let urgency = queuedUrgency
         queued = nil
-        queuedForPanel = false
-        await startRun(forPanel: forPanel).value
+        queuedUrgency = .routine
+        await startRun(urgency: urgency).value
     }
 
     @discardableResult
-    private func startRun(forPanel: Bool) -> Task<Void, Never> {
+    private func startRun(urgency: ReadUrgency) -> Task<Void, Never> {
         // The timer is set again when this refresh ends.
         timer?.cancel()
         timer = nil
         lastRunID += 1
         let id = lastRunID
         let session = session
-        let task = Task { await self.perform(id: id, forPanel: forPanel, session: session) }
-        current = (id, task, forPanel)
+        let task = Task { await self.perform(id: id, urgency: urgency, session: session) }
+        current = (id, task, urgency)
         return task
     }
 
@@ -460,7 +480,7 @@ public actor SyncEngine {
         case nothing
     }
 
-    private func perform(id: Int, forPanel: Bool, session: Int) async {
+    private func perform(id: Int, urgency: ReadUrgency, session: Int) async {
         let day = currentDay()
         await publishToday(day)
         guard session == self.session else { return }
@@ -468,7 +488,7 @@ public actor SyncEngine {
         await publishStatus()
         guard session == self.session else { return }
 
-        let outcome = await read(day, forPanel: forPanel, run: id, session: session)
+        let outcome = await read(day, urgency: urgency, run: id, session: session)
         guard session == self.session else { return }
         isRefreshing = false
         let nextTry: Duration?
@@ -500,9 +520,9 @@ public actor SyncEngine {
     /// snapshot (§4.4, step 6.2): the official source when the person chose
     /// it or while the fallback lasts; otherwise My Day, then the official
     /// source in the same refresh when the feed's failure calls for it.
-    private func read(_ day: LocalDay, forPanel: Bool, run: Int, session: Int) async -> Outcome {
+    private func read(_ day: LocalDay, urgency: ReadUrgency, run: Int, session: Int) async -> Outcome {
         func reading(_ provider: any TodayProvider, as source: TodaySnapshot.Source) async -> Outcome {
-            await show(provider, as: source, day: day, forPanel: forPanel, run: run, session: session)
+            await show(provider, as: source, day: day, urgency: urgency, run: run, session: session)
         }
         if source == .dueDate {
             return await reading(official, as: .dueDate)
@@ -562,13 +582,13 @@ public actor SyncEngine {
         _ provider: any TodayProvider,
         as source: TodaySnapshot.Source,
         day: LocalDay,
-        forPanel: Bool,
+        urgency: ReadUrgency,
         run: Int,
         session: Int
     ) async -> Outcome {
         var delivered = false
         do {
-            for try await snapshot in provider.snapshots(for: day, panelOpened: forPanel) {
+            for try await snapshot in provider.snapshots(for: day, urgency: urgency) {
                 guard session == self.session, await deliver(snapshot.labelled(source), run: run), session == self.session else {
                     return delivered ? .delivered : .nothing
                 }
@@ -658,7 +678,7 @@ public actor SyncEngine {
         timer = nil
         // Not through `refresh(reason:)`: this is the try that the
         // `Retry-After` wait was waiting for. Nobody waits for its end.
-        _ = requestRun(forPanel: false, needsFreshRead: false)
+        _ = requestRun(urgency: .routine, needsFreshRead: false)
     }
 
     /// Ten minutes from now, the watchdog trips unless a success re-arms it.
@@ -754,14 +774,14 @@ public actor SyncEngine {
                 try await writer.setCompleted(true, taskID: taskID, listID: listID)
             case .uncomplete(let taskID, let listID):
                 try await writer.setCompleted(false, taskID: taskID, listID: listID)
-            case .create(let localID, let title, let created):
+            case .create(let localID, let title, let listID, let created):
                 let address: TaskAddress
                 if let created {
                     // An earlier try created it: My Day is what is left.
                     address = created
                 } else {
-                    address = try await createTask(of: operation, title: title)
-                    operation.change = .create(localID: localID, title: title, created: address)
+                    address = try await createTask(of: operation, title: title, inList: listID)
+                    operation.change = .create(localID: localID, title: title, listID: listID, created: address)
                     let store = store
                     let id = operation.id
                     await MainActor.run { store.recordCreated(id, as: address) }
@@ -779,7 +799,8 @@ public actor SyncEngine {
         }
     }
 
-    /// The first step of a create: the task Graph made for `operation`.
+    /// The first step of a create: the task Graph made for `operation`, in
+    /// the list `listID` it was added for (`nil`: the default list).
     ///
     /// Each `POST` makes a task, and one whose answer was lost may have
     /// made it all the same (§4.6). So the store writes down that a task may
@@ -788,26 +809,27 @@ public actor SyncEngine {
     /// failure proves the request was not carried out
     /// (`RetryPolicy.mayHaveBeenApplied(_:)`). A try that finds it set asks
     /// Graph for the task first, and creates one only if there is none.
-    private func createTask(of operation: PendingOperation, title: String) async throws -> TaskAddress {
+    private func createTask(of operation: PendingOperation, title: String, inList listID: String?) async throws -> TaskAddress {
         if let since = operation.maybeCreatedSince {
             Self.logger.notice("a create may have reached Graph: looking for its task first")
             if let found = try await writer.findTask(
                 title: title,
-                createdSince: since.addingTimeInterval(-Self.createLookupMargin)
+                createdSince: since.addingTimeInterval(-Self.createLookupMargin),
+                inList: listID
             ) {
                 Self.logger.notice("the task was created: not created again")
                 return found
             }
             // None: no earlier request made it. The mark stays as it is:
             // it is older than this request, so it covers this one too.
-            return try await writer.createTask(title: title)
+            return try await writer.createTask(title: title, inList: listID)
         }
         let store = store
         let id = operation.id
         let sentAt = now()
         await MainActor.run { store.recordCreateAttempt(id, at: sentAt) }
         do {
-            return try await writer.createTask(title: title)
+            return try await writer.createTask(title: title, inList: listID)
         } catch {
             if !RetryPolicy.mayHaveBeenApplied(error) {
                 // The request never reached Graph: the next try need not look.
