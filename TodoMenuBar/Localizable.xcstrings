@@ -555,6 +555,17 @@
         }
       }
     },
+    "Search for this task in To Do" : {
+      "comment" : "Tooltip and VoiceOver hint of a task's title in the panel: a click opens the Microsoft To Do app on a search for that title. \"To Do\" is the app's name: keep it as is.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rechercher cette tâche dans To Do"
+          }
+        }
+      }
+    },
     "Settings" : {
       "localizations" : {
         "fr" : {
