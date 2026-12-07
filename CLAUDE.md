@@ -44,5 +44,6 @@ The `Makefile` starts in step 0.2 with `check` only and gets the other targets i
 - **Naming:** the app's name is `APP_DISPLAY_NAME` in `Config/App.xcconfig` and is written nowhere else. No string literal contains it: read it from the bundle (`AppConfig.displayName`) or, in the Makefile, from that file. The bundle ID `com.remibrenaut.todomenubar` never changes; derive the keychain service, logger subsystem and redirect URI from it.
 - **Scripts:** Python 3.9, standard library only.
 - **Dependencies:** KeyboardShortcuts is the only third-party package. Ask before adding another.
+- **Yearly signing renewal:** the free Personal Team signing certificate lasts a year (the current one until 2027-12-01). When it runs out, the installed app stops launching (`Code Signature Invalid`) and `make install` finds no signing certificate; a rebuild alone does not renew it. The fix is `PLAN.md` §5C C3 (a new certificate from Xcode, then `make install`); look there first when the owner says the app no longer starts.
 - **Toolchain is recent** (Xcode 27, Swift 6.4, macOS 27). When an API does not behave as expected, read the current Apple documentation instead of guessing; `PLAN.md` §1.4 lists the macOS 27 menu-bar changes already found.
 - **Commits:** only when asked; one per completed step, Conventional Commits (`feat(m3): …`).

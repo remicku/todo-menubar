@@ -697,7 +697,12 @@ If M0 experiment E2 is refused with this audience, create a second registration 
 
 - [x] **C1.** (step 2.2) Keychain prompt: none appeared, neither at the first save nor after a rebuild and a relaunch (M17). If one ever does, for instance after the certificate renewal of C3, enter the Mac password and choose "Always Allow".
 - [x] **C2.** (step 6.4) System Settings → General → Login Items: confirm the app is allowed.
-- [ ] **C3.** Calendar reminder for November 2027: run `make install` (certificate renewal, M3).
+- [ ] **C3.** Calendar reminder for the end of November 2027, and each year after: renew the signing certificate (M3). The one Xcode made on 2026-12-01 expires on **2027-12-01**; once it has, the installed app no longer launches (`Code Signature Invalid`). A `make install` alone does not renew anything: it signs again with the same certificate, which keeps its end date, and `xcodebuild` from the command line never makes a new one (M12). Written on 2026-12-07, a year ahead: not tried.
+  1. In Xcode: Settings → Accounts → the Personal Team → Manage Certificates → + → Apple Development. After the expiry, opening the project's Target → Signing & Capabilities, with automatic signing on, should make one too. Quit Xcode; delete the `TodoMenuBar-…` folders it may leave in `~/Library/Developer/Xcode/DerivedData` (M22).
+  2. `make install`, then `make check-signing SIGNED_APP=/Applications/TodoMenuBar.app` (the app's name as in `Config/App.xcconfig`).
+  3. Check the new end date: an agent reads it with `security find-certificate -a -c "Apple Development" -p`, then `openssl x509 -noout -enddate` on each certificate. Print the dates only: the certificate's name holds the account's email address.
+  4. A keychain prompt may appear once at the next launch (C1): enter the Mac password and choose "Always Allow". Unlikely: the app's designated requirement names the certificate's common name, which a renewed certificate normally keeps (checked on 2026-12-07, M17).
+  5. The login item of step 6.4 should survive the renewal: check that the icon comes back at the next login, and switch "Open at login" on again otherwise.
 
 ### 5D. Only if the repository becomes public
 
@@ -1003,7 +1008,7 @@ Ranked by impact.
 | 2 | Azure for Students cannot be opened with the personal account, or the school address is not accepted | medium | Azure free account with a card. To run M0 without waiting, the spike can borrow the public "Microsoft Graph Command Line Tools" client ID (`14d82eec-204b-4c2f-b7e8-296a70dab67e`), as [mstodo-mcp][s-burnedikt] does. Spike only, typed into `Local.xcconfig` like any client ID (the script has no built-in default): the app needs its own registration for the redirect URI |
 | 3 | A token, the client ID or personal data (address, task titles) is committed and published; git history keeps it for good | low, but hard to undo | nothing sensitive is ever written inside the working tree (§4.8); `sanitize` for fixtures; `make check` and the pre-commit hook from the first commit; `--history` scan before going public. If it happens anyway: first revoke the app at <https://account.microsoft.com/privacy/app-access>, which kills the refresh token, then clean the history |
 | 4 | `MenuBarExtra` focus or keyboard bugs on macOS 27 | medium | Plan B in decision 7, one file |
-| 5 | The Personal Team certificate expires after a year and the app stops launching | certain | `make install` once a year (C3); `make check-signing` guards against an embedded profile |
+| 5 | The Personal Team certificate expires after a year and the app stops launching | certain | renewal at the end of November each year, the first before 2027-12-01 (C3: a new certificate from Xcode, then `make install`); `CLAUDE.md` points there; `make check-signing` guards against an embedded profile |
 | 6 | A date mapping error puts a task on the wrong day near midnight or after travel | medium | `LocalDay` everywhere, explicit `date` on the feed, the due-day rules of decision 31 tested on the M0 fixtures |
 | 7 | A task is created twice after an ambiguous timeout | low | the moment of the `POST` is saved before it leaves, and the task's list is searched before any retry (steps 4.4, 6.3); a task the server makes after that search, from a request it got late, is not caught |
 | 8 | Exchange throttles requests | low | serial requests, two at a time for the due-today sweep only (decision 29), `Retry-After`, 60 s background cadence for the feed and 5 minutes for the sweep |

@@ -1437,3 +1437,19 @@ Verified: `make build`, `make test`, `make check`; `make install`. The Debug cop
 - *`.metadata_never_index` in `build/`*: reported ignored by recent versions of macOS; not tried.
 
 **The owner's check of step 6.4**, after the entry above: in the copy installed by `make install`, "Open at login" switched on; System Settings listed the app among the login items (§5C C2); the app quit from its settings, then the macOS session closed and opened again: the icon came back, still signed in, with no keychain dialog, and the running process was `/Applications/TodoMenuBar.app` (started at the new login). The Debug build opened from the Finder while the installed copy ran added no second icon. Step 6.4 and C2 are ticked.
+
+## 2026-12-07 — The yearly renewal of the signing certificate, findable (Claude Code, Claude Opus 5.5)
+
+**Context.** The owner asked whether the repository says what to do when the certificate expires (§5C C3), and whether a later Claude Code session would find it from "the app no longer starts". It was in `PLAN.md` (M3, C3, §8 risk 5, decision 14) and in the `Makefile`'s comment of `install`, but not in `CLAUDE.md`, the one file every session reads first, and C3 said only "run `make install`".
+
+**Done.** Read from the keychain: the "Apple Development" certificate is valid from 2026-12-01 to 2027-12-01 (dates only printed). `CLAUDE.md` gets a line: symptom, cause, date, and C3 to read first. C3 now gives the date and the steps: a new certificate from Xcode first, then `make install`, the check of the new date, the keychain and the login item; §8 risk 5 points to it. Owner's agreement given in the conversation.
+
+**Choices.**
+
+- *A new certificate from Xcode first.* C3 used to say "run `make install`" in November: that signs again with the same certificate, whose end date does not move, and `xcodebuild` from the command line never makes a new one (M12). Xcode's Manage Certificates does, before the expiry; after it, automatic signing should too. Not tried, since the certificate is valid for another year.
+- *Keychain*: the installed app's designated requirement names the leaf certificate's common name (`leaf[subject.CN]`, read on 2026-12-07 without printing it), not its hash; a renewed development certificate normally keeps that name, so no prompt is expected. C1 stays the answer if one comes.
+
+**Considered and rejected.**
+
+- *`-allowProvisioningUpdates` in `make install`*, which lets `xcodebuild` ask Apple for a certificate: it can also bring a provisioning profile, which this setup avoids (decision 1); Xcode, once a year, is simpler to reason about.
+
