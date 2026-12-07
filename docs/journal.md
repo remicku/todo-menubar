@@ -1357,3 +1357,27 @@ The owner checked by hand: two tasks of My Day and a task due today ticked on th
 
 - *Keeping the minute at the opening* (what the agent advised first): the owner preferred the panel right at each opening, for a cost found to be small.
 - *Waiting for the sweep before showing anything*: the whole panel would wait 3 to 4 seconds for tasks that rarely change.
+
+## 2026-12-07 — The lists of the tasks due today on screen read first (Claude Code, Claude Opus 5.5)
+
+**Context.** With a sweep at each opening of the panel, a task due today ticked on the phone showed 3 to 4 seconds after the opening, where the tasks of My Day showed at once. The owner asked whether that could be shorter. The agent offered three lists at a time instead of two (2.5 s in M0, G15; decision 29 chose two assuming the feed could be read during a sweep, which the app never does, but three plus a write is the mailbox's limit of four), and reading first the lists of the tasks due today on screen. The owner chose the second.
+
+**Done.** When the panel opens or at Refresh (`ReadUrgency.now`), `MyDayFeedProvider` reads first the lists of the tasks due today that its first snapshot showed from the last sweep, not those also in My Day, and hands over a snapshot at once; the whole sweep follows, for a task that became due today in another list. `sweepAgain(_:on:)` keeps the tasks it read in the last sweep, in the order a whole sweep gives, without changing that sweep's time; a failure counts as a failed sweep and ends this one. A refresh now hands over one to three snapshots. Tests: the three snapshots and the list asked first; no first read with no task due today on screen, with only tasks of My Day, or for a timer's sweep; a failed first read ending the sweep for a minute; a change on the phone after a tick of the app winning; the lists read first kept when the whole sweep then fails. A test of step 3.4 that held two requests of a sweep, waiting five minutes for it, now reads as a timer does. 409 tests.
+
+Verified: `make build`, `make test`, `make check`. Eight bugs put in a scratch copy of the package, each caught: no first read; a first read for the timer too; the lists of My Day's tasks read first; a failed first read going on to the whole sweep, or not holding the next try; the app's older tick winning over the phone; the first read not kept, or resetting the sweep's time. One of them, a first read for the timer too, was caught by a test that then waits forever for a second request: the run had to be stopped. That harness has no time limit.
+
+The owner checked by hand: a task due today ticked on the phone, then the panel opened at once: it showed ticked almost together with the tasks of My Day. The owner also changed the order of My Day on the phone and in the To Do Mac app: the panel followed, and so did the other device.
+
+**Choices.**
+
+- *Only when someone is looking*: a timer's sweep has nobody waiting for it.
+- *The writes of the app confirmed before the first read started give way to it on the tasks it found*: it read them after, so a change made on the phone since wins, as a whole sweep does (`updates`).
+- *A failure of the first read ends the sweep*: a 429 there would likely meet the whole sweep too, with 34 more requests.
+
+**Considered and rejected.**
+
+- *Three lists at a time* (above): the owner chose the first read; it can still be added, at the limit of four requests at once.
+
+**Open points.**
+
+- A test that waits for requests (`FakeHTTPClient.waitForRequests`) hangs instead of failing when they never come.
