@@ -1381,3 +1381,59 @@ The owner checked by hand: a task due today ticked on the phone, then the panel 
 **Open points.**
 
 - A test that waits for requests (`FakeHTTPClient.waitForRequests`) hangs instead of failing when they never come.
+
+## 2026-12-07 — Step 6.4, install and launch at login (Claude Code, Claude Opus 5.5)
+
+**Done.** `TodoMenuBar/Platform/LoginItem.swift`: what macOS says of the login item (`SMAppService.mainApp.status`, read as on, off, or blocked in System Settings), whether this copy runs from /Applications, the switch (`register()`, `unregister()`), and System Settings opened on Login Items. In `SettingsView`, `LoginItemRows` in place of the constant switch of step 1.4. Three new strings, with their French (§3.5). In the `Makefile`: `install`; `check-signing` takes the copy to look at (`SIGNED_APP`, the Debug build by default), prints the kind of certificate and fails on an ad hoc signature; `build`, `run` and `install` share the build command, the check for `Local.xcconfig` and the quitting of the running copy. No change to `TodoCore` (409 tests).
+
+Verified: `make build` (no compiler warning; the sync added the three keys and a comment for "Open at login", nothing else), `make test`, `make check`, `make check-signing`. `make install` from the agent's shell: a Release build signed "Apple Development", with the entitlements of the Debug build, no provisioning profile; the Debug copy that was running quit; the copy in /Applications passed `codesign --verify --strict` and opened. Its first answer from Microsoft came 1.7 s after launch, with no keychain dialog (no `SecurityAgent` process): the Release build read the token silently, as the Debug builds do (M17). The switch, the login and the screens are the owner's check.
+
+**Choices.**
+
+- *The app keeps no copy of the choice.* macOS holds the list of login items; the settings read it at each opening of the window and each time the app comes back to the front, so a change made in System Settings shows.
+- *Only the copy in /Applications can switch it.* The Debug build has the same bundle identifier: registered from `build/`, it would ask macOS to open, at each login, a copy the next build replaces. The test compares the folder holding the bundle with the local Applications folder (`FileManager`, `.localDomainMask`): /Applications, not ~/Applications.
+- *Blocked in System Settings (`requiresApproval`): the switch is greyed, with a line and a button* that opens Login Items (`SMAppService.openSystemSettingsLoginItems()`, which Apple's header describes for this case). `register()` would fail there.
+- *A failure of `register()` or `unregister()` is only logged*: the switch reads the state again and shows what macOS kept.
+- *`make install` runs `check-signing` on the Release build before replacing anything*, then `codesign --verify --strict` on the copy. `ditto` copies the bundle unchanged, so the check says the same of both, and a build that fails it never takes the place of a working copy.
+- *`check-signing` prints only the kind of certificate* ("Apple Development"). The full name in `codesign -dvv`'s `Authority` line holds the Apple account's email address (checked without printing it): printed whole, it would land in terminal logs, or here.
+- *It fails on an ad hoc signature* ("Sign to Run Locally"): the designated requirement would change with each build, and the keychain would ask again (M17).
+
+**Considered and rejected.**
+
+- *Running `check-signing` on the installed copy only, after the copy* (the plan's first wording): a failing build would already have replaced a working one.
+- *A switch that opens System Settings itself when blocked*: a switch that opens another app surprises; a button says what it does.
+- *Accepting ~/Applications*: the plan and `make install` use /Applications.
+- *Removing `get-task-allow` from the Release build*: signing with the development certificate adds it; it only lets a debugger attach. Removing it is a project setting, a [MANUAL] step, for nothing here.
+
+**Departures from the plan.** `Localizable.xcstrings` in addition to the files listed. The order of `make install`, above. The check quits the app before logging out: macOS can reopen at login the apps that were open at logout, which would hide a login item that does not work. `PLAN.md` M17, §3.3, §3.5 and step 6.4 now say so; `CLAUDE.md` describes the new `check-signing`.
+
+**Open points.**
+
+- Which copy macOS opens at login while the Debug build sits in `build/` with the same bundle identifier: the owner's check looks at the path of the running process. (Answered below: the copy in /Applications.)
+- What the switch shows in the Debug copy once the installed copy has registered.
+- `requiresApproval` was not seen: removing the app from the Open at Login list may read as "off" instead.
+
+## 2026-12-07 — One copy of the app at a time, builds out of Spotlight (Claude Code, Claude Opus 5.5)
+
+**Context.** After `make install`, the owner searched Spotlight for the app, found four copies, opened two, and got two icons in the menu bar. The four: the Debug build of `make run` and the Release build of `make install`, both in `build/`, the copy in /Applications, and an Xcode build in `~/Library/Developer/Xcode/DerivedData` from the manual steps of December 2 (M22). Told what two copies at once risk (the same token, cache and outbox; both polling; the same queued change sent twice, so a task created twice; only one gets ⌃⌥T), the owner agreed to keep one copy at a time, and to move the builds out of Spotlight with a `.noindex` folder.
+
+**Done.** `TodoCore`: `Store/RunningCopy.swift`, which decides whether a copy quits, given those macOS lists as running; six tests. App: `Platform/SingleCopy.swift` asks macOS for the running copies with the app's bundle identifier (`NSRunningApplication`), and ends the process (`exit(0)`) when another one started first; `AppEnvironment.init` calls it before anything else. `Makefile`: everything builds into `build.noindex/` (`BUILD_DIR`); `.gitignore`, `CLAUDE.md`, `PLAN.md` follow. The old `build/` (603 MB) and the two `TodoMenuBar-…` folders of Xcode's `DerivedData` (about 100 MB each) were deleted; Xcode makes the latter again only when it builds the project. 415 tests.
+
+Verified: `make build`, `make test`, `make check`; `make install`. The Debug copy, opened while the installed one ran, quit at once, with the log line `Another copy of the app is already running: this one quits` (category `SingleCopy`); both copies opened in the same instant: one stayed. Spotlight (`mdfind` on the bundle identifier, and on the name) finds only `/Applications/TodoMenuBar.app`. Five bugs put in a scratch copy of `RunningCopy`: four failed tests (dates reversed, process IDs reversed, equal dates not falling to the process ID, a missing date read as the earliest); the fifth, a copy not excluding itself by process ID, changed nothing, since a copy never started before itself: that check was removed.
+
+**Choices.**
+
+- *The copy already running stays; the new one quits.* It is what macOS does for one app, and the sandbox has no simple way to quit another app. `make run` and `make install` quit the running copy before opening the new one, so they still replace it.
+- *The order: launch date, then process ID.* Two copies starting together (an open at login and macOS reopening the last session's apps) each see the other; the order is the same seen from both, so exactly one quits, which a test checks over every combination of dates.
+- *The decision in `TodoCore`, tested; the call to macOS in the app.* As for everything else (`CLAUDE.md`).
+- *The check at the top of `AppEnvironment.init`*, the first code the app runs: SwiftUI builds it as the `@State` of the `App`, before the `App`'s own `init` body would run. A second copy reads no token and registers no shortcut.
+- *A quiet quit*: the copy that stays already shows its icon, and nothing can open its panel from outside (M6).
+- *`build.noindex/` rather than an exclusion in System Settings → Spotlight*: it holds for anyone who clones the repository, and asks nothing by hand.
+
+**Considered and rejected.**
+
+- *The new copy quitting the old one* ("last opened wins"): it needs Apple events to another app, which the sandbox restricts; `make` already does it from outside.
+- *A lock file in the container*: a crash would leave it behind; macOS's list of running apps cannot go stale.
+- *`.metadata_never_index` in `build/`*: reported ignored by recent versions of macOS; not tried.
+
+**The owner's check of step 6.4**, after the entry above: in the copy installed by `make install`, "Open at login" switched on; System Settings listed the app among the login items (§5C C2); the app quit from its settings, then the macOS session closed and opened again: the icon came back, still signed in, with no keychain dialog, and the running process was `/Applications/TodoMenuBar.app` (started at the new login). The Debug build opened from the Finder while the installed copy ran added no second icon. Step 6.4 and C2 are ticked.

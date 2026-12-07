@@ -18,12 +18,12 @@ A macOS menu-bar app (SwiftUI, Swift 6, macOS 27 only, personal use) that mirror
 ## Commands
 
 ```sh
-make build          # xcodebuild, Debug, output in ./build; then syncs the string catalog with the code
+make build          # xcodebuild, Debug, output in ./build.noindex; then syncs the string catalog with the code
 make test           # swift test --package-path Packages/TodoCore
 make run            # build, quit any running copy, launch the Debug app
 make run L=fr       # same, forced to French (L=en for English)
 make check          # secret and personal-data scan, plus the French translations of the string catalog
-make check-signing  # bundle ID, entitlements, client ID present; fails if a provisioning profile is embedded
+make check-signing  # bundle ID, certificate, entitlements, client ID present; fails if a provisioning profile is embedded or the signature is ad hoc (SIGNED_APP=… for another copy)
 make install        # Release build into /Applications (from step 6.4)
 ```
 
