@@ -22,6 +22,13 @@ import os
 ///    follows; if it fails, the last result stays, and the next try comes a
 ///    minute later at the earliest, whoever asks.
 ///
+///    When the panel opens or the person asks, the lists that hold the tasks
+///    due today on screen are read first, a request or a few, and **a
+///    snapshot** follows at once: a task due today ticked or unticked on the
+///    phone shows in well under a second, where the whole sweep takes a few
+///    (G15). The whole sweep comes next, for a task that became due today in
+///    another list. A failure of this first read ends the sweep, as above.
+///
 /// The feed thus never waits for the sweep (§4.4: the sweep gives way to the
 /// feed): a task added to My Day on the phone shows as soon as the feed has it.
 ///
@@ -154,9 +161,19 @@ public actor MyDayFeedProvider: TodayProvider {
 
         // A cancelled refresh starts no sweep.
         try Task.checkCancellation()
-        guard sweepIsDue(on: day, urgency: urgency),
-              let due = await sweepDueTasks(on: day)
-        else { return }
+        guard sweepIsDue(on: day, urgency: urgency) else { return }
+        if urgency == .now {
+            // Someone is looking: the lists of the tasks due today that the
+            // first snapshot showed from the sweep come first.
+            let inFeed = Set(feed.map(\.id))
+            let shownLists = Set(kept.filter { !inFeed.contains($0.id) }.map(\.listID))
+            if !shownLists.isEmpty {
+                guard let due = await sweepAgain(shownLists, on: day) else { return }
+                output.yield(snapshot(of: day, feed: feed, due: due, fetchedAt: fetchedAt))
+                try Task.checkCancellation()
+            }
+        }
+        guard let due = await sweepDueTasks(on: day) else { return }
         output.yield(snapshot(of: day, feed: feed, due: due, fetchedAt: fetchedAt))
     }
 
@@ -275,6 +292,44 @@ public actor MyDayFeedProvider: TodayProvider {
         } catch {
             if RetryPolicy.classify(error) != .cancelled {
                 Self.logger.error("due-today sweep failed: \(AccessCheck.summary(of: error), privacy: .public)")
+            }
+            return nil
+        }
+    }
+
+    /// The tasks due on `day` with the lists `listIDs` read again, and those
+    /// of the other lists as the last sweep left them, in the order a whole
+    /// sweep gives them, with the app's writes applied over them; `nil` when
+    /// that read failed, or the setting was turned off meanwhile.
+    ///
+    /// The last sweep takes the new tasks but keeps its time: the rhythm of
+    /// five minutes and the check for a failed sweep (`sweepIsDue`) go by
+    /// whole sweeps. A failure counts as a failed sweep: the next comes a
+    /// minute later at the earliest, since the server may have asked for a
+    /// wait.
+    private func sweepAgain(_ listIDs: Set<String>, on day: LocalDay) async -> [TodoTask]? {
+        let start = now()
+        let window = DueTaskSweep.window(dueOn: day)
+        let read = lists.filter { listIDs.contains($0.id) }
+        do {
+            let found = try await sweep.tasks(in: read, dueFrom: window.from, dueTo: window.to, includingCompleted: true)
+            guard includesDueTasks, let last = lastSweep, last.day == day else { return nil }
+            // Decision 31's reading of the due day, as in a whole sweep.
+            let fresh = found.filter { $0.dueDay == day }
+            let freshByList = Dictionary(grouping: fresh, by: \.listID)
+            let tasks = lists.flatMap { list in
+                listIDs.contains(list.id) ? freshByList[list.id] ?? [] : last.tasks.filter { $0.listID == list.id }
+            }
+            lastSweep = (day, tasks, last.at)
+            // What this read found was read after the writes confirmed
+            // before it started: a change made on the phone since wins.
+            let freshIDs = Set(fresh.map(\.id))
+            updates = updates.filter { $0.value.at >= start || !freshIDs.contains($0.key) }
+            return applyingUpdates(to: tasks)
+        } catch {
+            lastSweepStart = (day, start)
+            if RetryPolicy.classify(error) != .cancelled {
+                Self.logger.error("due-today sweep of the lists shown failed: \(AccessCheck.summary(of: error), privacy: .public)")
             }
             return nil
         }
