@@ -11,9 +11,13 @@ endif
 
 PROJECT  := TodoMenuBar.xcodeproj
 SCHEME   := TodoMenuBar
-APP_PATH := build/Build/Products/Debug/$(APP_NAME).app
+# Where xcodebuild writes everything. Spotlight does not index a folder whose
+# name ends in ".noindex" (Xcode names its own folders so), so the builds here
+# do not show in Spotlight next to the copy in /Applications (PLAN.md step 6.4).
+BUILD_DIR := build.noindex
+APP_PATH := $(BUILD_DIR)/Build/Products/Debug/$(APP_NAME).app
 # The Release build, and where `make install` puts it.
-RELEASE_APP_PATH := build/Build/Products/Release/$(APP_NAME).app
+RELEASE_APP_PATH := $(BUILD_DIR)/Build/Products/Release/$(APP_NAME).app
 INSTALL_PATH     := /Applications/$(APP_NAME).app
 
 # The copy `make check-signing` looks at: the Debug build, unless the command
@@ -22,7 +26,7 @@ SIGNED_APP ?= $(APP_PATH)
 
 # One build command for Debug and Release; the configuration comes after it.
 XCODEBUILD := xcodebuild -project $(PROJECT) -scheme $(SCHEME) \
-  -destination 'platform=macOS' -derivedDataPath build -quiet
+  -destination 'platform=macOS' -derivedDataPath $(BUILD_DIR) -quiet
 
 # Config/Local.xcconfig holds the client ID and the team ID; without it the app
 # would build but could neither sign in nor be signed with your team, so stop
@@ -41,12 +45,12 @@ CATALOG  := TodoMenuBar/Localizable.xcstrings
 # While it compiles the app, the Swift compiler writes the strings it finds in
 # each source file to a .stringsdata file (build setting SWIFT_EMIT_LOC_STRINGS),
 # one folder per architecture. "TodoMenuBar.build" is the project, then the target.
-STRINGSDATA := build/Build/Intermediates.noindex/TodoMenuBar.build/Debug/TodoMenuBar.build/Objects-normal/*/*.stringsdata
+STRINGSDATA := $(BUILD_DIR)/Build/Intermediates.noindex/TodoMenuBar.build/Debug/TodoMenuBar.build/Objects-normal/*/*.stringsdata
 
 # These names are commands, not files to build.
 .PHONY: build test run check check-signing install
 
-# Debug build of the app into ./build.
+# Debug build of the app into ./build.noindex.
 #
 # Then the string catalog is synced with the code, as Xcode does after each
 # build; xcodebuild does not (PLAN.md P6). A new string in the code appears in
