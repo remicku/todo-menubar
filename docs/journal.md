@@ -1453,3 +1453,46 @@ Verified: `make build`, `make test`, `make check`; `make install`. The Debug cop
 
 - *`-allowProvisioningUpdates` in `make install`*, which lets `xcodebuild` ask Apple for a certificate: it can also bring a provisioning profile, which this setup avoids (decision 1); Xcode, once a year, is simpler to reason about.
 
+
+## 2026-12-07 — Step 6.5, open in To Do (Claude Code, Claude Opus 5.5)
+
+**Done.** In `TodoCore`: `Models/ToDoSearchLink.swift`, the link `ms-to-do://search/…` for a title, and `ToDoSearchLinkTests.swift` (8 tests); 423 tests in all. In the app: `ToDoAppLauncher.search(for:)`; in `TaskRow`, the title and the line under it are a plain button, with the pointing hand of a link and a tooltip; in `PanelView`, Return on the selected row, and `closePanel()`, which closes the panel once it has opened To Do (a title, Return, "Open To Do") and on Esc. One new string with its French, "Search for this task in To Do" (§3.5).
+
+Verified: `make build` (no compiler warning; the sync added only the new key), `make test`, `make check`. Bugs put in a scratch copy of `ToDoSearchLink`, one at a time, each made tests fail: the title encoded once, `%` kept by the second pass, `.urlPathAllowed` for the first, `+` left as is, no trimming, a link for a blank title (and, against the first version, `.urlQueryAllowed`, spaces only trimmed, spaces written `+`). `.alphanumerics` as the set of characters kept changed nothing: Apple documents that `addingPercentEncoding` ignores the characters of that set outside ASCII. The comment that said otherwise was corrected.
+
+The owner checked by hand, with two tasks of My Day: a click on the title, and Return on the selected row, open the To Do app on a search for the title, with the task among the results, whether To Do was open or quit.
+
+**Where reality differed from the plan** (`PLAN.md` M11 and step 6.5 corrected):
+
+- *A title with a `/` opened To Do without a search.* The made-up task `Test é/a?b#c+d & e`, created in the Mac app, opened To Do on its home page with an empty search field. `WLCore`, the framework of the To Do app that handles links, uses `pathComponents`, and Foundation decodes `%2F` there into a separator: the link had one component too many. Three links the owner opened with `open` settled it: `a%2Fb` gave no search; the title with a space for the `/` gave `Test é a?b#c+d & e` and found the task; the title with `%252F` gave `Test é/a?b#c+d & e` and found it. So the app decodes the text a second time after splitting the path, and `? # + &` and accents were never the problem. The link is now encoded twice: after the first decoding there is no `/` left to split on and no bare `%` for the second to misread, and the second gives the title back. The tests read the link as To Do does (the components of the path, then one more decoding) and include the three links of the owner, with the answers To Do gave. With the fix, the owner checked from the panel: the made-up task searches for its exact title, also once renamed with a `%` at the end, and the plain titles still work.
+
+**Choices.**
+
+- *The title is percent-encoded twice*, all but ASCII letters, digits and `-._~` each time: above.
+- *The link is built in `TodoCore`*, where it is tested; the app only hands it to macOS.
+- *The title is searched as Microsoft has it, trimmed at its ends.* A blank title, which no search finds, opens the app as "Open To Do" does, without its web fallback.
+- *The link goes to the To Do app by its bundle identifier* (`NSWorkspace.open(_:withApplicationAt:)`), not to whatever app claims the `ms-to-do` scheme: the same lookup as "Open To Do", and "not installed" is the same test. Without the app, nothing happens (decision 30: no browser).
+- *The click target is the title and the line under it, the whole width up to the star*, not only the letters: a short title would be a small target, and in To Do itself a click on a task opens it. The checkbox, the star (a toggle in V2, §9) and "Retry" stay outside.
+- *A pointing hand* (`pointerStyle(.link)`) *and a tooltip*: nothing else shows that a title can be clicked, and the click leaves the panel for another app.
+- *VoiceOver*: the button trait, the hint and the action are set on the item that combines the title, the details and the star, rather than left to how `.combine` merges a child button. Not tried with VoiceOver.
+- *Return on the title of "Completed" opens or closes it*, as Space does: Return acts on the selected row. With nothing selected, Return does nothing, without a beep; key down only, so that holding it does not open the search again and again.
+- *A completed task and a new task not yet sent are searched too*: the second finds nothing until it is created; not worth a special case.
+- *The panel closes when it opens To Do*, for a title, Return and "Open To Do" (owner's decision, below). Not when nothing opens: without the To Do app, a title does nothing and the panel stays (`ToDoAppLauncher.search(for:)` says whether the app is there).
+- *Esc's action sent to the key window* (`NSApp.sendAction(_:to: NSApp.keyWindow, from:)`), not along the responder chain as step 6.1 sent it from the list: a click on a title may come while the add field has the keyboard, and what the field's editor does with the action on its way up is not known. While the panel is used, it is the key window, and its window is what handles the action. Esc goes the same way now, through the same function.
+- *The async `open`, in a `Task`*: the completion-handler version calls back off the main actor, where the app target's default main-actor isolation forbids reading the logger. A failure is logged with the error's domain and code only: the link holds the title, and an error's description may quote it.
+
+**Considered and rejected.**
+
+- *A space in place of each `/`*: the owner's second link found the task that way too, but the search field would show a text that is not the title; encoded twice, it is the title.
+- *The web link that opens the exact task*: decision 30.
+- *`.urlPathAllowed`*: it keeps `/`, `+`, `&` and `=`.
+- *Disabling the click when the To Do app is missing*: the plan has it do nothing, and asking Launch Services at each drawing of each row costs something for a case that does not arise on this Mac.
+
+**Departures from the plan.** More files than listed: `PanelView` (Return, closing the panel), `CompletedSection` (passes the click on to the panel), `Localizable.xcstrings` (the tooltip), and `TodoCore`. "Open To Do" (step 3.7) now closes the panel too. The check got a made-up title with special characters, and a run with the To Do app quit (§3.1, §3.5, §4.1 and step 6.5).
+
+**Decided with the owner: the panel closes when it opens To Do.** The first build left it open: To Do came to the front, and the panel stayed over its window until a click outside it, for a title as for "Open To Do". The owner noticed that another menu-bar app they use also leaves its panel open when it opens its settings, and asked which was better. The agent's answer: macOS's own transient panels (Control Center's "Wi-Fi Settings…", a Notification Center widget, Spotlight) close when they hand over to another app; the other app's panel probably stays because a `MenuBarExtra` has no API to close it (step 6.1), not by design; open, the panel covers part of To Do's window; reopening it is one click. The case for leaving it open, going through several tasks one after the other, weighs little: To Do shows one search at a time. The owner chose to close it, then confirmed on that build: a title, Return and "Open To Do" close the panel, also with the keyboard in the add field, and Esc still closes it from the list and from the field. Step 6.5 is ticked.
+
+**Open points.**
+
+- The settings' gear and "Sign In…" open the app's own window and leave the panel open; the same rule could apply to them, outside this step.
+- VoiceOver untried on the title's action.
