@@ -26,6 +26,9 @@ import os
 /// A change Microsoft refuses for good stays known, in memory, so that its
 /// row says so with "Retry" (`failure(of:)`, `retry(_:)`, step 4.5).
 ///
+/// The settings' Refresh asks it for a refresh (`refresh()`), which the app
+/// hands to `SyncEngine` (step 6.3).
+///
 /// `@MainActor @Observable`, like `AccountStore`: the views read it, and
 /// SwiftUI redraws them when the snapshot, the operations, `today` or
 /// `status` change. `SyncEngine` hands it the snapshots, moves `today` on at
@@ -86,8 +89,15 @@ public final class TodayStore {
     /// until it closes (`acknowledgeExpiredChanges()`).
     public private(set) var hasExpiredChanges = false
 
+    /// How many times the person asked for a refresh (`refresh()`). The app
+    /// watches it and asks `SyncEngine`; only `refresh()` moves it.
+    public private(set) var refreshesRequested = 0
+
     private let cache: SnapshotStore
     private let outbox: Outbox
+    /// Where a new task goes: the list chosen in the settings when it is
+    /// added (step 6.3). `nil` in tests that do not choose: the default list.
+    private let preferences: Preferences?
     /// Dates the operations.
     private let now: @Sendable () -> Date
 
@@ -102,17 +112,20 @@ public final class TodayStore {
     /// changes saved in `outbox` applied over it; `SyncEngine` sends them
     /// once it starts.
     ///
-    /// - Parameter now: the clock that dates the operations; tests pass
-    ///   their own.
+    /// - Parameters:
+    ///   - preferences: the settings, for the list a new task goes to.
+    ///   - now: the clock that dates the operations; tests pass their own.
     public init(
         cache: SnapshotStore,
         outbox: Outbox,
         today: LocalDay,
+        preferences: Preferences? = nil,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.cache = cache
         self.outbox = outbox
         self.today = today
+        self.preferences = preferences
         self.now = now
         snapshot = cache.load()
         // The one being sent at quit goes again first: the file keeps it
@@ -196,7 +209,7 @@ public final class TodayStore {
     /// that the change could not be saved.
     public func failure(of task: TodoTask) -> ChangeFailure? {
         guard let operation = refused.last(where: { $0.taskID == task.id }) else { return nil }
-        if case .create(_, _, _?) = operation.change, snapshot?.source.isMyDay ?? true {
+        if case .create(_, _, _, _?) = operation.change, snapshot?.source.isMyDay ?? true {
             return .notInMyDay
         }
         return .notSaved
@@ -249,8 +262,11 @@ public final class TodayStore {
     }
 
     /// Adds a task titled `title` to My Day (§3.1, step 4.3): it shows at
-    /// the top at once, and `SyncEngine` creates it in the default list,
-    /// then puts it at the top of My Day.
+    /// the top at once, and `SyncEngine` creates it in the list chosen in
+    /// the settings at this moment (step 6.3), the default list unless the
+    /// person chose another, then puts it at the top of My Day. Changing
+    /// the setting afterwards does not move a task already added and not
+    /// sent yet.
     ///
     /// The title is made one line (`taskTitle(from:)`): a text pasted with
     /// line breaks gives one task, not a title Microsoft would show on
@@ -262,7 +278,7 @@ public final class TodayStore {
     public func add(title: String) -> Bool {
         let title = Self.taskTitle(from: title)
         guard !title.isEmpty else { return false }
-        queued.append(.create(title: title, at: now()))
+        queued.append(.create(title: title, in: preferences?.newTaskList?.id, at: now()))
         saveOutbox()
         operationsAdded += 1
         return true
@@ -294,6 +310,14 @@ public final class TodayStore {
         queued.append(PendingOperation(operation.change, at: now()))
         saveOutbox()
         operationsAdded += 1
+    }
+
+    /// Asks for a refresh now: the settings' Refresh (§3.3, step 6.3). The
+    /// app hands it to `SyncEngine` (`SyncEngine.Reason.requested`), which
+    /// does nothing while nobody is signed in, or while the server's
+    /// `Retry-After` wait runs.
+    public func refresh() {
+        refreshesRequested += 1
     }
 
     /// The panel has shown that changes were given up (`hasExpiredChanges`):
@@ -337,9 +361,9 @@ public final class TodayStore {
     /// send of `id` is its second step, My Day.
     func recordCreated(_ id: UUID, as address: TaskAddress) {
         guard var operation = sending, operation.id == id,
-              case .create(let localID, let title, nil) = operation.change
+              case .create(let localID, let title, let listID, nil) = operation.change
         else { return }
-        operation.change = .create(localID: localID, title: title, created: address)
+        operation.change = .create(localID: localID, title: title, listID: listID, created: address)
         operation.maybeCreatedSince = nil
         sending = operation
         queued = queued.map { $0.retargeted(from: localID, to: address) }
@@ -352,7 +376,7 @@ public final class TodayStore {
     /// the task before it creates another. `nil`: the request made nothing
     /// after all (it never reached Graph), and the next try need not ask.
     func recordCreateAttempt(_ id: UUID, at date: Date?) {
-        guard var operation = sending, operation.id == id, case .create(_, _, nil) = operation.change else { return }
+        guard var operation = sending, operation.id == id, case .create(_, _, _, nil) = operation.change else { return }
         operation.maybeCreatedSince = date
         sending = operation
         saveOutbox()
@@ -383,7 +407,7 @@ public final class TodayStore {
     private func removeSending(_ id: UUID) -> PendingOperation? {
         guard let operation = sending, operation.id == id else { return nil }
         sending = nil
-        if case .create(let localID, _, nil) = operation.change {
+        if case .create(let localID, _, _, nil) = operation.change {
             queued.removeAll { $0.taskID == localID }
         }
         saveOutbox()
@@ -473,7 +497,7 @@ public final class TodayStore {
 public enum ChangeFailure: Equatable, Sendable {
     /// Microsoft refused it: "Could not save", and "Retry".
     case notSaved
-    /// Graph created the new task in the default list, and My Day refused
+    /// Graph created the new task in its list, and My Day refused
     /// it: "Not in My Day", and "Retry" asks My Day again.
     case notInMyDay
 }
@@ -494,7 +518,7 @@ extension PendingOperation {
 
     /// A create whose task Graph has not made: it exists only in the panel.
     var isUncreated: Bool {
-        if case .create(_, _, nil) = change { true } else { false }
+        if case .create(_, _, _, nil) = change { true } else { false }
     }
 
     /// Whether this ticks one of the tasks `ids`.

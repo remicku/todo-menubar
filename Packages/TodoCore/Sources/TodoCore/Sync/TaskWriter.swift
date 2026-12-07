@@ -22,39 +22,43 @@ public protocol TaskWriter: Sendable {
     ///   task no longer exists.
     func setDueDay(_ day: LocalDay, taskID: String, listID: String) async throws
 
-    /// Creates an open task titled `title` in the default list (§4.6), and
-    /// returns where it is.
+    /// Creates an open task titled `title` in the list `listID` (§4.6, step
+    /// 6.3), and returns where it is. `nil`, or a list the account no longer
+    /// has: the default list.
     ///
     /// - Throws: what `AuthorizedClient` throws. Not safe to call again after
     ///   a failure that `RetryPolicy.mayHaveBeenApplied(_:)` cannot rule
     ///   out: the task may exist already, and `findTask` looks for it.
-    func createTask(title: String) async throws -> TaskAddress
+    func createTask(title: String, inList listID: String?) async throws -> TaskAddress
 
-    /// The open task of the default list titled exactly `title` and created
-    /// at `since` or later, if there is one: the task an earlier
-    /// `createTask(title:)` may have made without the app learning it
-    /// (§4.6). The first one found, if several are.
+    /// The open task titled exactly `title` and created at `since` or later,
+    /// in the list `createTask(title:inList:)` puts a task asked for `listID`
+    /// into, if there is one: the task an earlier create may have made
+    /// without the app learning it (§4.6). The first one found, if several
+    /// are.
     ///
     /// - Throws: what `AuthorizedClient` throws.
-    func findTask(title: String, createdSince since: Date) async throws -> TaskAddress?
+    func findTask(title: String, createdSince since: Date, inList listID: String?) async throws -> TaskAddress?
 }
 
 extension GraphAPI: TaskWriter {
-    /// Two requests: the lists, for the default list's ID, then the task.
-    /// The ID is not kept: a create is rare, and step 6.3 lets the person
-    /// choose the list, from lists the settings read anyway.
-    public func createTask(title: String) async throws -> TaskAddress {
-        let task = try await createTask(title: title, listID: defaultListID())
+    /// Two requests: the lists, to know whether the chosen list still
+    /// exists, or the default list's ID; then the task. The lists are not
+    /// kept: a create is rare, and a list deleted on the phone would be
+    /// noticed only at the next read.
+    public func createTask(title: String, inList listID: String?) async throws -> TaskAddress {
+        let task = try await createTask(title: title, listID: newTaskListID(chosen: listID))
         return TaskAddress(taskID: task.id, listID: task.listID)
     }
 
-    /// The lists, for the default list's ID, then every open task of that
-    /// list, compared here: Graph's filter on the status is the one M0
-    /// checked (G10), and a filter on the title or on the creation date
+    /// The lists, for the list a create would use (`newTaskListID(chosen:)`,
+    /// the same rule as `createTask(title:inList:)`), then every open task
+    /// of that list, compared here: Graph's filter on the status is the one
+    /// M0 checked (G10), and a filter on the title or on the creation date
     /// was not tried. A task Graph sent no creation date for never matches:
     /// the app cannot tell that it is recent.
-    public func findTask(title: String, createdSince since: Date) async throws -> TaskAddress? {
-        let listID = try await defaultListID()
+    public func findTask(title: String, createdSince since: Date, inList listID: String?) async throws -> TaskAddress? {
+        let listID = try await newTaskListID(chosen: listID)
         let task = try await openTasks(listID: listID).first { task in
             task.title == title && task.createdAt.map { $0 >= since } == true
         }

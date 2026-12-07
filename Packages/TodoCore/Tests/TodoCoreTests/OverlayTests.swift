@@ -95,6 +95,23 @@ struct OverlayTests {
         #expect(!snapshot.tasks.contains { overlay.isPending($0) })
     }
 
+    @Test("A created task shows the list chosen for it, then the one Graph created it in; none for the default list")
+    func createInList() throws {
+        let chosen = Overlay([operation(.create(localID: "local:1", title: "Task 9", listID: "fake-id-0007"))], on: snapshot)
+        #expect(chosen.tasks.first?.listID == "fake-id-0007")
+
+        let created = Overlay([operation(.create(
+            localID: "local:1",
+            title: "Task 9",
+            listID: "fake-id-0007",
+            created: TaskAddress(taskID: "fake-id-0045", listID: "fake-id-0001")
+        ))], on: snapshot)
+        #expect(created.tasks.first?.listID == "fake-id-0001")
+
+        let inDefault = Overlay([operation(.create(localID: "local:1", title: "Task 9"))], on: snapshot)
+        #expect(inDefault.tasks.first?.listID == "")
+    }
+
     @Test("Two quick adds: the newer is on top, as on the phone")
     func twoCreates() {
         let overlay = Overlay([

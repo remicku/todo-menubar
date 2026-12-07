@@ -1,15 +1,24 @@
 import Foundation
+import os
 
 /// The official Microsoft Graph v1.0 API, for To Do (PLAN.md §1.1, §4.2).
 ///
 /// It reads the lists (step 2.5) and the open tasks due in a window (step
-/// 3.4), ticks and unticks a task (step 4.2), creates one (step 4.3), reads
-/// every open task of a list (step 4.4), and sets a due date (step 6.2).
+/// 3.4), ticks and unticks a task (step 4.2), creates one (step 4.3) in the
+/// list the settings choose (step 6.3), reads every open task of a list
+/// (step 4.4), and sets a due date (step 6.2).
 /// The bearer token, the host check and the retry after a 401 belong to
 /// `AuthorizedClient` (step 3.2).
 public struct GraphAPI: Sendable {
     /// The force unwrap is on fixed text that is a valid URL.
     static let baseURL = URL(string: "https://graph.microsoft.com/v1.0")!
+
+    /// The subsystem is the app's bundle identifier (decision 22). Lines hold
+    /// no title, no list name and no ID.
+    private static let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "TodoCore",
+        category: "GraphAPI"
+    )
 
     private let client: AuthorizedClient
 
@@ -22,13 +31,29 @@ public struct GraphAPI: Sendable {
         try await collection(at: Self.baseURL.appending(path: "me/todo/lists"))
     }
 
-    /// The ID of the built-in "Tasks" list, Graph's `defaultList` (G5): where
-    /// the app creates tasks (§4.6). Read from the lists at each call.
+    /// The ID of the list a new task goes to (§4.6, step 6.3): `chosen`, the
+    /// list picked in the settings, while the account still has it;
+    /// otherwise the built-in "Tasks" list, Graph's `defaultList` (G5).
+    /// Read from the lists at each call.
     ///
-    /// - Throws: `APIError.invalidResponse` when no list is the default one,
-    ///   which To Do never allows: an answer the app cannot use.
-    public func defaultListID() async throws -> String {
-        guard let list = try await lists().first(where: { $0.wellknownListName == "defaultList" }) else {
+    /// A list deleted on another device, or one of another account, thus
+    /// gives way to the default list instead of failing every add: the task
+    /// is never lost. The flagged emails, which the settings do not offer,
+    /// give way too.
+    ///
+    /// - Parameter chosen: `nil` for the default list.
+    /// - Throws: `APIError.invalidResponse` when the default list is needed
+    ///   and no list is the default one, which To Do never allows: an
+    ///   answer the app cannot use.
+    public func newTaskListID(chosen: String?) async throws -> String {
+        let lists = try await lists()
+        if let chosen {
+            if lists.contains(where: { $0.id == chosen && $0.wellknownListName != "flaggedEmails" }) {
+                return chosen
+            }
+            Self.logger.notice("the list chosen for new tasks is gone: the default list instead")
+        }
+        guard let list = lists.first(where: { $0.wellknownListName == "defaultList" }) else {
             throw APIError.invalidResponse
         }
         return list.id

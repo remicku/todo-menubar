@@ -16,6 +16,9 @@ import os
 /// step 6.2), its title is "Today"; when that is because My Day could not be
 /// read, a banner above the tasks says so.
 ///
+/// With "Show completed tasks" off in the settings (§3.3, step 6.3), there
+/// is no "Completed" section: a ticked task leaves the list after its 1.5 s.
+///
 /// The keyboard (§3.1, step 6.1): the panel opens with the keyboard on the
 /// list and nothing selected, so nothing is highlighted until an arrow key
 /// is pressed; ↑ and ↓ move the selection, Space ticks or unticks the task,
@@ -30,8 +33,9 @@ struct PanelView: View {
     /// Today's tasks and the sync state. `@Observable`: the panel redraws
     /// when the snapshot, the day or the status changes.
     @Environment(TodayStore.self) private var store: TodayStore?
-    /// The source chosen in the settings, for the title before any task is
-    /// known. `nil` only in a preview.
+    /// The settings: the source chosen, for the title before any task is
+    /// known, and whether to show the completed tasks. `nil` only in a
+    /// preview.
     @Environment(Preferences.self) private var preferences: Preferences?
 
     /// The "Completed" section starts collapsed (§3.1), then stays as left.
@@ -116,6 +120,12 @@ struct PanelView: View {
     /// The store, when someone is signed in: the only time it has tasks.
     private var signedInStore: TodayStore? {
         account?.isSignedIn == true ? store : nil
+    }
+
+    /// Whether the settings let the panel show the completed tasks. The
+    /// count in the header counts the open ones either way.
+    private var listsCompletedTasks: Bool {
+        preferences?.showsCompletedTasks ?? true
     }
 
     /// Whether the panel shows My Day, rather than the tasks due today and
@@ -244,7 +254,7 @@ struct PanelView: View {
     private func scrollingRows(of store: TodayStore) -> some View {
         let kept = Set(lingering.keys)
         let open = store.openTasks(keeping: kept)
-        let completed = store.completedTasks(keeping: kept)
+        let completed = listsCompletedTasks ? store.completedTasks(keeping: kept) : []
         let rows = Self.rows(open: open, completed: completed, showsCompleted: showsCompleted)
         // The selected row is drawn only while the list has the keyboard:
         // in the add field, the keyboard is no longer on it.
@@ -367,7 +377,7 @@ struct PanelView: View {
         let kept = Set(lingering.keys)
         return Self.rows(
             open: store.openTasks(keeping: kept),
-            completed: store.completedTasks(keeping: kept),
+            completed: listsCompletedTasks ? store.completedTasks(keeping: kept) : [],
             showsCompleted: showsCompleted
         )
     }

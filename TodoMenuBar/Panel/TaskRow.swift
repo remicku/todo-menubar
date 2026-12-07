@@ -136,7 +136,7 @@ struct TaskRow: View {
     }
 
     /// "⚠ Could not save · Retry", or "⚠ Not in My Day · Retry" for a new
-    /// task My Day refused, which is in the default list all the same.
+    /// task My Day refused, which is in its list all the same.
     private func failureLine(_ failure: ChangeFailure) -> some View {
         HStack(spacing: 4) {
             Label {
@@ -144,7 +144,7 @@ struct TaskRow: View {
                 case .notSaved:
                     Text("Could not save", comment: "Under a task: Microsoft refused the change made to it in the panel (a tick, a new task).")
                 case .notInMyDay:
-                    Text("Not in My Day", comment: "Under a new task: it was created in the default list, but Microsoft To Do's My Day view refused it.")
+                    Text("Not in My Day", comment: "Under a new task: it was created in its list, but Microsoft To Do's My Day view refused it.")
                 }
             } icon: {
                 Image(systemName: "exclamationmark.triangle.fill")

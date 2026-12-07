@@ -5,15 +5,22 @@ import os
 /// Proves that both access tokens work once signed in (PLAN.md step 2.5).
 ///
 /// It reads the lists through Graph, and the settings show how many there
-/// are. It asks for a Substrate token, and writes the result to the log:
-/// in Console.app, subsystem `com.remibrenaut.todomenubar`, the line reads
+/// are; the same read fills the settings' "New tasks go to" (step 6.3). It
+/// asks for a Substrate token, and writes the result to the log: in
+/// Console.app, subsystem `com.remibrenaut.todomenubar`, the line reads
 /// "substrate token ok" (Mode A) or "substrate token failed: …".
 @MainActor
 @Observable
 public final class AccessCheck {
+    /// Every To Do list of the account, built-in ones included, in Graph's
+    /// order. `nil` until the check has run, or when Graph failed.
+    public private(set) var lists: [TaskList]?
+
     /// How many To Do lists Graph returned, built-in ones included. `nil`
     /// until the check has run, or when Graph failed.
-    public private(set) var listCount: Int?
+    public var listCount: Int? {
+        lists?.count
+    }
     /// Whether a Substrate token could be minted. `nil` until the check has run.
     public private(set) var substrateTokenWorks: Bool?
 
@@ -35,11 +42,11 @@ public final class AccessCheck {
 
     /// Runs both checks, one after the other. Each one fails on its own.
     public func run() async {
-        listCount = nil
+        lists = nil
         substrateTokenWorks = nil
 
         do {
-            listCount = try await graph.lists().count
+            lists = try await graph.lists().map(TaskList.init(graph:))
             Self.logger.notice("graph lists ok")
         } catch {
             Self.logger.error("graph lists failed: \(Self.summary(of: error), privacy: .public)")

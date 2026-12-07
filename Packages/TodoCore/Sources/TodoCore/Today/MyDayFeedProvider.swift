@@ -17,10 +17,11 @@ import os
 ///    flagged emails, two at a time (`DueTaskSweep`), a few seconds. Open
 ///    and completed tasks: the official apps keep a task due today among My
 ///    Day's completed tasks once it is ticked (S10). It runs
-///    every five minutes, and when the panel opens unless the last try is
-///    less than a minute old. If it succeeds, **a second snapshot** follows;
-///    if it fails, the last result stays, and the next try comes a minute
-///    later at the earliest.
+///    every five minutes, when the panel opens unless the last try is less
+///    than a minute old, and when the person asks for a refresh unless the
+///    last try failed less than a minute ago (`ReadUrgency`). If it
+///    succeeds, **a second snapshot** follows; if it fails, the last result
+///    stays, and the next try comes a minute later at the earliest.
 ///
 /// The feed thus never waits for the sweep (§4.4: the sweep gives way to the
 /// feed): a task added to My Day on the phone shows as soon as the feed has it.
@@ -38,9 +39,10 @@ public actor MyDayFeedProvider: TodayProvider {
     /// The sweep runs again once its last result is this old (decision 29).
     static let sweepInterval: TimeInterval = 5 * 60
     /// No sweep starts sooner than this after the last one started, even when
-    /// the panel opens (§4.4) or the last one failed. It is also the longest
-    /// wait `Retry-After` can ask for (`RetryPolicy.maximumRetryAfter`), so a
-    /// throttled sweep never comes back too early.
+    /// the panel opens (§4.4), nor after one that failed, even when the
+    /// person asks. It is also the longest wait `Retry-After` can ask for
+    /// (`RetryPolicy.maximumRetryAfter`), so a throttled sweep never comes
+    /// back too early.
     static let sweepMinimumInterval: TimeInterval = 60
 
     private let myDay: any MyDayService
@@ -125,11 +127,11 @@ public actor MyDayFeedProvider: TodayProvider {
     /// One snapshot, or two when the sweep runs: see the type's description.
     // `nonisolated`: the protocol asks for a plain function. It only starts
     // the work, which runs on the actor in a task of its own.
-    public nonisolated func snapshots(for day: LocalDay, panelOpened: Bool) -> AsyncThrowingStream<TodaySnapshot, any Error> {
+    public nonisolated func snapshots(for day: LocalDay, urgency: ReadUrgency) -> AsyncThrowingStream<TodaySnapshot, any Error> {
         let (stream, continuation) = AsyncThrowingStream.makeStream(of: TodaySnapshot.self)
         let work = Task {
             do {
-                try await self.refresh(day, panelOpened: panelOpened, into: continuation)
+                try await self.refresh(day, urgency: urgency, into: continuation)
                 continuation.finish()
             } catch {
                 continuation.finish(throwing: error)
@@ -142,7 +144,7 @@ public actor MyDayFeedProvider: TodayProvider {
 
     private func refresh(
         _ day: LocalDay,
-        panelOpened: Bool,
+        urgency: ReadUrgency,
         into output: AsyncThrowingStream<TodaySnapshot, any Error>.Continuation
     ) async throws {
         let feed = try await myDay.tasks(for: day)
@@ -154,7 +156,7 @@ public actor MyDayFeedProvider: TodayProvider {
 
         // A cancelled refresh starts no sweep.
         try Task.checkCancellation()
-        guard sweepIsDue(on: day, panelOpened: panelOpened),
+        guard sweepIsDue(on: day, urgency: urgency),
               let due = await sweepDueTasks(on: day)
         else { return }
         output.yield(snapshot(of: day, feed: feed, due: due, fetchedAt: fetchedAt))
@@ -235,16 +237,22 @@ public actor MyDayFeedProvider: TodayProvider {
 
     // MARK: Sweep
 
-    private func sweepIsDue(on day: LocalDay, panelOpened: Bool) -> Bool {
+    private func sweepIsDue(on day: LocalDay, urgency: ReadUrgency) -> Bool {
         guard includesDueTasks,
               // Without the lists, there is nothing to sweep yet.
               listsReadAt != nil
         else { return false }
         if let start = lastSweepStart, start.day == day, isRecent(start.at, within: Self.sweepMinimumInterval) {
-            return false
+            // Less than a minute ago: only the person's request sweeps
+            // again, and only after a sweep that worked, which ended after
+            // it started. One that failed may have been asked to wait.
+            guard urgency == .requested, let lastSweep, lastSweep.day == day, lastSweep.at >= start.at else {
+                return false
+            }
+            return true
         }
         guard let lastSweep, lastSweep.day == day else { return true }
-        return panelOpened || !isRecent(lastSweep.at, within: Self.sweepInterval)
+        return urgency >= .panelOpened || !isRecent(lastSweep.at, within: Self.sweepInterval)
     }
 
     /// The tasks due on `day`, open and completed, with the writes confirmed

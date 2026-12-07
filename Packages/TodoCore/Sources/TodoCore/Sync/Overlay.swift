@@ -24,7 +24,8 @@ public struct Overlay: Equatable, Sendable {
     /// - A created task goes to the top, as the app asks the server to put
     ///   it (decision 27): of two, the newer is above. It shows under its
     ///   temporary ID, then under the server's once Graph has created it,
-    ///   with its list; once the snapshot has that ID, the snapshot's task
+    ///   with its list (before, the list chosen for it, if any); once the
+    ///   snapshot has that ID, the snapshot's task
     ///   shows instead, where the provider put it. In a snapshot of tasks
     ///   listed by due date, it is due `today`, as the engine makes it
     ///   (step 6.2), rather than in My Day.
@@ -53,11 +54,11 @@ public struct Overlay: Equatable, Sendable {
                 tasks[index].isCompleted = true
             case (.uncomplete, let index?):
                 tasks[index].isCompleted = false
-            case (.create(_, let title, let created), nil):
+            case (.create(_, let title, let listID, let created), nil):
                 tasks.insert(
                     Self.createdTask(
                         id: operation.taskID,
-                        listID: created?.listID ?? "",
+                        listID: created?.listID ?? listID ?? "",
                         title: title,
                         dueDay: createdDueDay,
                         at: operation.date
@@ -94,9 +95,11 @@ public struct Overlay: Equatable, Sendable {
     }
 
     /// A task as the panel shows it before the snapshot has it: the title,
-    /// and the list once Graph has created it there. Before, `listID` is
-    /// empty, which names no list and shows none. In My Day, unless it is
-    /// given a due day instead.
+    /// and its list: the one Graph created it in, or before that the one
+    /// the person chose for it (step 6.3). For the default list, until Graph
+    /// has created it, `listID` is empty, which names no list and shows
+    /// none, as the default list shows none. In My Day, unless it is given
+    /// a due day instead.
     private static func createdTask(id: String, listID: String, title: String, dueDay: LocalDay?, at date: Date) -> TodoTask {
         TodoTask(
             id: id,

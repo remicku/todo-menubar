@@ -20,15 +20,15 @@ public protocol TodayProvider: Sendable {
     ///
     /// - Parameters:
     ///   - day: the local day (`LocalDay(date:calendar:)`), never the UTC one.
-    ///   - panelOpened: `true` when the refresh runs because the panel just
-    ///     opened. Someone is looking, so a slow part is read again sooner
-    ///     (§4.4).
+    ///   - urgency: how soon the slow part is to be read again (§4.4):
+    ///     when the panel opens, someone is looking, and sooner still when
+    ///     the person asks for a refresh.
     /// - Returns: one snapshot, or two. The sequence throws only before the
     ///   first one, when the part that defines the day failed; the caller
     ///   then keeps the snapshot it has, and `RetryPolicy` says what the
     ///   error means. A failure of the slow part is not reported: its last
     ///   result stays, and a later refresh tries again.
-    func snapshots(for day: LocalDay, panelOpened: Bool) -> AsyncThrowingStream<TodaySnapshot, any Error>
+    func snapshots(for day: LocalDay, urgency: ReadUrgency) -> AsyncThrowingStream<TodaySnapshot, any Error>
 
     /// A write of the app reached Microsoft and changed the task `taskID`
     /// (§4.6). A provider that keeps tasks from an earlier read applies it to
@@ -39,6 +39,25 @@ public protocol TodayProvider: Sendable {
     /// would come back unticked with the next refresh, and stay so until
     /// the next sweep.
     func apply(_ update: TaskUpdate, toTask taskID: String) async
+}
+
+/// Why a refresh reads, as far as the slow part of a provider cares
+/// (`TodayProvider.snapshots(for:urgency:)`, PLAN.md §4.4): the due-today
+/// sweep of Mode A costs a request per list, so it runs on a rhythm of its
+/// own, sooner when someone is looking. In increasing order: a refresh that
+/// is more urgent than the one under way gets one more after it
+/// (`SyncEngine`).
+public enum ReadUrgency: Comparable, Sendable {
+    /// A timer, a wake, the network back, a new day, a write: the slow
+    /// part when its own rhythm says (every five minutes for the sweep).
+    case routine
+    /// The panel just opened: the slow part too, unless its last try is
+    /// less than a minute old.
+    case panelOpened
+    /// The person asked for it (the settings' Refresh, step 6.3): the slow
+    /// part too, even a minute after the last try, unless that try failed:
+    /// the server may have asked for a wait (`Retry-After`).
+    case requested
 }
 
 /// What a write taught the app about a task (`TodayProvider.apply(_:toTask:)`).

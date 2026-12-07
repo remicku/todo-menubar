@@ -5,21 +5,25 @@ import TodoCore
 
 /// The settings window's content (PLAN.md §3.3): one pane, no tabs.
 ///
-/// Step 1.4 lays it out with inert controls: the buttons do nothing and the
-/// checkboxes and pickers are bound to constants (`.constant(…)`), so a click
-/// leaves them as they are. Each control comes to life in its own step: the
-/// account in 2.4, the source picker in 6.2, the shortcut in 5.1, launch at
-/// login in 6.4, the rest in 6.3. The account, the source of today's tasks,
-/// the shortcut and Quit work already.
+/// Step 1.4 laid it out with inert controls; each came to life in its own
+/// step: the account in 2.4, the shortcut in 5.1, the source of today's
+/// tasks in 6.2, the other display settings, Refresh and the last sync in
+/// 6.3. "Open at login" is still bound to a constant (`.constant(false)`),
+/// so a click leaves it as it is, until step 6.4.
 struct SettingsView: View {
     /// What the controls change, saved for the next launch. `nil` only in
     /// a preview.
     @Environment(Preferences.self) private var preferences: Preferences?
     /// `nil` when the app has no client ID (`AppEnvironment`).
     @Environment(AccountStore.self) private var account: AccountStore?
+    /// Reads the account's lists when the account row appears: the list
+    /// picker offers them.
     @Environment(AccessCheck.self) private var accessCheck: AccessCheck?
-    /// Says whether Microsoft asks for the sign-in again.
+    /// Says whether Microsoft asks for the sign-in again, when the tasks
+    /// were last read, and takes Refresh.
     @Environment(TodayStore.self) private var today: TodayStore?
+
+    private let timeText = TimeText(locale: AppConfig.interfaceLocale, calendar: .current)
 
     var body: some View {
         Form {
@@ -32,26 +36,10 @@ struct SettingsView: View {
             }
 
             Section {
-                // The sync engine reads the other source at once
-                // (`AppEnvironment`); the panel's title follows the tasks.
-                Picker("Today's tasks", selection: todaySource) {
-                    Text("My Day (To Do)", comment: "Where today's tasks come from: Microsoft To Do's My Day view.")
-                        .tag(TodaySource.myDay)
-                    Text("Due today and overdue", comment: "Where today's tasks come from: the tasks whose due date is today or earlier.")
-                        .tag(TodaySource.dueDate)
+                if let preferences {
+                    // The lists of the account signed in only.
+                    DisplayRows(preferences: preferences, lists: isSignedIn ? accessCheck?.lists : nil)
                 }
-                .pickerStyle(.radioGroup)
-
-                // Step 6.3 fills it with the lists; "Tasks" is the app's own
-                // name for the default list (decision 32).
-                Picker("New tasks go to", selection: .constant(defaultListTag)) {
-                    Text("Tasks", comment: "The name of Microsoft To Do's built-in default list, as the To Do apps write it in this language.")
-                        .tag(defaultListTag)
-                }
-
-                Toggle("Include tasks due today", isOn: .constant(true))
-                Toggle("Show completed tasks", isOn: .constant(true))
-                Toggle("Show the remaining count in the menu bar", isOn: .constant(false))
             } header: {
                 // The long form of `Section("Display")`, because only `Text`
                 // takes a comment for translators.
@@ -75,10 +63,18 @@ struct SettingsView: View {
                 Toggle("Open at login", isOn: .constant(false))
 
                 LabeledContent {
-                    Button("Refresh") {}
+                    // The sync engine reads at once (`AppEnvironment`), and
+                    // the time beside it says "now" when it is done.
+                    Button("Refresh") {
+                        today?.refresh()
+                    }
+                    .disabled(!isSignedIn)
                 } label: {
-                    // Step 6.3 puts the time since the last sync in place of the dash.
-                    Text("Last sync: \(Self.noValue)", comment: "%@ is how long ago the app last synced with Microsoft To Do, for instance \"12 sec. ago\".")
+                    // Redrawn every second, so that "12 sec. ago" counts,
+                    // as in the panel's indicator.
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text("Last sync: \(lastSync(now: context.date))", comment: "%@ is how long ago the app last synced with Microsoft To Do, for instance \"12 sec. ago\".")
+                    }
                 }
 
                 // The name comes from the bundle, never from a literal
@@ -98,25 +94,26 @@ struct SettingsView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// "Today's tasks" (PLAN.md §4.4): My Day, or the tasks due today and
-    /// overdue. Without preferences (a preview), My Day, and a click changes
-    /// nothing.
-    private var todaySource: Binding<TodaySource> {
-        Binding {
-            preferences?.todaySource ?? .myDay
-        } set: { source in
-            preferences?.todaySource = source
-        }
+    private var isSignedIn: Bool {
+        account?.isSignedIn == true
     }
 
-    /// The `wellknownListName` of the default list (PLAN.md G5), used as the
-    /// placeholder selection of "New tasks go to".
-    private let defaultListTag = "defaultList"
+    /// How long ago the tasks on screen were read from Microsoft (§3.3),
+    /// "12 sec. ago" or "now", in the abbreviated style of the panel's
+    /// indicator (P7). It is the time of the snapshot the panel shows, so
+    /// at launch, before the first refresh, that of the snapshot the last
+    /// session saved. A dash while signed out, or before any read.
+    private func lastSync(now: Date) -> String {
+        guard isSignedIn, let fetchedAt = today?.snapshot?.fetchedAt else { return Self.noValue }
+        return timeText.relative(fetchedAt, now: now)
+    }
 
     /// Stands for a value that does not exist yet. Not a word, so not translated.
     private static let noValue = "—"
 }
 
 #Preview {
+    // The preview's own settings, not the app's.
     SettingsView()
+        .environment(Preferences(defaults: UserDefaults(suiteName: "SettingsPreview") ?? .standard))
 }

@@ -318,6 +318,53 @@ struct TodayStoreTests {
         #expect(store.operationsAdded == 1)
     }
 
+    @Test("A new task goes to the list chosen when it is added; choosing another list afterwards does not move it")
+    func addInChosenList() throws {
+        let folder = TemporaryDirectory()
+        let defaults = TemporaryDefaults()
+        let preferences = Preferences(defaults: defaults.defaults)
+        let store = TodayStore(
+            cache: SnapshotStore(directory: folder.url),
+            outbox: Outbox(directory: folder.url),
+            today: fixtureDay,
+            preferences: preferences,
+            now: { tickDate }
+        )
+        preferences.newTaskList = TaskList(id: "fake-id-0007", name: "List 7", wellKnown: nil)
+
+        store.add(title: "Task 9")
+        preferences.newTaskList = nil
+        store.add(title: "Task 10")
+
+        let changes = store.queued.map(\.change)
+        #expect(changes.count == 2)
+        if case .create(_, "Task 9", let listID, nil) = changes.first {
+            #expect(listID == "fake-id-0007")
+        } else {
+            Issue.record("Not the create of Task 9: \(String(describing: changes.first))")
+        }
+        if case .create(_, "Task 10", let listID, nil) = changes.last {
+            #expect(listID == nil)
+        } else {
+            Issue.record("Not the create of Task 10: \(String(describing: changes.last))")
+        }
+        // The row of a task added to a list of its own names that list.
+        #expect(store.openTasks.map(\.listID).prefix(2) == ["", "fake-id-0007"])
+    }
+
+    @Test("Each Refresh asks once")
+    func refresh() {
+        let (store, _) = ticking()
+        #expect(store.refreshesRequested == 0)
+
+        store.refresh()
+        store.refresh()
+
+        #expect(store.refreshesRequested == 2)
+        // Nothing to send.
+        #expect(store.operationsAdded == 0)
+    }
+
     @Test("An empty or blank title adds nothing", arguments: ["", "   ", "\n\t "])
     func addNothing(title: String) {
         let (store, _) = ticking()
