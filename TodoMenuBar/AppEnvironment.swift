@@ -39,6 +39,11 @@ final class AppEnvironment {
     let quickAdd: QuickAddController
 
     init() {
+        // The first code the app runs: SwiftUI builds this object when it
+        // builds the app (`@State` in `TodoMenuBarApp`). A second copy quits
+        // here, before it touches the token, the cache or the shortcut.
+        SingleCopy.quitIfAnotherIsRunning()
+
         let preferences = Preferences()
         self.preferences = preferences
         guard let configuration = AppConfig.oauth else {
