@@ -44,7 +44,7 @@ enum LoginItem {
     /// `make install` puts it. Only that copy may switch the login item:
     /// the Debug build of `make run` has the same bundle identifier, and
     /// registering it would ask macOS to open, at each login, a copy that the
-    /// next build replaces, or that `build/` no longer holds.
+    /// next build replaces, or that `build.noindex/` no longer holds.
     static let isInApplicationsFolder: Bool = {
         let folder = Bundle.main.bundleURL.deletingLastPathComponent()
         // `.localDomainMask` is /Applications itself; the user domain would

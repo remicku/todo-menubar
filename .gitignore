@@ -10,8 +10,8 @@ PLAN_PROMPT.md
 # Python
 __pycache__/
 
-# Build output: make build (build/), swift build (.build/), Xcode (DerivedData/)
-build/
+# Build output: make build (build.noindex/), swift build (.build/), Xcode (DerivedData/)
+build.noindex/
 .build/
 DerivedData/
 
