@@ -17,11 +17,10 @@ import os
 ///    flagged emails, two at a time (`DueTaskSweep`), a few seconds. Open
 ///    and completed tasks: the official apps keep a task due today among My
 ///    Day's completed tasks once it is ticked (S10). It runs
-///    every five minutes, when the panel opens unless the last try is less
-///    than a minute old, and when the person asks for a refresh unless the
-///    last try failed less than a minute ago (`ReadUrgency`). If it
-///    succeeds, **a second snapshot** follows; if it fails, the last result
-///    stays, and the next try comes a minute later at the earliest.
+///    every five minutes, and when the panel opens or the person asks for a
+///    refresh (`ReadUrgency.now`). If it succeeds, **a second snapshot**
+///    follows; if it fails, the last result stays, and the next try comes a
+///    minute later at the earliest, whoever asks.
 ///
 /// The feed thus never waits for the sweep (§4.4: the sweep gives way to the
 /// feed): a task added to My Day on the phone shows as soon as the feed has it.
@@ -38,11 +37,10 @@ public actor MyDayFeedProvider: TodayProvider {
     static let listsMaximumAge: TimeInterval = 6 * 60 * 60
     /// The sweep runs again once its last result is this old (decision 29).
     static let sweepInterval: TimeInterval = 5 * 60
-    /// No sweep starts sooner than this after the last one started, even when
-    /// the panel opens (§4.4), nor after one that failed, even when the
-    /// person asks. It is also the longest wait `Retry-After` can ask for
-    /// (`RetryPolicy.maximumRetryAfter`), so a throttled sweep never comes
-    /// back too early.
+    /// No sweep starts sooner than this after one that failed, even when
+    /// the panel opens or the person asks (§4.4). It is the longest wait
+    /// `Retry-After` can ask for (`RetryPolicy.maximumRetryAfter`), so a
+    /// throttled sweep never comes back too early.
     static let sweepMinimumInterval: TimeInterval = 60
 
     private let myDay: any MyDayService
@@ -242,17 +240,14 @@ public actor MyDayFeedProvider: TodayProvider {
               // Without the lists, there is nothing to sweep yet.
               listsReadAt != nil
         else { return false }
-        if let start = lastSweepStart, start.day == day, isRecent(start.at, within: Self.sweepMinimumInterval) {
-            // Less than a minute ago: only the person's request sweeps
-            // again, and only after a sweep that worked, which ended after
-            // it started. One that failed may have been asked to wait.
-            guard urgency == .requested, let lastSweep, lastSweep.day == day, lastSweep.at >= start.at else {
-                return false
-            }
-            return true
+        // The last try started less than a minute ago and failed: no sweep
+        // ended after it started. It may have been asked to wait.
+        if let start = lastSweepStart, start.day == day, isRecent(start.at, within: Self.sweepMinimumInterval),
+           !(lastSweep.map { $0.day == day && $0.at >= start.at } ?? false) {
+            return false
         }
         guard let lastSweep, lastSweep.day == day else { return true }
-        return urgency >= .panelOpened || !isRecent(lastSweep.at, within: Self.sweepInterval)
+        return urgency == .now || !isRecent(lastSweep.at, within: Self.sweepInterval)
     }
 
     /// The tasks due on `day`, open and completed, with the writes confirmed
