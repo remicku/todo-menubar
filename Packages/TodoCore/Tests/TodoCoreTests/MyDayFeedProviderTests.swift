@@ -330,7 +330,8 @@ struct MyDayFeedProviderTests {
         let before = await harness.http.requests.count
         await harness.http.hold()
 
-        var snapshots = harness.provider.snapshots(for: Harness.today, urgency: .now).makeAsyncIterator()
+        // A sweep of the timer: the whole sweep only, two lists at a time.
+        var snapshots = harness.provider.snapshots(for: Harness.today, urgency: .routine).makeAsyncIterator()
         let first = try await snapshots.next()
 
         // The new task is there at once, with the task due today kept from
@@ -368,6 +369,126 @@ struct MyDayFeedProviderTests {
         #expect(snapshots.count == (sweeps ? 2 : 1))
         // The three lists that are not flagged emails.
         #expect(await harness.sweptLists().count == sweptBefore + (sweeps ? 3 : 0))
+    }
+
+    @Test("When someone is looking, the lists of the tasks due today shown are read first, then the whole sweep")
+    func shownListsFirst() async throws {
+        let harness = try Harness(tasks: [
+            "fake-id-0002": [FakeGraph.TaskEntry(id: "fake-id-0100")],
+            "fake-id-0018": [],
+        ])
+        _ = try await harness.refresh()
+        let sweptBefore = await harness.sweptLists().count
+
+        // On the phone: the task due today ticked, and a task of another
+        // list given today's date.
+        harness.wait(10)
+        harness.graph.change { state in
+            state.tasks["fake-id-0002"]?[0].status = "completed"
+            state.tasks["fake-id-0018"] = [FakeGraph.TaskEntry(id: "fake-id-0101")]
+        }
+        let snapshots = try await harness.refresh(urgency: .now)
+
+        #expect(snapshots.count == 3)
+        // As the last sweep left them; then its list read again: ticked;
+        // then the whole sweep: the new task too.
+        #expect(snapshots[0].tasks.first { $0.id == "fake-id-0100" }?.isCompleted == false)
+        #expect(snapshots[1].tasks.first { $0.id == "fake-id-0100" }?.isCompleted == true)
+        #expect(!snapshots[1].tasks.contains { $0.id == "fake-id-0101" })
+        #expect(snapshots[2].tasks.first { $0.id == "fake-id-0100" }?.isCompleted == true)
+        #expect(snapshots[2].tasks.contains { $0.id == "fake-id-0101" })
+        // One list first, then the three.
+        let swept = await harness.sweptLists().dropFirst(sweptBefore)
+        #expect(swept.first == "fake-id-0002")
+        #expect(swept.count == 4)
+    }
+
+    @Test("The lists read first are kept when the whole sweep then fails, which still holds the next try a minute")
+    func shownListsKept() async throws {
+        let harness = try Harness(tasks: ["fake-id-0002": [FakeGraph.TaskEntry(id: "fake-id-0100")]])
+        _ = try await harness.refresh()
+        harness.wait(10)
+        harness.graph.change { state in
+            state.tasks["fake-id-0002"]?[0].status = "completed"
+            state.failingLists = ["fake-id-0018": 500]
+        }
+
+        let snapshots = try await harness.refresh(urgency: .now)
+
+        #expect(snapshots.count == 2)
+        #expect(snapshots[1].tasks.first { $0.id == "fake-id-0100" }?.isCompleted == true)
+        // The next refreshes keep what was read, without sweeping for a
+        // minute after the failure.
+        harness.wait(30)
+        let next = try await harness.refresh(urgency: .now)
+        #expect(next.count == 1)
+        #expect(next[0].tasks.first { $0.id == "fake-id-0100" }?.isCompleted == true)
+        harness.graph.change { $0.failingLists = [:] }
+        harness.wait(30)
+        #expect(try await harness.refresh(urgency: .now).count == 3)
+    }
+
+    @Test("No task due today on screen but My Day's, or a sweep of the timer: the whole sweep only")
+    func noShownListsFirst() async throws {
+        // Nothing due today yet.
+        let empty = try Harness()
+        _ = try await empty.refresh()
+        empty.wait(10)
+        #expect(try await empty.refresh(urgency: .now).count == 2)
+        #expect(await empty.sweptLists().count == 6)
+
+        // Due today, but in My Day too: the feed reads it at each refresh.
+        let inMyDay = try Harness(tasks: ["fake-id-0001": [FakeGraph.TaskEntry(id: "fake-id-0041")]])
+        _ = try await inMyDay.refresh()
+        inMyDay.wait(10)
+        #expect(try await inMyDay.refresh(urgency: .now).count == 2)
+        #expect(await inMyDay.sweptLists().count == 6)
+
+        // A task due today shown, but nobody looking.
+        let routine = try Harness(tasks: ["fake-id-0002": [FakeGraph.TaskEntry(id: "fake-id-0100")]])
+        _ = try await routine.refresh()
+        routine.wait(5 * 60)
+        #expect(try await routine.refresh().count == 2)
+        #expect(await routine.sweptLists().count == 6)
+    }
+
+    @Test("A failed read of the lists shown ends the sweep; the next try waits a minute")
+    func shownListsFail() async throws {
+        let harness = try Harness(tasks: ["fake-id-0002": [FakeGraph.TaskEntry(id: "fake-id-0100")]])
+        _ = try await harness.refresh()
+        harness.wait(10)
+        harness.graph.change { $0.failingLists = ["fake-id-0002": 429] }
+
+        let failed = try await harness.refresh(urgency: .now)
+
+        // The refresh works, with the task as the last sweep left it, and
+        // no other list is asked.
+        #expect(failed.count == 1)
+        #expect(failed[0].tasks.contains { $0.id == "fake-id-0100" })
+        #expect(await harness.sweptLists().count == 4)
+        harness.graph.change { $0.failingLists = [:] }
+        harness.wait(59)
+        #expect(try await harness.refresh(urgency: .now).count == 1)
+        harness.wait(1)
+        #expect(try await harness.refresh(urgency: .now).count == 3)
+    }
+
+    @Test("A change made on the phone after a tick of the app wins in the lists read first")
+    func shownListsAfterWrite() async throws {
+        let harness = try Harness(tasks: ["fake-id-0002": [FakeGraph.TaskEntry(id: "fake-id-0100")]])
+        _ = try await harness.refresh()
+
+        // Ticked in the panel, then unticked on the phone.
+        harness.wait(10)
+        await harness.provider.apply(.setCompleted(true), toTask: "fake-id-0100")
+        harness.wait(10)
+        let snapshots = try await harness.refresh(urgency: .now)
+
+        #expect(snapshots.count == 3)
+        // The tick shows until the list is read again, then the phone's state.
+        #expect(snapshots[0].tasks.first { $0.id == "fake-id-0100" }?.isCompleted == true)
+        #expect(snapshots[1].tasks.first { $0.id == "fake-id-0100" }?.isCompleted == false)
+        #expect(snapshots[2].tasks.first { $0.id == "fake-id-0100" }?.isCompleted == false)
     }
 
     @Test("A new day forgets the last sweep and sweeps at once")

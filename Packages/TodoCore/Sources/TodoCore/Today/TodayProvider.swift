@@ -13,8 +13,10 @@ public protocol TodayProvider: Sendable {
     /// then sometimes sweeps every list for the tasks due today, which takes
     /// seconds (G15). The first snapshot then comes right after the fast
     /// part, with the last known result of the slow one, and a second
-    /// snapshot follows once the slow part is done. Read the sequence to its
-    /// end, and show each snapshot as it comes: the last one is the fullest.
+    /// snapshot follows once the slow part is done; when someone is looking,
+    /// one more comes in between, once the lists of the tasks already shown
+    /// are read again. Read the sequence to its end, and show each snapshot
+    /// as it comes: the last one is the fullest.
     ///
     /// Run one refresh at a time (the engine's rule, §4.2).
     ///
@@ -23,7 +25,7 @@ public protocol TodayProvider: Sendable {
     ///   - urgency: whether the slow part is to be read again now (§4.4):
     ///     when the panel opens or the person asks for a refresh, someone is
     ///     looking; otherwise it keeps its own rhythm.
-    /// - Returns: one snapshot, or two. The sequence throws only before the
+    /// - Returns: one snapshot to three. The sequence throws only before the
     ///   first one, when the part that defines the day failed; the caller
     ///   then keeps the snapshot it has, and `RetryPolicy` says what the
     ///   error means. A failure of the slow part is not reported: its last
