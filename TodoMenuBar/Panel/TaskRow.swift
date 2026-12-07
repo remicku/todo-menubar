@@ -6,10 +6,12 @@ import TodoCore
 /// is something to show. When Microsoft refused the last change made to
 /// the task, a line under them says so, with "Retry" (§4.6, step 4.5).
 ///
-/// The checkbox ticks and unticks the task. A click on the title opens To
-/// Do in step 6.5, and the star stays display-only in V1. The row the
-/// keyboard is on is tinted (`isSelected`, step 6.1); Space ticks it, which
-/// the panel does.
+/// The checkbox ticks and unticks the task. A click on the title, or on the
+/// line under it, opens the To Do app on a search for the title (decision
+/// 30, step 6.5), which the panel does; the star stays display-only in
+/// V1. The row the keyboard is on is tinted (`isSelected`,
+/// step 6.1); Space ticks it and Return opens the search, which the panel
+/// does too.
 struct TaskRow: View {
     let task: TodoTask
     /// What the second line shows, computed in `TodoCore` (`TaskDetails`).
@@ -25,6 +27,9 @@ struct TaskRow: View {
     /// Whether the keyboard is on this row (§3.1): the panel passes `true`
     /// only while its list has the keyboard.
     let isSelected: Bool
+    /// Called by a click on the title; the panel opens the search in To
+    /// Do.
+    let openInToDo: () -> Void
     /// Called by "Retry"; the panel sends the refused change again.
     let retry: () -> Void
     /// Called when the checkbox is clicked; the panel ticks or unticks.
@@ -40,6 +45,7 @@ struct TaskRow: View {
         failure: ChangeFailure? = nil,
         canToggle: Bool = true,
         isSelected: Bool = false,
+        openInToDo: @escaping () -> Void = {},
         retry: @escaping () -> Void = {},
         toggle: @escaping () -> Void
     ) {
@@ -48,6 +54,7 @@ struct TaskRow: View {
         self.failure = failure
         self.canToggle = canToggle
         self.isSelected = isSelected
+        self.openInToDo = openInToDo
         self.retry = retry
         self.toggle = toggle
         details = TaskDetails(task: task, list: list, today: today, calendar: .current)
@@ -58,18 +65,7 @@ struct TaskRow: View {
             checkbox
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        // A `String`, not a literal: shown as Microsoft returns
-                        // it, never looked up in the string catalog.
-                        Text(task.title)
-                            .strikethrough(task.isCompleted)
-                            .foregroundStyle(task.isCompleted ? .secondary : .primary)
-                            .lineLimit(3)
-                        if !details.isEmpty {
-                            detailLine
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    titleButton
                     // Completed tasks have no star in the mockup.
                     if !task.isCompleted {
                         star
@@ -78,6 +74,13 @@ struct TaskRow: View {
                 // VoiceOver reads the task as one item, the title then the
                 // details, after the checkbox, which is a button of its own.
                 .accessibilityElement(children: .combine)
+                // Pressing that item opens the search, as a click on the
+                // title does. Said here rather than left to `.combine`.
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint(searchHint)
+                .accessibilityAction {
+                    openInToDo()
+                }
                 // On that item, not on the whole row: on the row it would
                 // reach the checkbox and "Retry" as well.
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -112,6 +115,40 @@ struct TaskRow: View {
         // shows it as a tooltip.
         .accessibilityLabel(checkboxLabel)
         .help(checkboxLabel)
+    }
+
+    /// The title and the line under it, up to the star: a click opens the
+    /// To Do app on a search for the title (decision 30, step 6.5), as a
+    /// click on a task opens it in To Do itself. The whole width takes the
+    /// click, not only the letters, so that a short title is easy to hit.
+    private var titleButton: some View {
+        Button(action: openInToDo) {
+            VStack(alignment: .leading, spacing: 2) {
+                // A `String`, not a literal: shown as Microsoft returns
+                // it, never looked up in the string catalog.
+                Text(task.title)
+                    .strikethrough(task.isCompleted)
+                    .foregroundStyle(task.isCompleted ? .secondary : .primary)
+                    .lineLimit(3)
+                if !details.isEmpty {
+                    detailLine
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        // The text as it was, without a button's bezel.
+        .buttonStyle(.plain)
+        // The pointing hand of a link: the click leaves the panel for
+        // another app.
+        .pointerStyle(.link)
+        // A pointer that rests on the title shows it as a tooltip.
+        .help(searchHint)
+    }
+
+    /// What a click on the title does, in words.
+    private var searchHint: Text {
+        Text("Search for this task in To Do", comment: "Tooltip and VoiceOver hint of a task's title in the panel: a click opens the Microsoft To Do app on a search for that title. \"To Do\" is the app's name: keep it as is.")
     }
 
     /// What a click on the checkbox does, in words.

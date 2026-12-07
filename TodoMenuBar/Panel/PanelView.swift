@@ -22,8 +22,9 @@ import os
 /// The keyboard (§3.1, step 6.1): the panel opens with the keyboard on the
 /// list and nothing selected, so nothing is highlighted until an arrow key
 /// is pressed; ↑ and ↓ move the selection, Space ticks or unticks the task,
-/// or opens or closes "Completed" from its title, Tab goes to the add field
-/// and back, and Esc closes the panel. Return on a task is step 6.5.
+/// or opens or closes "Completed" from its title, Return opens the To Do
+/// app on a search for the task's title (step 6.5), Tab goes to the add
+/// field and back, and Esc closes the panel.
 struct PanelView: View {
     /// Opens a window of one of the app's scenes by its identifier.
     @Environment(\.openWindow) private var openWindow
@@ -275,7 +276,8 @@ struct PanelView: View {
                             today: store.today,
                             failure: store.failure(of: task),
                             canToggle: store.canChangeCompletion(of: task),
-                            isSelected: highlighted == .open(task.id)
+                            isSelected: highlighted == .open(task.id),
+                            openInToDo: { openInToDo(task) }
                         ) {
                             store.retry(task)
                         } toggle: {
@@ -291,7 +293,8 @@ struct PanelView: View {
                             isExpanded: $showsCompleted,
                             highlighted: highlighted,
                             failure: store.failure(of:),
-                            retry: store.retry
+                            retry: store.retry,
+                            openInToDo: openInToDo
                         ) { task in
                             setCompleted(false, task, in: store)
                         }
@@ -326,6 +329,14 @@ struct PanelView: View {
             .onKeyPress(.space, phases: .down) { press in
                 guard Self.isPlain(press) else { return .ignored }
                 activate(selection, open: open, completed: completed, in: store)
+                return .handled
+            }
+            // Return searches for the selected task in the To Do app, as a
+            // click on its title does (step 6.5). Down only, like Space:
+            // held, it would open the search again and again.
+            .onKeyPress(.return, phases: .down) { press in
+                guard Self.isPlain(press) else { return .ignored }
+                handleReturn(on: selection, open: open, completed: completed)
                 return .handled
             }
             // Esc closes the panel, as it does from the add field. AppKit
@@ -406,6 +417,30 @@ struct PanelView: View {
         case nil:
             break
         }
+    }
+
+    /// Return on `row`: opens the To Do app on a search for its task's
+    /// title, or, on the title of "Completed", opens or closes the section
+    /// as Space does. With nothing selected, nothing, without a beep.
+    private func handleReturn(on row: PanelRow?, open: [TodoTask], completed: [TodoTask]) {
+        switch row {
+        case .open(let id):
+            guard let task = open.first(where: { $0.id == id }) else { return }
+            openInToDo(task)
+        case .completed(let id):
+            guard let task = completed.first(where: { $0.id == id }) else { return }
+            openInToDo(task)
+        case .completedTitle:
+            showsCompleted.toggle()
+        case nil:
+            break
+        }
+    }
+
+    /// A click on the title of `task`, or Return on its row: opens the To
+    /// Do app on a search for its title (step 6.5).
+    private func openInToDo(_ task: TodoTask) {
+        ToDoAppLauncher.search(for: task.title)
     }
 
     /// Ticks or unticks `task`: struck through at once, sent by the sync

@@ -1,9 +1,9 @@
 import AppKit
+import TodoCore
+import os
 
-/// Opens Microsoft To Do from the panel's "Open To Do" button (PLAN.md §3.1).
-///
-/// The Mac app when it is installed, otherwise My Day on the web. Step 6.5
-/// adds the search for a task's title (decision 30).
+/// Opens Microsoft To Do: the panel's "Open To Do" button (PLAN.md §3.1),
+/// and a task's title, which opens a search for it (decision 30, step 6.5).
 enum ToDoAppLauncher {
     /// The To Do Mac app (PLAN.md M11).
     static let appBundleIdentifier = "com.microsoft.to-do-mac"
@@ -25,4 +25,38 @@ enum ToDoAppLauncher {
             workspace.open(webMyDay)
         }
     }
+
+    /// Opens the To Do app on a search for `title` (`ToDoSearchLink`): no
+    /// link opens a given task there (M11). The app is launched if it is
+    /// not running, and comes to the front.
+    ///
+    /// Without the app, nothing happens: no browser (decision 30). A blank
+    /// title, which no search can find, opens the app as "Open To Do" does.
+    static func search(for title: String) {
+        let workspace = NSWorkspace.shared
+        guard let app = workspace.urlForApplication(withBundleIdentifier: appBundleIdentifier) else {
+            logger.debug("To Do app not installed: no search")
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        guard let link = ToDoSearchLink.url(for: title) else {
+            workspace.openApplication(at: app, configuration: configuration)
+            return
+        }
+        // On the main actor, like the caller; the click returns at once.
+        Task {
+            do {
+                // To this app by name, not to whichever app claims the
+                // `ms-to-do` scheme.
+                _ = try await workspace.open([link], withApplicationAt: app, configuration: configuration)
+            } catch {
+                // The domain and code only: the link holds the title, and
+                // an error's description may quote it.
+                let error = error as NSError
+                logger.error("Could not open the search in To Do: \(error.domain, privacy: .public) \(error.code, privacy: .public)")
+            }
+        }
+    }
+
+    private static let logger = Logger(subsystem: AppConfig.bundleIdentifier, category: "ToDoApp")
 }

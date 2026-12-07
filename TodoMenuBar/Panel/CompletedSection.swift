@@ -22,6 +22,8 @@ struct CompletedSection: View {
     let failure: (TodoTask) -> ChangeFailure?
     /// Sends again a change Microsoft refused (a row's "Retry").
     let retry: (TodoTask) -> Void
+    /// Opens the search for a task in To Do (a click on its title).
+    let openInToDo: (TodoTask) -> Void
     /// Unticks a task: the panel moves it back among the open ones.
     let untick: (TodoTask) -> Void
 
@@ -51,7 +53,8 @@ struct CompletedSection: View {
                         list: list(task),
                         today: today,
                         failure: failure(task),
-                        isSelected: highlighted == .completed(task.id)
+                        isSelected: highlighted == .completed(task.id),
+                        openInToDo: { openInToDo(task) }
                     ) {
                         retry(task)
                     } toggle: {
