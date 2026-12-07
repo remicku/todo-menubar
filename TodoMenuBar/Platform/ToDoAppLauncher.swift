@@ -32,16 +32,19 @@ enum ToDoAppLauncher {
     ///
     /// Without the app, nothing happens: no browser (decision 30). A blank
     /// title, which no search can find, opens the app as "Open To Do" does.
-    static func search(for title: String) {
+    ///
+    /// - Returns: whether the To Do app is installed, so that the panel
+    ///   closes only when something opens.
+    static func search(for title: String) -> Bool {
         let workspace = NSWorkspace.shared
         guard let app = workspace.urlForApplication(withBundleIdentifier: appBundleIdentifier) else {
             logger.debug("To Do app not installed: no search")
-            return
+            return false
         }
         let configuration = NSWorkspace.OpenConfiguration()
         guard let link = ToDoSearchLink.url(for: title) else {
             workspace.openApplication(at: app, configuration: configuration)
-            return
+            return true
         }
         // On the main actor, like the caller; the click returns at once.
         Task {
@@ -56,6 +59,7 @@ enum ToDoAppLauncher {
                 logger.error("Could not open the search in To Do: \(error.domain, privacy: .public) \(error.code, privacy: .public)")
             }
         }
+        return true
     }
 
     private static let logger = Logger(subsystem: AppConfig.bundleIdentifier, category: "ToDoApp")

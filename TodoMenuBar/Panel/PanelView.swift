@@ -339,14 +339,12 @@ struct PanelView: View {
                 handleReturn(on: selection, open: open, completed: completed)
                 return .handled
             }
-            // Esc closes the panel, as it does from the add field. AppKit
-            // closes it when the action `cancelOperation(_:)` reaches the
-            // window: a text field turns Esc into that action, but the list
+            // Esc closes the panel, as it does from the add field: a text
+            // field turns Esc into the action that closes it, but the list
             // gets Esc as a plain key, which the window only beeps at (seen
-            // in step 6.1). So the list sends the action itself, from the
-            // view that has the keyboard up to the window.
+            // in step 6.1). So the list sends the action itself.
             .onKeyPress(.escape) {
-                NSApp.sendAction(#selector(NSResponder.cancelOperation(_:)), to: nil, from: nil)
+                Self.closePanel()
                 return .handled
             }
             // A row that leaves (a ticked task moving to "Completed", a
@@ -438,9 +436,26 @@ struct PanelView: View {
     }
 
     /// A click on the title of `task`, or Return on its row: opens the To
-    /// Do app on a search for its title (step 6.5).
+    /// Do app on a search for its title (step 6.5), and closes the panel,
+    /// which would otherwise stay over To Do's window until a click outside
+    /// it. Without the To Do app nothing opens, and the panel stays.
     private func openInToDo(_ task: TodoTask) {
-        ToDoAppLauncher.search(for: task.title)
+        if ToDoAppLauncher.search(for: task.title) {
+            Self.closePanel()
+        }
+    }
+
+    /// Closes the panel: Esc, and each button that takes the person to To
+    /// Do (step 6.5), as macOS's own panels close when they open another
+    /// app.
+    ///
+    /// SwiftUI has no call that closes a `MenuBarExtra` (step 6.1). AppKit
+    /// closes its window when the action `cancelOperation(_:)`, the action
+    /// of Esc, reaches it. It is sent to the key window, which is the panel
+    /// while it is used: straight there, whichever view has the keyboard,
+    /// the list or the add field.
+    static func closePanel() {
+        NSApp.sendAction(#selector(NSResponder.cancelOperation(_:)), to: NSApp.keyWindow, from: nil)
     }
 
     /// Ticks or unticks `task`: struck through at once, sent by the sync
@@ -475,6 +490,8 @@ struct PanelView: View {
         HStack(spacing: 0) {
             Button {
                 ToDoAppLauncher.open()
+                // To Do comes to the front: the panel's work is done.
+                Self.closePanel()
             } label: {
                 // The long form of `Button("Open To Do", systemImage: …)`,
                 // because only `Text` takes a comment for translators.

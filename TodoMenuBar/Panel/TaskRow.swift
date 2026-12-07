@@ -8,8 +8,8 @@ import TodoCore
 ///
 /// The checkbox ticks and unticks the task. A click on the title, or on the
 /// line under it, opens the To Do app on a search for the title (decision
-/// 30, step 6.5), which the panel does; the star stays display-only in
-/// V1. The row the keyboard is on is tinted (`isSelected`,
+/// 30, step 6.5), which the panel does, closing itself; the star stays
+/// display-only in V1. The row the keyboard is on is tinted (`isSelected`,
 /// step 6.1); Space ticks it and Return opens the search, which the panel
 /// does too.
 struct TaskRow: View {
@@ -27,8 +27,8 @@ struct TaskRow: View {
     /// Whether the keyboard is on this row (§3.1): the panel passes `true`
     /// only while its list has the keyboard.
     let isSelected: Bool
-    /// Called by a click on the title; the panel opens the search in To
-    /// Do.
+    /// Called by a click on the title; the panel opens the search in To Do
+    /// and closes.
     let openInToDo: () -> Void
     /// Called by "Retry"; the panel sends the refused change again.
     let retry: () -> Void
