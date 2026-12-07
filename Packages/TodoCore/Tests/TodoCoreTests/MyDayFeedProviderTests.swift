@@ -330,7 +330,7 @@ struct MyDayFeedProviderTests {
         let before = await harness.http.requests.count
         await harness.http.hold()
 
-        var snapshots = harness.provider.snapshots(for: Harness.today, urgency: .panelOpened).makeAsyncIterator()
+        var snapshots = harness.provider.snapshots(for: Harness.today, urgency: .now).makeAsyncIterator()
         let first = try await snapshots.next()
 
         // The new task is there at once, with the task due today kept from
@@ -350,13 +350,12 @@ struct MyDayFeedProviderTests {
 
     @Test("When the sweep runs again", arguments: [
         // Seconds after the last sweep, why the refresh reads, whether it sweeps.
-        (59.0, ReadUrgency.panelOpened, false),
-        (60.0, .panelOpened, true),
-        (299.0, .routine, false),
+        (299.0, ReadUrgency.routine, false),
         (300.0, .routine, true),
-        // The settings' Refresh, after a sweep that worked: at once.
-        (0.0, .requested, true),
-        (59.0, .requested, true),
+        // The panel opening, or the settings' Refresh, after a sweep that
+        // worked: at once, however recent.
+        (0.0, .now, true),
+        (59.0, .now, true),
     ])
     func sweepTiming(after seconds: TimeInterval, urgency: ReadUrgency, sweeps: Bool) async throws {
         let harness = try Harness()
@@ -392,7 +391,7 @@ struct MyDayFeedProviderTests {
         #expect(await harness.myDay.days == [Harness.today, tomorrow])
     }
 
-    @Test("A failed sweep keeps the last result, and the next try waits a minute, even when the person asks")
+    @Test("A failed sweep keeps the last result, and the next try waits a minute, even when the panel opens or the person asks")
     func failedSweep() async throws {
         let harness = try Harness(tasks: ["fake-id-0002": [FakeGraph.TaskEntry(id: "fake-id-0100")]])
         _ = try await harness.refresh()
@@ -406,9 +405,8 @@ struct MyDayFeedProviderTests {
 
         harness.graph.change { $0.failingLists = [:] }
         harness.wait(59)
-        #expect(try await harness.refresh(urgency: .panelOpened).count == 1)
         // The server may have asked for that minute (`Retry-After`).
-        #expect(try await harness.refresh(urgency: .requested).count == 1)
+        #expect(try await harness.refresh(urgency: .now).count == 1)
         harness.wait(1)
         #expect(try await harness.refresh().count == 2)
     }

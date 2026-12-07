@@ -25,7 +25,7 @@ import os
 /// old day), and so does what the person asks for (a setting may have
 /// changed what to read). So does a request more urgent than the refresh
 /// under way (`ReadUrgency`): the panel opening, or the person asking,
-/// reads the due-today sweep sooner than a timer does (§4.4).
+/// reads the due-today sweep at once, where a timer keeps its rhythm (§4.4).
 ///
 /// **Two sources** (§4.4, step 6.2). The engine reads My Day
 /// (`MyDayFeedProvider`) unless the person chose the tasks due today and
@@ -108,8 +108,8 @@ public actor SyncEngine {
         /// setting that changes what a refresh reads ("Include tasks due
         /// today"). Everything is read again, the due-today sweep included
         /// unless its last try failed less than a minute ago
-        /// (`ReadUrgency.requested`), and with data newer than a refresh
-        /// under way may have read.
+        /// (`ReadUrgency.now`, as when the panel opens), and with data newer
+        /// than a refresh under way may have read.
         case requested
     }
 
@@ -175,7 +175,7 @@ public actor SyncEngine {
     private var isOnline = true
 
     /// The refresh under way, and how urgent it is for the provider's slow
-    /// part: whether it was asked for by the panel opening, or by the person.
+    /// part: whether it was asked for by the panel opening or by the person.
     private var current: (id: Int, task: Task<Void, Never>, urgency: ReadUrgency)?
     /// One more refresh, to start when `current` ends, as urgent as the most
     /// urgent request it answers.
@@ -359,8 +359,7 @@ public actor SyncEngine {
         if let holdUntil, now() < holdUntil { return }
         let urgency: ReadUrgency =
             switch reason {
-            case .panelOpened: .panelOpened
-            case .requested: .requested
+            case .panelOpened, .requested: .now
             case .wake, .dayChanged, .write: .routine
             }
         let run = requestRun(

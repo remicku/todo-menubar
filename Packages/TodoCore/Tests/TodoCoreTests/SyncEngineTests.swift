@@ -226,7 +226,7 @@ struct SyncEngineTests {
         // The second one knows the panel is open: it may sweep sooner (§4.4).
         #expect(harness.provider.calls == [
             .init(day: Harness.today, urgency: .routine),
-            .init(day: Harness.today, urgency: .panelOpened),
+            .init(day: Harness.today, urgency: .now),
         ])
     }
 
@@ -245,13 +245,13 @@ struct SyncEngineTests {
         // runs even if the last one is recent (§4.4).
         #expect(harness.provider.calls == [
             .init(day: Harness.today, urgency: .routine),
-            .init(day: Harness.today, urgency: .requested),
+            .init(day: Harness.today, urgency: .now),
         ])
 
         // On its own, it reads at once, as urgently.
         await harness.engine.refresh(reason: .requested)
         #expect(harness.provider.calls.count == 3)
-        #expect(harness.provider.calls.last?.urgency == .requested)
+        #expect(harness.provider.calls.last?.urgency == .now)
     }
 
     @Test("A refresh the person asks for during one they asked for still gets one more after it; the panel opening joins either")
@@ -271,7 +271,7 @@ struct SyncEngineTests {
         await request.value
         await opening.value
 
-        #expect(harness.provider.calls.map(\.urgency) == [.routine, .requested, .requested])
+        #expect(harness.provider.calls.map(\.urgency) == [.routine, .now, .now])
     }
 
     @Test("The panel opening alone, during a refresh of the timer, gets one more after it, for the panel")
@@ -285,7 +285,7 @@ struct SyncEngineTests {
         harness.provider.release(with: .snapshots(1))
         await opening.value
 
-        #expect(harness.provider.calls.map(\.urgency) == [.routine, .panelOpened])
+        #expect(harness.provider.calls.map(\.urgency) == [.routine, .now])
     }
 
     @Test("The panel opening during a refresh for the panel joins it")
@@ -318,7 +318,7 @@ struct SyncEngineTests {
         // Opening refreshes at once, for the panel.
         await harness.engine.setPanelVisible(true)
         #expect(harness.provider.calls.count == 3)
-        #expect(harness.provider.calls.last?.urgency == .panelOpened)
+        #expect(harness.provider.calls.last?.urgency == .now)
         await harness.advanceQuietly(14)
         await harness.advance(1, untilCall: 4)
         #expect(harness.provider.calls.last?.urgency == .routine)
@@ -1367,7 +1367,7 @@ struct SyncEngineTests {
         await harness.advanceQuietly(299)
         await harness.advance(1, untilOfficialCall: 2)
         await harness.engine.setPanelVisible(true)
-        #expect(harness.official.calls.last == .init(day: Harness.today, urgency: .panelOpened))
+        #expect(harness.official.calls.last == .init(day: Harness.today, urgency: .now))
         await harness.advance(15, untilOfficialCall: 4)
 
         await harness.engine.setSource(.myDay)
