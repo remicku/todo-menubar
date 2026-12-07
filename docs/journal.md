@@ -1338,3 +1338,22 @@ Second build, after the correction below: two tasks of My Day and the task due t
 - Whether the panel's openings should sweep each time, at 35 requests and a few seconds each (decision 29), is the owner's to say.
 - A list shared with the account is offered in the picker; creating a task in it was not tried.
 - The quick-add popup still says "Add to My Day" while the panel lists tasks by due date (open point of step 6.2).
+
+## 2026-12-07 — The sweep for tasks due today at each opening of the panel (Claude Code, Claude Opus 5.5)
+
+**Context.** Checking step 6.3, the owner ticked two tasks of My Day and a task due today on the phone, then opened the panel: the two were ticked, the task due today not, until Refresh. The same for the untick. Asked what everything is read and when, then what a sweep at each opening would cost, the owner chose a sweep at each opening.
+
+**Done.** The panel's opening sweeps at once, as Refresh does since step 6.3; within a minute of a sweep that failed, neither sweeps (`MyDayFeedProvider.sweepIsDue`). `ReadUrgency` is down to two cases, `routine` and `now`, since the opening and Refresh now read alike. Tests: the sweep's timing seconds after a sweep that worked, and a minute after one that failed, for both; the engine's urgencies. 404 tests. Verified: `make build`, `make test`, `make check`; three bugs put in a scratch copy of the package, each caught: the opening not sweeping at once, a failed sweep tried again at once, the opening read as routine.
+
+The owner checked by hand: two tasks of My Day and a task due today ticked on the phone, then the panel opened at once: the two ticked almost at once, the task due today 3 to 4 seconds later, without Refresh.
+
+**Choices.**
+
+- *What the opening costs*: about 35 Graph requests, two at a time, and 3 to 4 seconds the panel does not wait for: the tasks of My Day show at once, those due today as the last sweep left them, corrected when the sweep ends. Microsoft allows 10,000 requests per 10 minutes for the app and the mailbox (G9); the engine runs one refresh at a time, so opening and closing the panel without a pause still sweeps one after the other, under that limit. The undocumented API is not concerned.
+- *The minute after a failed sweep stays*, whoever asks: a 429's `Retry-After` is capped at a minute (step 3.2).
+- *The rhythm with the panel closed or left open is unchanged*: My Day every 60 s closed and 15 s open, the sweep every 5 minutes. What the owner described, a change made on the phone or in the Mac app and the panel opened later, was already right after a minute; only a task due today changed in the minute before an opening lagged.
+
+**Considered and rejected.**
+
+- *Keeping the minute at the opening* (what the agent advised first): the owner preferred the panel right at each opening, for a cost found to be small.
+- *Waiting for the sweep before showing anything*: the whole panel would wait 3 to 4 seconds for tasks that rarely change.
