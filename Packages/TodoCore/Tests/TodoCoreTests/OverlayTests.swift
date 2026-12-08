@@ -67,7 +67,7 @@ struct OverlayTests {
         #expect(Overlay(reversed, on: snapshot).tasks == snapshot.tasks)
     }
 
-    @Test("A ticked task becomes the first completed one, an unticked one the last open one")
+    @Test("A ticked task becomes the first completed one; unticked, one with no key to sort on is the last open one")
     func tickKeepsPlace() {
         let ticked = Overlay([operation(.complete(taskID: "open-1", listID: "fake-id-0001"))], on: snapshot)
         #expect(ticked.tasks.map(\.id) == ["open-2", "open-1", "done-1"])
@@ -76,6 +76,84 @@ struct OverlayTests {
         let unticked = Overlay([operation(.uncomplete(taskID: "done-1", listID: "fake-id-0001"))], on: snapshot)
         #expect(unticked.tasks.map(\.id) == ["open-1", "open-2", "done-1"])
         #expect(unticked.tasks.map(\.isCompleted) == [false, false, false])
+    }
+
+    @Test("An unticked task goes back to its place in My Day's order, not to the bottom, and stays there when the refresh comes")
+    func untickInMyDayOrder() {
+        let hour: TimeInterval = 60 * 60
+        let base = Date(timeIntervalSinceReferenceDate: 816_000_000)
+        // A completed task keeps its `CommittedOrder` (step 6.6: unticked
+        // on the phone, the owner's test tasks went back to the top).
+        let snapshot = TodaySnapshot(
+            day: fixtureDay,
+            tasks: [
+                orderedTask("open-a", order: base + 3 * hour),
+                orderedTask("open-b", order: base + hour),
+                task("due-today", inMyDay: false),
+                orderedTask("done-c", order: base + 2 * hour, completed: true),
+                orderedTask("done-d", order: base + 4 * hour, completed: true),
+            ],
+            lists: [], source: .myDay, fetchedAt: base
+        )
+
+        let unticked = Overlay([
+            operation(.uncomplete(taskID: "done-c", listID: "fake-id-0001")),
+            operation(.uncomplete(taskID: "done-d", listID: "fake-id-0001")),
+        ], on: snapshot)
+
+        #expect(unticked.tasks.map(\.id) == ["done-d", "open-a", "done-c", "open-b", "due-today"])
+        // The refresh after the write sorts them the same way: no jump.
+        var refreshed = snapshot.tasks
+        for index in refreshed.indices { refreshed[index].isCompleted = false }
+        #expect(MyDayFeedProvider.ordered(refreshed).map(\.id) == unticked.tasks.map(\.id))
+    }
+
+    @Test("An unticked task goes below the tasks created or added to My Day in the panel; one of those stays on top")
+    func untickBelowCreated() {
+        let base = Date(timeIntervalSinceReferenceDate: 816_000_000)
+        let snapshot = TodaySnapshot(
+            day: fixtureDay,
+            tasks: [
+                orderedTask("open-a", order: base),
+                task("due-today", inMyDay: false),
+                orderedTask("done-b", order: base + 3600, completed: true),
+            ],
+            lists: [], source: .myDay, fetchedAt: base
+        )
+        let create = PendingOperation.create(title: "New", at: base)
+
+        let overlay = Overlay([
+            create,
+            operation(.addToMyDay(taskID: "due-today", listID: "fake-id-0001")),
+            operation(.uncomplete(taskID: "done-b", listID: "fake-id-0001")),
+            operation(.complete(taskID: create.taskID, listID: "")),
+            operation(.uncomplete(taskID: create.taskID, listID: "")),
+        ], on: snapshot)
+
+        #expect(overlay.tasks.map(\.id) == ["due-today", create.taskID, "done-b", "open-a"])
+        #expect(overlay.tasks.allSatisfy { !$0.isCompleted })
+    }
+
+    @Test("In a snapshot of tasks by due date, an unticked task goes back by its due day", arguments: [
+        TodaySnapshot.Source.dueDate, .dueDateFallback,
+    ])
+    func untickByDueDate(source: TodaySnapshot.Source) {
+        func due(_ id: String, daysAgo: Int, completed: Bool = false) -> TodoTask {
+            TodoTask(
+                id: id, listID: "fake-id-0001", title: id, isCompleted: completed, importance: .normal,
+                dueDay: fixtureDay.advanced(by: -daysAgo), reminderDate: nil, isReminderOn: false, createdAt: nil,
+                myDayOrder: nil, isRecurring: false, isInMyDay: false
+            )
+        }
+        let snapshot = TodaySnapshot(
+            day: fixtureDay,
+            tasks: [due("yesterday", daysAgo: 1), due("today", daysAgo: 0), due("two-days-ago", daysAgo: 2, completed: true)],
+            lists: [], source: source, fetchedAt: Date(timeIntervalSinceReferenceDate: 816_000_000)
+        )
+
+        let overlay = Overlay([operation(.uncomplete(taskID: "two-days-ago", listID: "fake-id-0001"))], on: snapshot)
+
+        #expect(overlay.tasks.map(\.id) == ["two-days-ago", "yesterday", "today"])
     }
 
     @Test("A created task appears at the top, pending")

@@ -17,10 +17,14 @@ public struct Overlay: Equatable, Sendable {
 
     /// Applies `operations` to the tasks of `snapshot`, oldest first.
     ///
-    /// - A ticked or unticked task keeps its place among the others: a
-    ///   ticked one becomes the first completed task, an unticked one the
-    ///   last open task. The refresh after the write puts it where
-    ///   Microsoft does.
+    /// - A ticked task keeps its place: it becomes the first completed
+    ///   task, and the refresh after the write puts it where Microsoft
+    ///   does. An unticked task goes back to its place among the open ones,
+    ///   by the order of the snapshot's source (`MyDayFeedProvider` or
+    ///   `DueDateProvider`), where the refresh will show it too; it used to
+    ///   go last, and jumped up a second or two later (step 6.6). It never
+    ///   goes above a task created or added to My Day in the panel, which
+    ///   is on top until the snapshot has it.
     /// - A created task goes to the top, as the app asks the server to put
     ///   it (decision 27): of two, the newer is above. It shows under its
     ///   temporary ID, then under the server's once Graph has created it,
@@ -46,6 +50,13 @@ public struct Overlay: Equatable, Sendable {
         var pendingIDs: Set<String> = []
         // Where a created task goes, as the engine sends it (`makeTodays`).
         let createdDueDay = snapshot.flatMap { $0.source.isMyDay ? nil : (today ?? $0.day) }
+        // The order of the open tasks, as the source sorts them (§4.4).
+        let comesFirst = snapshot?.source.isMyDay == false ? DueDateProvider.comesFirst : MyDayFeedProvider.comesFirst
+        // The tasks put on top by an operation: created, or added to My Day.
+        var onTop: Set<String> = []
+        // Where the snapshot has them among the completed tasks, at the end.
+        // A task ticked by an operation here is still where it was open.
+        let completedInSnapshot = Set(snapshot?.tasks.filter(\.isCompleted).map(\.id) ?? [])
 
         for operation in operations {
             let index = tasks.firstIndex { $0.id == operation.taskID }
@@ -53,7 +64,22 @@ public struct Overlay: Equatable, Sendable {
             case (.complete, let index?):
                 tasks[index].isCompleted = true
             case (.uncomplete, let index?):
-                tasks[index].isCompleted = false
+                // Still in its open place (open in the snapshot, ticked by
+                // an operation here, or on top): it only changes state.
+                guard completedInSnapshot.contains(operation.taskID), !onTop.contains(operation.taskID) else {
+                    tasks[index].isCompleted = false
+                    break
+                }
+                var task = tasks.remove(at: index)
+                task.isCompleted = false
+                // Before the first open task it comes before, below the
+                // tasks on top; after every open task if none. The open
+                // tasks come first at the end whatever the position among
+                // the completed ones.
+                let place = tasks.firstIndex { other in
+                    !other.isCompleted && !onTop.contains(other.id) && comesFirst(task, other) == true
+                }
+                tasks.insert(task, at: place ?? tasks.endIndex)
             case (.create(_, let title, let listID, let created), nil):
                 tasks.insert(
                     Self.createdTask(
@@ -65,11 +91,13 @@ public struct Overlay: Equatable, Sendable {
                     ),
                     at: 0
                 )
+                onTop.insert(operation.taskID)
             case (.addToMyDay, let index?):
                 if !tasks[index].isInMyDay {
                     var task = tasks.remove(at: index)
                     task.isInMyDay = true
                     tasks.insert(task, at: 0)
+                    onTop.insert(operation.taskID)
                 }
             case (.create, .some):
                 // The snapshot has the task the server created, as My Day has
