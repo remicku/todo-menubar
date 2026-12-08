@@ -205,6 +205,57 @@ struct AccessTokenProviderTests {
         #expect(await harness.store.current == "fake-refresh-token-2")
     }
 
+    @Test("A refresh token refused for one API forgets the tokens of every API: the other's next request asks Microsoft too")
+    func refusedForOneForgetsAll() async throws {
+        // Access revoked (step 6.6). Graph's token, minted before, would
+        // serve for up to an hour more, and the account would look like My
+        // Day alone refused: tasks by due date instead of "Sign-in required".
+        let harness = Harness([
+            try tokenAnswer(accessToken: "fake-access-token-1"),
+            try tokenAnswer(accessToken: "fake-access-token-2"),
+            try .json(400, ["error": "invalid_grant"]),
+            try .json(400, ["error": "invalid_grant"]),
+        ])
+        let provider = harness.provider
+        _ = try await provider.token(for: .graph)
+        _ = try await provider.token(for: .substrate)
+
+        await #expect(throws: OAuthError.reauthenticationRequired) { try await provider.forceRefresh(.substrate) }
+
+        // Graph's token has not expired, and is not handed out.
+        await #expect(throws: OAuthError.reauthenticationRequired) { try await provider.token(for: .graph) }
+        #expect(await harness.http.requests.count == 4)
+    }
+
+    @Test("Refused for one API alone (a consent), the refresh token still serves the other")
+    func refusedForOneOtherWorks() async throws {
+        let harness = Harness([
+            try tokenAnswer(accessToken: "fake-access-token-1", refreshToken: "fake-refresh-token-2"),
+            try .json(400, ["error": "consent_required"]),
+            try tokenAnswer(accessToken: "fake-access-token-3", refreshToken: "fake-refresh-token-3"),
+        ])
+        let provider = harness.provider
+        _ = try await provider.token(for: .graph)
+
+        await #expect(throws: OAuthError.reauthenticationRequired) { try await provider.token(for: .substrate) }
+
+        // One request more, and Graph works on.
+        #expect(try await provider.token(for: .graph).value == "fake-access-token-3")
+        #expect(await harness.store.current == "fake-refresh-token-3")
+    }
+
+    @Test("A network failure of one API's refresh keeps the token of the other")
+    func offlineForOneKeepsOther() async throws {
+        let harness = Harness([try tokenAnswer(accessToken: "fake-access-token-1")])
+        let provider = harness.provider
+        _ = try await provider.token(for: .graph)
+
+        await #expect(throws: URLError.self) { try await provider.token(for: .substrate) }
+
+        #expect(try await provider.token(for: .graph).value == "fake-access-token-1")
+        #expect(await harness.http.requests.count == 2)
+    }
+
     @Test("A network failure comes through, and the next call tries again")
     func offline() async throws {
         let harness = Harness([])  // no answer: every request fails with URLError

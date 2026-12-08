@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Hands out access tokens, one per API, and keeps the refresh token current
 /// (PLAN.md §4.3).
@@ -46,6 +47,13 @@ public actor AccessTokenProvider {
     /// operation (a refresh, a sign-in, a sign-out) starts by calling it, so
     /// they run in the order they were asked for, one at a time. See `enqueue`.
     private var waitForQueue: (@Sendable () async -> Void)?
+    /// The subsystem is the app's bundle identifier (decision 22). Lines
+    /// name an API, never a token.
+    private static let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "TodoCore",
+        category: "AccessTokenProvider"
+    )
+
     /// Goes up by one at each sign-in and sign-out. A refresh remembers the
     /// number it started with: if it has changed when the answer comes back,
     /// the answer belongs to a session that is over, and it is dropped. Not
@@ -158,7 +166,24 @@ public actor AccessTokenProvider {
         guard session == self.session else { throw CancellationError() }
         guard let refreshToken = try await store.load() else { throw OAuthError.notSignedIn }
 
-        let grant = try await client.refresh(refreshToken: refreshToken, for: resource)
+        let grant: TokenGrant
+        do {
+            grant = try await client.refresh(refreshToken: refreshToken, for: resource)
+        } catch OAuthError.reauthenticationRequired {
+            // Microsoft no longer accepts the refresh token for this API:
+            // access revoked, a password changed, or a consent missing for
+            // this API alone. The access tokens of the other APIs, minted
+            // before, may outlive it by up to an hour, and would hide which
+            // (step 6.6): a revoked account would look like My Day alone
+            // refused, and the panel would list tasks by due date instead
+            // of asking for a sign-in. Forgotten, the next request of any API
+            // asks Microsoft, which answers for that API too.
+            if session == self.session {
+                cache = [:]
+            }
+            Self.logger.notice("refresh token refused for \(String(describing: resource), privacy: .public): the access tokens of every API forgotten")
+            throw OAuthError.reauthenticationRequired
+        }
         guard session == self.session else { throw CancellationError() }
 
         // Microsoft replaces the refresh token at each use (A3). Store the new
