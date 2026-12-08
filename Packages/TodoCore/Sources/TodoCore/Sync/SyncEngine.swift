@@ -42,7 +42,11 @@ import os
 /// is tried again every 30 minutes. A feed whose sign-in Microsoft refuses
 /// while Graph's works (a consent of the undocumented API alone, §4.3) is
 /// read from the official source at once, and counts toward the switch;
-/// when Graph refuses too, the account needs a sign-in. Each snapshot is
+/// when Graph refuses too, the account needs a sign-in. So does a feed
+/// whose host cannot be reached while the Mac is online
+/// (`RetryPolicy.isUnreachableHost`: a host blocked on the Mac or on its
+/// network), if Graph answers; if Graph fails too, it is the network, and
+/// nothing counts (step 6.6). Each snapshot is
 /// labelled with its source (`TodaySnapshot.Source`): the panel's title
 /// and its banner follow it. While reading the official source with the
 /// panel closed, the engine polls every 5 minutes, as decision 29 sweeps,
@@ -547,6 +551,19 @@ public actor SyncEngine {
         func reading(_ provider: any TodayProvider, as source: TodaySnapshot.Source) async -> Outcome {
             await show(provider, as: source, day: day, urgency: urgency, run: run, session: session)
         }
+        /// The feed failed in a way that only Graph's answer explains: the
+        /// official source is read in the same refresh. If Graph answers,
+        /// only the undocumented API failed: its tasks show at once, with
+        /// the banner, and the failure counts toward the switch like one a
+        /// retry will not fix. If Graph fails too, its failure is the
+        /// refresh's, and nothing counts.
+        func standIn(after error: any Error, because what: String) async -> Outcome {
+            let fallback = await reading(official, as: .dueDateFallback)
+            guard case .delivered = fallback, session == self.session, source == .myDay else { return fallback }
+            let switched = policy.myDayFailed(.structural, at: now())
+            Self.logger.error("My Day \(what, privacy: .public)\(switched ? ", three times in a row" : "", privacy: .public): listing tasks by due date (\(AccessCheck.summary(of: error), privacy: .public))")
+            return fallback
+        }
         if source == .dueDate {
             return await reading(official, as: .dueDate)
         }
@@ -582,16 +599,17 @@ public actor SyncEngine {
             return await reading(official, as: .dueDateFallback)
         case (_, .auth):
             // Microsoft refused the feed's sign-in. If Graph accepts its
-            // own, only the undocumented API is refused (a consent, §4.3):
-            // the official source stands in, and the refusal counts toward
-            // the switch like any failure a retry will not fix. If Graph
-            // refuses too, the account needs a sign-in, and Graph's error
-            // says so.
-            let fallback = await reading(official, as: .dueDateFallback)
-            guard case .delivered = fallback, session == self.session, source == .myDay else { return fallback }
-            let switched = policy.myDayFailed(.structural, at: now())
-            Self.logger.error("My Day refused its sign-in, Graph did not\(switched ? ", three times in a row" : ""): listing tasks by due date (\(AccessCheck.summary(of: error), privacy: .public))")
-            return fallback
+            // own, only the undocumented API is refused (a consent, §4.3).
+            // If Graph refuses too, the account needs a sign-in, and
+            // Graph's error says so.
+            return await standIn(after: error, because: "refused its sign-in, Graph did not")
+        case (_, .transient) where isOnline && RetryPolicy.isUnreachableHost(error):
+            // The feed's host cannot be reached at all, on a Mac that says
+            // it is online (step 6.6): a host blocked on the Mac or on its
+            // network, or one Microsoft took away. If Graph answers, the
+            // network is fine and My Day alone is out of reach. If Graph
+            // fails too, it is the network, and its error says so.
+            return await standIn(after: error, because: "out of reach, Graph is not")
         case (_, .transient):
             return outcome
         }

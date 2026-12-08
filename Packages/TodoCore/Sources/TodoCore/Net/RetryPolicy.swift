@@ -125,6 +125,21 @@ public enum RetryPolicy {
             .contains(error.code)
     }
 
+    /// Whether `error` says that one host could not be reached at all: its
+    /// name did not resolve, or it refused the connection. A host blocked
+    /// on this Mac or on its network (`/etc/hosts`, a DNS filter) fails so,
+    /// at once and every time, while other hosts answer.
+    ///
+    /// Still a transient failure (`classify`): on its own it may be the
+    /// network. The sync engine asks Graph in the same refresh, and counts
+    /// it toward the fallback only if Graph answers (§4.4, step 6.6). A
+    /// timeout and a lost connection are not in it: a slow or unsteady
+    /// network gives them, whatever the host.
+    public static func isUnreachableHost(_ error: any Error) -> Bool {
+        guard let error = error as? URLError else { return false }
+        return [.cannotFindHost, .cannotConnectToHost, .dnsLookupFailed].contains(error.code)
+    }
+
     /// Whether the request that failed with `error` may have been carried
     /// out by the server all the same: its answer was lost, not refused.
     ///

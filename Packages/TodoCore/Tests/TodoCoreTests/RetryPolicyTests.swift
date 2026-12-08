@@ -160,6 +160,27 @@ struct RetryPolicyTests {
         #expect(RetryPolicy.isOffline(error) == expected)
     }
 
+    @Test("Only a name that does not resolve, or a refused connection, means a host out of reach", arguments: [
+        (URLError(.cannotFindHost) as any Error, true),
+        (URLError(.cannotConnectToHost), true),
+        (URLError(.dnsLookupFailed), true),
+        (URLError(.timedOut), false),
+        (URLError(.networkConnectionLost), false),
+        (URLError(.notConnectedToInternet), false),
+        (URLError(.secureConnectionFailed), false),
+        (APIError.status(503), false),
+        (APIError.status(404), false),
+        (CancellationError(), false),
+    ])
+    func unreachableHost(error: any Error, expected: Bool) {
+        #expect(RetryPolicy.isUnreachableHost(error) == expected)
+        // Still transient on its own: only the engine, with Graph's answer,
+        // counts it toward the fallback.
+        if expected {
+            #expect(RetryPolicy.classify(error) == .transient(retryAfter: nil))
+        }
+    }
+
     // MARK: Lost answers (step 4.4)
 
     /// Failures, and whether the request may have been carried out all the

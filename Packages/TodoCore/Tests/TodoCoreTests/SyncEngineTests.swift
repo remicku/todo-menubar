@@ -1579,6 +1579,67 @@ struct SyncEngineTests {
         #expect(await eventually { harness.writer.writes.count == 7 })
         #expect(await eventually { harness.store.settled.count == 1 })
     }
+
+    @Test("The feed's host out of reach while Graph answers: the tasks by due date at once; three times switch; unblocked, the probe brings My Day back", arguments: [
+        URLError(.cannotConnectToHost), URLError(.cannotFindHost), URLError(.dnsLookupFailed),
+    ])
+    func myDayOutOfReach(error: URLError) async {
+        // Substrate blocked in /etc/hosts, or by a filter of the network.
+        let harness = Harness(fallback: .fail(error))
+        await harness.started()
+
+        #expect(harness.official.calls.count == 1)
+        #expect(harness.store.snapshot?.source == .dueDateFallback)
+        #expect(harness.store.status == .synced(at: Harness.start))
+        // Not switched yet: the feed is tried at the next poll, a minute later.
+        await harness.advance(60, untilCall: 2)
+        #expect(harness.official.calls.count == 2)
+        await harness.advance(60, untilCall: 3)
+        #expect(harness.official.calls.count == 3)
+        // Switched at 120 s: the official source alone, every 5 minutes.
+        await harness.advanceQuietly(299)
+        await harness.advance(1, untilOfficialCall: 4)
+        #expect(harness.provider.calls.count == 3)
+
+        // Unblocked: the probe, 30 minutes after the switch, finds the feed.
+        harness.provider.setFallback(.snapshots(1))
+        await harness.advance(1500, untilCall: 4)
+        #expect(harness.store.snapshot?.source == .myDay)
+    }
+
+    @Test("The feed's host out of reach and Graph failing too: the network, which never switches; a Mac offline does not ask Graph")
+    func outOfReachWithGraph() async {
+        let harness = Harness(fallback: .fail(URLError(.cannotFindHost)))
+        harness.official.setFallback(.fail(URLError(.cannotFindHost)))
+        await harness.started()
+
+        #expect(harness.official.calls.count == 1)
+        #expect(harness.store.status == .failing(nextTry: harness.at(2)))
+        for (call, wait) in [2.0, 5, 15, 60].enumerated() {
+            await harness.advance(wait, untilCall: call + 2)
+        }
+        // Five failures, none counted: the feed is still asked first.
+        #expect(harness.official.calls.count == 5)
+
+        await harness.engine.networkChanged(isOnline: false)
+        await harness.advance(300, untilCall: 6)
+        #expect(harness.official.calls.count == 5)
+        #expect(harness.store.status == .offline)
+    }
+
+    @Test("A timeout or a lost connection of the feed never asks Graph", arguments: [
+        URLError(.timedOut), URLError(.networkConnectionLost), URLError(.secureConnectionFailed),
+    ])
+    func slowFeedAsksNothing(error: URLError) async {
+        let harness = Harness(fallback: .fail(error))
+        await harness.started()
+        for (call, wait) in [2.0, 5, 15].enumerated() {
+            await harness.advance(wait, untilCall: call + 2)
+        }
+
+        #expect(harness.official.calls.isEmpty)
+        #expect(harness.store.snapshot == nil)
+    }
 }
 
 extension SyncEngineTests.Harness {
