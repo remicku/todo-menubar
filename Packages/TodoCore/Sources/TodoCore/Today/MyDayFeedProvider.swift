@@ -207,26 +207,30 @@ public actor MyDayFeedProvider: TodayProvider {
         // `sorted(by:)` does not promise to keep equal elements in their
         // order, so each task's position breaks ties.
         let placed = tasks.enumerated().map { (position: $0.offset, task: $0.element) }
-        let open = placed.filter { !$0.task.isCompleted }
+        let open = placed
+            .filter { !$0.task.isCompleted }
+            .sorted { lhs, rhs in comesFirst(lhs.task, rhs.task) ?? (lhs.position < rhs.position) }
         let completed = placed.filter(\.task.isCompleted)
+        return (open + completed).map(\.task)
+    }
 
-        let inMyDayOrder = open
-            .compactMap { item in item.task.myDayOrder.map { (order: $0, item: item) } }
-            .sorted { lhs, rhs in
-                lhs.order != rhs.order ? lhs.order > rhs.order : lhs.item.position < rhs.item.position
-            }
-            .map(\.item)
-        let oldestFirst = open
-            .filter { $0.task.myDayOrder == nil }
-            .sorted { lhs, rhs in
-                switch (lhs.task.createdAt, rhs.task.createdAt) {
-                case let (left?, right?) where left != right: left < right
-                case (.some, nil): true
-                case (nil, .some): false
-                default: lhs.position < rhs.position
-                }
-            }
-        return (inMyDayOrder + oldestFirst + completed).map(\.task)
+    /// Whether the open task `lhs` comes before the open task `rhs` in My
+    /// Day's order (`ordered(_:)`): `nil` when their keys are equal. Also
+    /// what `Overlay` puts a task unticked in the panel back in its place
+    /// with (step 6.6).
+    static func comesFirst(_ lhs: TodoTask, _ rhs: TodoTask) -> Bool? {
+        switch (lhs.myDayOrder, rhs.myDayOrder) {
+        case let (left?, right?): return left != right ? left > right : nil
+        case (.some, nil): return true
+        case (nil, .some): return false
+        case (nil, nil): break
+        }
+        switch (lhs.createdAt, rhs.createdAt) {
+        case let (left?, right?): return left != right ? left < right : nil
+        case (.some, nil): return true
+        case (nil, .some): return false
+        case (nil, nil): return nil
+        }
     }
 
     // MARK: Lists
