@@ -1580,3 +1580,11 @@ The owner ran the unticks of row 4 again on the build of 17:35: of eleven made-u
 ## 2026-12-08 — Step 6.6, row 8 passed (Claude Code, Claude Opus 5.5)
 
 Access removed again, the app relaunched at 01:08:48: red at once. While red, the owner added a task and ticked one; both waited. "Sign In…" with the same account at 01:10:16 kept them (`signed in again, same account`), and both reached Microsoft within 2 s; the tick showed on the phone. The tick of the first run had been lost to "Sign Out", as designed (entry above). Rows 1, 2, 4, 5, 6, 7 and 8 have passed; row 3 was not run (the Mac slept at midnight); row 9 runs until 2026-12-10 18:02. Open: the line under "Sign-in required" offered to the owner, no answer yet.
+
+## 2026-12-08 — The two buttons of "Sign-in required", settled (Claude Code, Claude Opus 5.5)
+
+**Context.** In row 8, the owner pressed "Sign Out", shown next to "Sign In…" while the sign-in is required (§3.3, step 4.5), and lost the tick that waited. Offered a line under "Sign-in required" saying what each button does (the grey style of the hint under "Open at login"), the owner wondered whether text explaining every button looks professional or over-explained.
+
+**Decided with the owner.** Nothing now. The agent's advice: a line always shown is the over-explained kind; the usual Mac way to guard a destructive action is a confirmation shown only when it would lose something. The case is rare (a refused sign-in, after 90 days unused, a new password or access removed, with a change waiting at that moment), and the owner now knows the difference. The confirmation goes to `PLAN.md` §9, item 14, to weigh after the week of use.
+
+**Considered and rejected.** *The line under "Sign-in required"*: above. *"Sign In Again…" in place of "Sign In…" in that state*: not offered in detail; it would still sit next to "Sign Out" with nothing said about the changes.

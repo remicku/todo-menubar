@@ -1058,6 +1058,7 @@ In rough order of value per effort:
 11. More languages: one more column in the String Catalog.
 12. Downloadable builds. They need a paid Apple Developer account for notarization and a decision about sharing a client ID; it reverses decision 25.
 13. Reorder My Day by dragging: one Substrate patch, `CommittedOrder` = midpoint of the two neighbours, as the phone does (S4).
+14. A confirmation before "Sign Out" when changes wait to be sent, which it deletes: "2 changes have not been sent to Microsoft yet. Signing out deletes them.", with Cancel and Sign Out. Only then; otherwise Sign Out stays as it is. From step 6.6: while the sign-in was required, the owner chose "Sign Out" next to "Sign In…" and lost a tick. A line of explanation always shown under "Sign-in required" was rejected with the owner: text that explains every button makes an app look over-explained, where a confirmation shows only when something would be lost.
 
 Not planned: notes, reminders and notifications, recurrence editing, list management, search. The official app does these. Not planned either: work and school accounts. Their organisation decides which apps may reach them, often only those of a verified publisher, a user usually cannot register an app in its directory (decision 25), and My Day was tested with a personal account only (journal, 2026-12-05).
 
