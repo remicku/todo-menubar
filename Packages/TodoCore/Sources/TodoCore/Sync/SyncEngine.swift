@@ -20,6 +20,10 @@ import os
 /// and the watchdog counts from then (step 6.6): the failures and the time
 /// without a network were the network's, and the indicator said "Offline".
 ///
+/// The waits run on a clock that stops while the Mac sleeps (the default
+/// `SuspendingClock`): after a night, the wake alone refreshes, and the
+/// watchdog does not count the night (step 6.6).
+///
 /// **One refresh at a time.** A refresh asked for while one runs joins it.
 /// Two kinds need data newer than what the running one reads, and get one
 /// more refresh after it instead: a write (it may have landed after the
@@ -249,7 +253,11 @@ public actor SyncEngine {
     ///     shown: `AccountStore.isSignedIn` in the app.
     ///   - clock: what the timers wait on. Tests pass one they move by hand.
     ///     Generic rather than `any Clock`, so that its own `Instant` type
-    ///     is known where deadlines are computed.
+    ///     is known where deadlines are computed. The default stops while
+    ///     the Mac sleeps: a `ContinuousClock` would end every wait at once
+    ///     at the wake, while the network is often not back yet, and trip
+    ///     the watchdog for the hours of sleep (step 6.6). The wake has a
+    ///     refresh of its own (`Reason.wake`).
     ///   - now: the time of day, on the same time line as `clock` in tests.
     ///   - calendar: gives today's date. The default follows the user's time
     ///     zone when it changes.
@@ -261,7 +269,7 @@ public actor SyncEngine {
         myDay: any MyDayService,
         store: TodayStore,
         isSignedIn: @escaping @MainActor @Sendable () -> Bool,
-        clock: C = ContinuousClock(),
+        clock: C = SuspendingClock(),
         now: @escaping @Sendable () -> Date = { Date() },
         calendar: Calendar = .autoupdatingCurrent
     ) {
