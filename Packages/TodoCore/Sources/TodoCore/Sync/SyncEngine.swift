@@ -16,7 +16,9 @@ import os
 /// asked for its own wait (`Retry-After`), which wins; during that wait the
 /// events above are ignored, and the timer tries again when it ends. After
 /// a refusal that only a sign-in can fix, the timer stops: only events try
-/// again.
+/// again. When the network comes back, the backoff starts again from 2 s,
+/// and the watchdog counts from then (step 6.6): the failures and the time
+/// without a network were the network's, and the indicator said "Offline".
 ///
 /// **One refresh at a time.** A refresh asked for while one runs joins it.
 /// Two kinds need data newer than what the running one reads, and get one
@@ -186,7 +188,8 @@ public actor SyncEngine {
     /// A refresh runs and has not delivered its first snapshot yet.
     private var isRefreshing = false
     private var lastSuccess: Date?
-    /// Failures in a row, for the backoff.
+    /// Failures in a row, for the backoff. The network's return sets it
+    /// back to zero.
     private var failures = 0
     /// The last refresh failed: whether for lack of a network, and when the
     /// timer tries again. `nil` once a refresh works.
@@ -385,7 +388,16 @@ public actor SyncEngine {
     }
 
     /// The Mac's network changed (`NWPathMonitor`). Offline, the indicator
-    /// says so; back online, a refresh starts at once.
+    /// says so; back online, a refresh starts at once, and a write that
+    /// waits for the network goes.
+    ///
+    /// Back online, the engine also forgets what the time without a network
+    /// taught it (step 6.6): the backoff of refreshes and writes starts
+    /// again from 2 s, since a failure now says something new, where after
+    /// ten minutes offline it would wait five; and the watchdog counts from
+    /// now, since that time showed as "Offline", not as a stall. A refresh
+    /// under way may have left while the network was gone: the return gets
+    /// one more after it rather than joining it.
     ///
     /// Returns without waiting for that refresh: the changes come one after
     /// the other from one loop, and the next one must not wait seconds.
@@ -393,10 +405,14 @@ public actor SyncEngine {
         let returned = isOnline && !self.isOnline
         self.isOnline = isOnline
         guard isStarted else { return }
-        if returned, holdUntil.map({ now() >= $0 }) ?? true {
-            _ = requestRun(urgency: .routine, needsFreshRead: false)
-        }
         if returned {
+            failures = 0
+            writeFailures = 0
+            watchdogTripped = false
+            armWatchdog()
+            if holdUntil.map({ now() >= $0 }) ?? true {
+                _ = requestRun(urgency: .routine, needsFreshRead: true)
+            }
             endOfflineWriteWait()
         }
         await publishStatus()

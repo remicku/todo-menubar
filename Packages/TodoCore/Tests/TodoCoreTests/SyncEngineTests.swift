@@ -1481,6 +1481,104 @@ struct SyncEngineTests {
         #expect(await eventually { harness.official.updates == expected })
         #expect(harness.provider.updates == expected)
     }
+
+    // MARK: Resilience (step 6.6, docs/test-matrix.md)
+
+    /// A harness started at 0 s, then offline: the Mac says so, and five
+    /// refreshes of the timer fail for lack of a network (at 60 s, then
+    /// after the backoff's 2, 5, 15 and 60 s). Returns at 142 s, the next
+    /// try 5 minutes away.
+    private func offlineAfterFiveFailures() async -> Harness {
+        let harness = Harness()
+        await harness.started()
+        harness.provider.setFallback(.fail(URLError(.notConnectedToInternet)))
+        await harness.engine.networkChanged(isOnline: false)
+        for (call, wait) in [60.0, 2, 5, 15, 60].enumerated() {
+            await harness.advance(wait, untilCall: call + 2)
+        }
+        #expect(harness.store.status == .offline)
+        return harness
+    }
+
+    @Test("Ten minutes offline, then back: Offline throughout, and the refresh of the return says Syncing, not the watchdog's orange")
+    func tenMinutesOffline() async {
+        let harness = await offlineAfterFiveFailures()
+        await harness.advance(300, untilCall: 7)
+        // Ten minutes after the last success: the watchdog has tripped, but
+        // the Mac says it is offline, and so does the indicator.
+        harness.clock.advance(by: .seconds(158))
+        #expect(await eventually { await harness.engine.watchdogTripped })
+        #expect(harness.store.status == .offline)
+
+        harness.provider.script(.hold)
+        await harness.engine.networkChanged(isOnline: true)
+        #expect(await eventually { harness.provider.heldCount == 1 })
+        #expect(harness.store.status == .syncing)
+        harness.provider.release(with: .snapshots(1))
+        await harness.engine.settled()
+
+        #expect(harness.store.status == .synced(at: harness.at(600)))
+        // The watchdog counts from the return.
+        harness.provider.setFallback(.fail(URLError(.timedOut)))
+        await harness.advance(60, untilCall: 9)
+        harness.clock.advance(by: .seconds(538))
+        await giveWay()
+        #expect(await !harness.engine.watchdogTripped)
+    }
+
+    @Test("Back online, the backoff starts again from 2 s: a failure right after the return does not wait 5 minutes")
+    func backoffAfterReturn() async {
+        let harness = await offlineAfterFiveFailures()
+
+        harness.provider.script(.fail(URLError(.timedOut)))
+        await harness.engine.networkChanged(isOnline: true)
+        #expect(await eventually { harness.provider.calls.count == 7 })
+        await harness.engine.settled()
+
+        #expect(harness.store.status == .failing(nextTry: harness.at(144)))
+        harness.provider.setFallback(.snapshots(1))
+        await harness.advance(2, untilCall: 8)
+        #expect(harness.store.status == .synced(at: harness.at(144)))
+    }
+
+    @Test("A refresh that left while offline and fails after the return is followed by one more, which works")
+    func refreshUnderWayAtReturn() async {
+        let harness = Harness([.snapshots(1), .hold])
+        await harness.started()
+        await harness.engine.networkChanged(isOnline: false)
+        harness.clock.advance(by: .seconds(60))
+        #expect(await eventually { harness.provider.heldCount == 1 })
+
+        await harness.engine.networkChanged(isOnline: true)
+        harness.provider.release(with: .fail(URLError(.notConnectedToInternet)))
+        await harness.engine.settled()
+
+        #expect(harness.provider.calls.count == 3)
+        #expect(harness.store.status == .synced(at: harness.at(60)))
+    }
+
+    @Test("Back online, a write that waited for the network goes, and if it fails again, waits 2 s, not the 5 minutes of the time offline")
+    func writeBackoffAfterReturn() async {
+        let offline = FakeTaskWriter.Answer.fail(URLError(.notConnectedToInternet))
+        let harness = await withTasks(writes: Array(repeating: offline, count: 5) + [.fail(URLError(.timedOut))])
+        harness.provider.setFallback(.fail(URLError(.notConnectedToInternet)))
+        await harness.engine.networkChanged(isOnline: false)
+        harness.store.setCompleted(true, for: sampleTask("open-1"))
+        await harness.writeFailed(1)
+        for (count, wait) in [2.0, 5, 15, 60].enumerated() {
+            harness.clock.advance(by: .seconds(wait))
+            await harness.writeFailed(count + 2)
+        }
+
+        harness.provider.setFallback(.snapshots(1))
+        await harness.engine.networkChanged(isOnline: true)
+        await harness.writeFailed(6)
+        await harness.advanceQuietlyForWrites(1.5)
+        harness.clock.advance(by: .seconds(0.5))
+
+        #expect(await eventually { harness.writer.writes.count == 7 })
+        #expect(await eventually { harness.store.settled.count == 1 })
+    }
 }
 
 extension SyncEngineTests.Harness {
