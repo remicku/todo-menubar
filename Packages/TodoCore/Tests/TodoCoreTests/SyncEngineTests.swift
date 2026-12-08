@@ -1640,6 +1640,51 @@ struct SyncEngineTests {
         #expect(harness.official.calls.isEmpty)
         #expect(harness.store.snapshot == nil)
     }
+
+    @Test("Thirty ticks in thirty seconds, one throttled: each sent once, in order, after the server's wait; every tick on screen throughout")
+    func thirtyTicks() async {
+        let ids = (1...30).map { "open-\($0)" }
+        let throttled = APIError.status(429, retryAfter: .seconds(30), code: "activityLimitReached")
+        // The tenth write is throttled; every other one is done.
+        let harness = Harness(writes: Array(repeating: .ok, count: 9) + [.fail(throttled)])
+        harness.provider.setTasks(ids.map { sampleTask($0) })
+        await harness.started()
+        /// What the server holds: every tick sent, but the throttled one.
+        func showServer() {
+            let done = Set(harness.writer.writes.enumerated().filter { $0.offset != 9 }.map(\.element.taskID))
+            harness.provider.setTasks(ids.map { sampleTask($0, completed: done.contains($0)) })
+        }
+
+        for (index, id) in ids.enumerated() {
+            harness.store.setCompleted(true, for: sampleTask(id))
+            await giveWay()
+            showServer()
+            harness.clock.advance(by: .seconds(1))
+            await giveWay()
+            // No refresh brings a tick back, whatever came of its write.
+            #expect(harness.store.completedTasks.count == index + 1, "after tick \(index + 1)")
+        }
+        // The throttled write waits its 30 s; the 20 ticks after it queue.
+        #expect(harness.writer.writes.count == 10)
+
+        harness.clock.advance(by: .seconds(15))
+        #expect(await eventually { harness.writer.writes.count == 31 })
+        let sent = harness.writer.writes.map(\.taskID)
+        #expect(sent == Array(ids[0..<10]) + [ids[9]] + Array(ids[10...]))
+        #expect(harness.writer.writes.allSatisfy { $0.isCompleted })
+        #expect(await eventually { await !harness.engine.isWriting })
+
+        showServer()
+        harness.clock.advance(by: .seconds(1.5))
+        #expect(await eventually { harness.store.settled.isEmpty })
+        #expect(harness.store.queued.isEmpty)
+        #expect(harness.store.completedTasks.count == 30)
+        // No loop: nothing is sent again, and the refreshes did not follow
+        // each write.
+        await harness.advanceQuietlyForWrites(600)
+        #expect(harness.writer.writes.count == 31)
+        #expect(harness.provider.calls.count < 10)
+    }
 }
 
 extension SyncEngineTests.Harness {
