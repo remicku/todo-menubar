@@ -1496,3 +1496,87 @@ The owner checked by hand, with two tasks of My Day: a click on the title, and R
 
 - The settings' gear and "Sign In…" open the app's own window and leave the panel open; the same rule could apply to them, outside this step.
 - VoiceOver untried on the title's action.
+
+## 2026-12-07 — Step 6.6, resilience pass (Claude Code, Claude Opus 5.5)
+
+**Done.** Each row of the matrix was read against the code, then played in unit tests with the fake clock; the log of the installed app (the build of step 6.5) was read for the hours it had run. Four faults came out, fixed below, and one decision, taken with the owner. Logging across `TodoCore`, so that the rows that last a night or three days can be read back afterwards. `docs/test-matrix.md`: how to run each row on the installed app, how to read the log (`/usr/bin/log`: in zsh, `log` is a built-in of the shell), the unit tests that play each row, and the results. Twelve new tests: `RetryPolicyTests.unreachableHost`; in `SyncEngineTests` (section "Resilience"), `tenMinutesOffline`, `backoffAfterReturn`, `refreshUnderWayAtReturn`, `writeBackoffAfterReturn`, `myDayOutOfReach` (three host errors), `outOfReachWithGraph`, `slowFeedAsksNothing`, `thirtyTicks`; in `AccessTokenProviderTests`, `refusedForOneForgetsAll`, `refusedForOneOtherWorks`, `offlineForOneKeepsOther`. 435 tests in all.
+
+Verified: `make build` (no compiler warning; the catalog unchanged), `make test`, `make check`; `make install` (its `check-signing` passed on the Release build; the new copy logged `started`, 20 MB of footprint after 22 s). Twelve bugs were put in one at a time, in a scratch copy of the package, and each made a test fail: the backoff of refreshes, or of writes, not reset at the network's return; the watchdog not re-armed then; the return joining the refresh under way; an unreachable host never counting; counting while the Mac says it is offline; a timeout counted as unreachable; counting when Graph fails too; a refused refresh token keeping the other API's token; any failure forgetting it; a write ignoring `Retry-After`; a 429 refused like a 400. The engine and token-provider suites 30 times in a row without a failure.
+
+**Found in the log of the installed app.** From 10:22 to 15:58, the app logged `watchdog: no refresh has worked for ten minutes` 22 times and nothing else at notice level. `pmset -g log` says the Mac slept from 10:03 to 16:10, waking in the dark (screen off, a few seconds, for macOS's maintenance) about every 15 minutes; each watchdog line falls on one of those wakes, to the second. The engine waited on a `ContinuousClock`, which counts sleep: at each dark wake, the watchdog's ten minutes had passed, so it tripped (an error in the log, orange in the indicator), and the poll fired too. The engine's default clock is now `SuspendingClock`, which stops during sleep; a full wake has its own refresh (`didWakeNotification`), as before.
+
+**Found by reading, fixed** (`PLAN.md` §4.3, §4.5):
+
+- *Back online after ten minutes, the backoff was at 5 minutes*: a refresh that failed just after the return (Wi-Fi up a moment before the Internet) waited 5 minutes; a write too. The return now starts both backoffs again from 2 s.
+- *The watchdog, tripped while offline, turned the first refresh after the return orange* ("Last sync: 10 min. ago" instead of "Syncing…"). It now counts from the return: that time showed as "Offline".
+- *A refresh still out at the return was joined*, and its "no connection" failure stayed on screen, grey, until the next try. The return now gets a refresh of its own after it.
+- *A revoked account looked like My Day alone refused* (open point of step 6.2): when Substrate's access token expired first, its refresh was refused, Graph's token still in memory worked, and the panel listed tasks by due date with the banner, for up to an hour. `AccessTokenProvider` now forgets the access tokens of both APIs when Microsoft refuses the refresh token for one: Graph's next request asks Microsoft, which refuses it too, and the indicator says "Sign-in required". When only a consent of Substrate is missing, Graph's next request costs one token request more, and works.
+
+**Decided with the owner: a feed out of reach while Graph answers counts toward the switch** (`PLAN.md` §4.4; step 6.2 left the row of `/etc/hosts` open). Offered to keep the rule of step 6.2 (a host that cannot be reached is the network, which never counts: the panel keeps its last snapshot with "Error", greyed after midnight, for as long as the block lasts) or to count it when Graph answers, the owner chose the second, as advised. The feed's failure must be a name that does not resolve or a refused connection (`RetryPolicy.isUnreachableHost`: `cannotFindHost`, `cannotConnectToHost`, `dnsLookupFailed`), on a Mac that says it is online; the engine then reads the official source in the same refresh, as for a refused sign-in of the feed since step 6.2 (one function, `standIn`, serves both). If Graph answers, its tasks show at once with the banner, and the failure counts as structural; if Graph fails too, it is the network, its error is the refresh's, and nothing counts. The question said the switch would come about 10 s after the block: wrong. The stand-in read works, so the next try comes at the poll's rhythm, not the backoff's: the banner shows from the first refresh, and the switch comes at the third, 30 s with the panel open, 2 minutes closed. The matrix says so.
+
+**Logging** (`PLAN.md` §4.7). At notice level or above, which macOS keeps for days: the engine's start and stop, the network lost and back, a full wake, a new day, each refresh failure (as before) and the success that ends a run of them, each write done, dropped, failed or refused, by its kind only (`PendingOperation.Change.kind`: complete, uncomplete, create, add to My Day), the fallback (as before), the watchdog (as before); the retry after a 401 (`AuthorizedClient`); a refused refresh token (`AccessTokenProvider`); a sign-in, a sign-in again with the same account or another, a failed sign-in, a sign-out, a Keychain found empty (`AccountStore`). And a summary about once an hour: refreshes and writes since the last one, failed or not, and the age of the last success, so that a night or three days can be read afterwards. No title, ID, URL, username or token in any line.
+
+**Choices.**
+
+- *`SuspendingClock` rather than re-arming the watchdog at the wake*: the dark wakes are not wakes for `NSWorkspace` (no notification), so the watchdog would still have tripped at each; and the poll would still have fired then, while the network may not be back. A refresh during a dark wake can still happen, after 60 s of awake time in all: harmless.
+- *The hourly summary rides on the outcomes* (a refresh or a write that ends), with no timer of its own: nothing to cancel, and a quiet engine shows as a gap between two lines, with the age of the last success in the next one.
+- *Memory is measured from outside* (`footprint`, twice, three days apart) rather than logged: it is not the engine's business, and two figures tell a leak.
+
+**Considered and rejected.**
+
+- *Counting an unreachable host without asking Graph*: a DNS outage would switch to the official source, which fails too, then show the banner for up to 30 minutes after the outage, until the probe.
+- *Counting a timeout or a lost connection*: a slow or unsteady network gives them for every host.
+- *Resetting the backoff at each wake*: the network's return covers the case where it matters; a server that failed before the sleep keeps its backoff.
+- *Ending any write's wait at the network's return*: a `Retry-After` wait would be cut short.
+- *Each refresh at notice level*: 1,440 lines a day, which the hourly summary says in one.
+- *Turning Wi-Fi off from the agent's shell*: it would cut this session's own connection for 10 minutes. The rows with the network, the sleep, the phone, `/etc/hosts` and the account page are the owner's.
+
+**Departures from the plan.** More files than listed: the fixes, in `SyncEngine`, `AccessTokenProvider`, `RetryPolicy`, and their tests; `FallbackPolicy`'s description. `PLAN.md` §4.1, §4.3, §4.4, §4.5, §4.7, §7 and step 6.6 corrected.
+
+**Open points.**
+
+- The owner's runs of the nine rows (`docs/test-matrix.md`); row 9 runs until 2026-12-10 18:02 at the earliest, on the copy installed in this step.
+- What Graph does when the same recurring task is ticked on both devices (row 5): one new occurrence or two.
+
+## 2026-12-07 — Step 6.6, row 1 run, and the log's count of failures (Claude Code, Claude Opus 5.5)
+
+**Context.** The owner ran row 1 of the matrix: Wi-Fi off for 15 minutes, the Mac sleeping for part of them, a task added offline; at the return, green at once, the task on the phone. The log agrees (`docs/test-matrix.md`, row 1), but lacks the `refresh works again` line: the network's return, which since this step sets the backoff's count back to zero, also emptied the count that line prints.
+
+**Done.** `SyncEngine` keeps a second count, `failuresInARow`, for the log only: the network's return leaves it, a success ends it. `refresh failed (n in a row)` uses it too, which the return no longer starts again from 1. No test: the engine's logs are not tested. `make build`, `make test` (435), `make check`; `make install` again, at 17:22, which starts row 9 again from there. Rows 4, 5 and 6 of the matrix rewritten step by step, the owner having found them unclear, around ten made-up tasks the three rows share.
+
+## 2026-12-07 — Step 6.6, rows 4 to 6 run, and an unticked task back in its place (Claude Code, Claude Opus 5.5)
+
+**The owner's runs.** Row 5 passed: a made-up task ticked on the phone, then at once in the panel, no error, ticked on both. Row 6: a task moved to another list on the phone kept its row, with the name of its new list under its title, so Microsoft keeps a moved task in My Day; the tick after the move was not reported. Row 4: several rounds of ticks and unticks, fast, all on the phone, no error; but a task unticked under "Completed" went to the bottom of the open tasks, then up to its place one or two seconds later.
+
+**Cause.** The overlay put an unticked task last among the open ones on purpose (step 4.1: "the overlay does not sort: the order is the provider's, and Mode B's is not My Day's"), and the refresh 1.5 s after the write put it where Microsoft does. The new fact is the jump itself, in the row whose expected result is "order kept". The reason of step 4.1 stands, and is kept: each provider now lends its rule to the overlay rather than the overlay having one of its own.
+
+**Done.** `MyDayFeedProvider.comesFirst(_:_:)` and `DueDateProvider.comesFirst(_:_:)`: whether one open task comes before another in that source's order, `nil` for equal keys; each provider's `ordered` uses it, unchanged otherwise (their tests pass as before). `Overlay`: a task the snapshot shows completed, unticked, goes before the first open task it comes before, by the snapshot's source; never above a task created or added to My Day in the panel, which stays on top until the snapshot has it (decision 27). A task ticked by an operation of the same overlay has not moved, and only changes state when unticked: a tick still being sent and its untick leave the row where it was (`TodayStoreTests.tickUndoneAfterSending` caught the first version, which moved it after tasks of equal keys). Tests: `untickInMyDayOrder` (and the refresh's order is the same: no jump), `untickBelowCreated`, `untickByDueDate` (both sources by due date); one renamed. 438 tests. Six bugs put in a scratch copy, each caught: the task last as before; above a created task; My Day's order for every source; a task ticked here moved; a created task unticked leaving the top; My Day's order ascending. `make build`, `make test`, `make check`; `make install` at 17:35, from which row 9 counts.
+
+**Choices.**
+
+- *A completed task keeps its `CommittedOrder`*: not seen in M0, whose one completed task had none, and the app's container cannot be read from the agent's shell (macOS protects it). Inferred from the owner's run: unticked, the test tasks went back to the top at the refresh, so Microsoft kept their order through the tick. If one comes without, it goes among the tasks without order, oldest first, as the refresh will put it.
+- *Equal keys*: the task goes after the tasks it ties with; where the feed puts it among them is not known.
+
+**Open points.**
+
+- Row 4 to run again for the unticks; row 6's tick after a move.
+
+## 2026-12-07 — Step 6.6, rows 4 and 6 passed (Claude Code, Claude Opus 5.5)
+
+The owner ran the unticks of row 4 again on the build of 17:35: of eleven made-up tasks in My Day, newest on top, two unticked under "Completed" went straight back between their neighbours of before, and stayed there. Row 6's tick after the move reached the phone. Rows 1, 4, 5 and 6 have passed; rows 2, 3, 7, 8 and 9 remain (`docs/test-matrix.md`).
+
+## 2026-12-07 — Step 6.6, row 7 passed; the banner cut, IPv6 in `/etc/hosts` (Claude Code, Claude Opus 5.5)
+
+**The owner's run.** First try, with the matrix's single line `127.0.0.1 substrate.office.com`: the panel stayed on My Day. `dscacheutil` gave `127.0.0.1` from `/etc/hosts` and four IPv6 addresses of Microsoft from the DNS: the network has IPv6, and a name that `/etc/hosts` gives in IPv4 only is still looked up in IPv6, which the app used. With `::1 substrate.office.com` added: "Today", the banner, the tasks due today and overdue, green; the log as expected (three `My Day out of reach`, the third switching, 20 s apart with the panel open). `/etc/hosts` put back, the app relaunched: My Day. `docs/test-matrix.md` now adds both lines.
+
+**Fixed.** The banner's French text was cut after one line ("tâches affichées par é…"). The list and the messages of the panel have fixed heights, and a text can be squeezed to one line when its column is short of room, which a script reproduced (one line without `fixedSize(horizontal: false, vertical: true)`, two with it). Both notices above the list (`MyDayUnavailableBanner`, `ExpiredChangesNotice`) now keep the height their text needs. Not seen on screen yet. The log wrote `<private>` for the empty piece of `My Day out of reach, Graph is not…` (a string interpolated without `privacy: .public`, inherited from step 6.2); now public. `make build`, `make test` (438), `make check`; `make install` at 18:02, from which row 9 counts.
+
+## 2026-12-08 — Step 6.6, rows 2 and 8 (Claude Code, Claude Opus 5.5)
+
+**Row 2 passed**, read from the log and from `pmset -g log` (`docs/test-matrix.md`): the Mac slept from 18:17 to 00:58 but for a minute at 22:26, with about thirty dark wakes; no `watchdog` line, where the build of step 6.5 logged one at each dark wake; `new day` at a dark wake at 00:14; at the wake of 00:58, the new day's empty My Day. The suspending clock of this step is seen working: the hourly summaries count 2 to 6 refreshes an hour of sleep, made in the seconds of the dark wakes. Row 3 was not run: the Mac slept at midnight.
+
+**Row 8, in part.** Red at once after the relaunch, both refresh tokens refused 0.35 s apart: the fix of this step holds on Microsoft's real answer. A tick waited. The owner then chose "Sign Out", which shows next to "Sign In…" while the sign-in is required (§3.3, step 4.5), and which dropped the tick as designed; the sign-in that keeps it remains to run. The owner found the two buttons at once puzzling: offered a line under "Sign-in required" saying what each does.
+
+## 2026-12-08 — Step 6.6, row 8 passed (Claude Code, Claude Opus 5.5)
+
+Access removed again, the app relaunched at 01:08:48: red at once. While red, the owner added a task and ticked one; both waited. "Sign In…" with the same account at 01:10:16 kept them (`signed in again, same account`), and both reached Microsoft within 2 s; the tick showed on the phone. The tick of the first run had been lost to "Sign Out", as designed (entry above). Rows 1, 2, 4, 5, 6, 7 and 8 have passed; row 3 was not run (the Mac slept at midnight); row 9 runs until 2026-12-10 18:02. Open: the line under "Sign-in required" offered to the owner, no answer yet.
