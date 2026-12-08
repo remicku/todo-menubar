@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Sends requests to Graph and Substrate with the access token of that API
 /// (PLAN.md §4.2, §4.7). The API clients, `GraphAPI` and `SubstrateAPI`,
@@ -26,6 +27,13 @@ public struct AuthorizedClient: Sendable {
     private let tokens: AccessTokenProvider
     private let now: @Sendable () -> Date
 
+    /// The subsystem is the app's bundle identifier (decision 22). Lines
+    /// name an API, never a URL: URLs hold list and task IDs.
+    private static let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "TodoCore",
+        category: "AuthorizedClient"
+    )
+
     /// - Parameters:
     ///   - http: sends the requests: `URLSessionHTTPClient` in the app.
     ///   - tokens: the one provider of the app, shared with the sign-in.
@@ -52,6 +60,9 @@ public struct AuthorizedClient: Sendable {
         }
         var response = try await send(request, with: tokens.token(for: resource))
         if response.status == 401 {
+            // Logged: a run of these, then "Sign-in required", is how a
+            // revoked access shows in the log (step 6.6).
+            Self.logger.notice("401 from \(String(describing: resource), privacy: .public): one more try with a new token")
             response = try await send(request, with: tokens.forceRefresh(resource))
         }
         guard (200..<300).contains(response.status) else {
