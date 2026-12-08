@@ -220,22 +220,7 @@ public actor DueDateProvider: TodayProvider {
         let placed = tasks.enumerated().map { (position: $0.offset, task: $0.element) }
         let open = placed
             .filter { !$0.task.isCompleted }
-            .sorted { lhs, rhs in
-                switch (lhs.task.dueDay, rhs.task.dueDay) {
-                case let (left?, right?) where left != right: return left < right
-                // Every open task here has a due day (the filter of
-                // `refresh`); one without would come last.
-                case (.some, nil): return true
-                case (nil, .some): return false
-                default: break
-                }
-                switch (lhs.task.createdAt, rhs.task.createdAt) {
-                case let (left?, right?) where left != right: return left < right
-                case (.some, nil): return true
-                case (nil, .some): return false
-                default: return lhs.position < rhs.position
-                }
-            }
+            .sorted { lhs, rhs in comesFirst(lhs.task, rhs.task) ?? (lhs.position < rhs.position) }
         let completed = placed
             .filter(\.task.isCompleted)
             .sorted { lhs, rhs in
@@ -244,5 +229,26 @@ public actor DueDateProvider: TodayProvider {
                 return left != right ? left > right : lhs.position < rhs.position
             }
         return (open + completed).map(\.task)
+    }
+
+    /// Whether the open task `lhs` comes before the open task `rhs` in this
+    /// order (`ordered(_:completedAt:)`): `nil` when their keys are equal.
+    /// Also what `Overlay` puts a task unticked in the panel back in its
+    /// place with (step 6.6).
+    static func comesFirst(_ lhs: TodoTask, _ rhs: TodoTask) -> Bool? {
+        switch (lhs.dueDay, rhs.dueDay) {
+        case let (left?, right?) where left != right: return left < right
+        // Every open task here has a due day (the filter of `refresh`); one
+        // without would come last.
+        case (.some, nil): return true
+        case (nil, .some): return false
+        default: break
+        }
+        switch (lhs.createdAt, rhs.createdAt) {
+        case let (left?, right?): return left != right ? left < right : nil
+        case (.some, nil): return true
+        case (nil, .some): return false
+        case (nil, nil): return nil
+        }
     }
 }
