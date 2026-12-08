@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 
 /// Who is signed in, and the two actions that change it (PLAN.md §4.3).
 ///
@@ -59,6 +60,13 @@ public final class AccountStore {
     /// and the outbox (`TodayStore.forget()`).
     private let forgetLocalData: @MainActor () -> Void
 
+    /// The subsystem is the app's bundle identifier (decision 22). Lines
+    /// say what happened to the account, never its name or a token.
+    private static let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "TodoCore",
+        category: "AccountStore"
+    )
+
     /// The `UserDefaults` key of the signed-in account's username.
     ///
     /// The Keychain holds the refresh token only (§4.3), and the username
@@ -106,6 +114,7 @@ public final class AccountStore {
         // A sign-in may have started while the Keychain was read.
         guard state != .signingIn else { return }
         if refreshToken == nil {
+            Self.logger.notice("no refresh token in the Keychain: signed out")
             defaults.removeObject(forKey: Self.usernameKey)
             // Left by a session whose token was deleted some other way.
             forgetLocalData()
@@ -151,6 +160,11 @@ public final class AccountStore {
                 // After the new token is stored: if it could not be, the
                 // account and its data stay as they were.
                 forgetLocalData()
+                Self.logger.notice("signed in again, maybe another account: the tasks and the changes not sent forgotten")
+            } else if case .signedIn = previous {
+                Self.logger.notice("signed in again, same account: the changes not sent are kept")
+            } else {
+                Self.logger.notice("signed in")
             }
             remember(username: signIn.account.username)
             state = .signedIn(username: signIn.account.username)
@@ -158,6 +172,9 @@ public final class AccountStore {
             // Signed in before: still signed in, with the token it had.
             state = previous
             problem = Self.problem(signingInAfter: error)
+            if problem != nil {
+                Self.logger.error("sign-in failed: \(AccessCheck.summary(of: error), privacy: .public)")
+            }
         }
     }
 
@@ -174,10 +191,12 @@ public final class AccountStore {
             // After the token, not before: if it cannot be deleted, the
             // account stays, and so do its tasks.
             forgetLocalData()
+            Self.logger.notice("signed out")
         } catch {
             // The refresh token is still in the Keychain, so the next launch
             // would find the account signed in: say so now. The provider has
             // forgotten its access tokens, but mints new ones from that token.
+            Self.logger.error("sign-out failed: \(AccessCheck.summary(of: error), privacy: .public)")
             remember(username: username)
             state = .signedIn(username: username)
             problem = .signOutFailed

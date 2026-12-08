@@ -100,6 +100,15 @@ import os
 /// main actor at the moment of showing, that someone is still signed in.
 /// Showing it would save it again, after the sign-out deleted the cache.
 ///
+/// **Logs** (step 6.6), subsystem the bundle identifier, category
+/// `SyncEngine`, at notice level or above so that macOS keeps them: the
+/// start and the stop, the network lost and back, a wake, a new day, each
+/// failure and the success that ends a run of them, each write done or
+/// failed (its kind, never a title or an ID), the fallback, the watchdog;
+/// and about once an hour, a summary of the refreshes and writes since the
+/// last one, with the time of the last success, so that days of running
+/// can be read back afterwards (`docs/test-matrix.md`).
+///
 /// An actor: triggers come from any thread, and its state changes one call
 /// at a time. The work waits on an injected clock, so tests move time
 /// forward without sleeping.
@@ -149,6 +158,8 @@ public actor SyncEngine {
     /// Only an open task with the same title, made by another device in
     /// that minute, could be taken for it.
     static let createLookupMargin: TimeInterval = 60
+    /// How often the log gets a summary of what the engine did (`Tally`).
+    static let summaryInterval: TimeInterval = 60 * 60
 
     // MARK: Dependencies
 
@@ -199,6 +210,9 @@ public actor SyncEngine {
     /// Failures in a row, for the backoff. The network's return sets it
     /// back to zero.
     private var failures = 0
+    /// Failures since the last success, for the log: the network's return
+    /// leaves it, so that the log says how long the run was (step 6.6).
+    private var failuresInARow = 0
     /// The last refresh failed: whether for lack of a network, and when the
     /// timer tries again. `nil` once a refresh works.
     private var lastFailure: (offline: Bool, nextTry: Date)?
@@ -235,6 +249,21 @@ public actor SyncEngine {
     /// How many `refresh(reason:)` calls wait for a refresh to end. Tests
     /// read it to know that a call has joined one.
     private(set) var waiters = 0
+
+    /// What the engine did since the last summary in the log, written
+    /// about once an hour (`countAndSummarize`). The failures are logged
+    /// one by one already; the summary shows that the engine still runs
+    /// when nothing fails.
+    private struct Tally {
+        var since: Date
+        var refreshes = 0
+        var failedRefreshes = 0
+        var writes = 0
+        var failedWrites = 0
+    }
+
+    /// `nil` while stopped.
+    private var tally: Tally?
 
     /// The subsystem is the app's bundle identifier (decision 22). Lines hold
     /// the kind of an error only: never a title, an ID or a URL.
@@ -305,6 +334,8 @@ public actor SyncEngine {
     public func start() {
         guard !isStarted else { return }
         isStarted = true
+        Self.logger.notice("started")
+        tally = Tally(since: now())
         armWatchdog()
         startRun(urgency: .routine)
         watchQueue()
@@ -315,6 +346,8 @@ public actor SyncEngine {
     public func stop() async {
         guard isStarted else { return }
         isStarted = false
+        Self.logger.notice("stopped")
+        tally = nil
         session += 1
         for task in [current?.task, queued, timer, watchdog, afterWrite, queueWatcher, writing, writeRetry?.task] {
             task?.cancel()
@@ -334,6 +367,7 @@ public actor SyncEngine {
         isRefreshing = false
         lastSuccess = nil
         failures = 0
+        failuresInARow = 0
         lastFailure = nil
         signInRequired = false
         holdUntil = nil
@@ -366,6 +400,11 @@ public actor SyncEngine {
     /// before `start()`, or while the server's `Retry-After` wait runs.
     public func refresh(reason: Reason) async {
         guard isStarted else { return }
+        switch reason {
+        case .wake: Self.logger.notice("woke from sleep: refreshing")
+        case .dayChanged: Self.logger.notice("new day: refreshing")
+        case .panelOpened, .write, .requested: break
+        }
         if reason == .dayChanged {
             // Greys yesterday's tasks at once, even if no refresh can run.
             await publishToday(currentDay())
@@ -414,9 +453,13 @@ public actor SyncEngine {
     /// Returns without waiting for that refresh: the changes come one after
     /// the other from one loop, and the next one must not wait seconds.
     public func networkChanged(isOnline: Bool) async {
+        let changed = isOnline != self.isOnline
         let returned = isOnline && !self.isOnline
         self.isOnline = isOnline
         guard isStarted else { return }
+        if changed {
+            Self.logger.notice("\(isOnline ? "network back" : "network lost", privacy: .public)")
+        }
         if returned {
             failures = 0
             writeFailures = 0
@@ -522,8 +565,10 @@ public actor SyncEngine {
         switch outcome {
         case .delivered:
             nextTry = pollInterval
+            countAndSummarize { $0.refreshes += 1 }
         case .failed(let error):
             nextTry = recordFailure(error)
+            countAndSummarize { $0.failedRefreshes += 1 }
         case .nothing:
             // Signed out on the main actor (`stop()` follows), or a stream
             // that broke its promise: poll as usual either way.
@@ -660,9 +705,16 @@ public actor SyncEngine {
     }
 
     private func recordSuccess() {
+        // The failures were logged one by one: this says they ended.
+        if failuresInARow > 0 {
+            Self.logger.notice("refresh works again, after \(self.failuresInARow, privacy: .public) failures")
+        } else if signInRequired {
+            Self.logger.notice("refresh works again, after a sign-in was required")
+        }
         isRefreshing = false
         lastSuccess = now()
         failures = 0
+        failuresInARow = 0
         lastFailure = nil
         signInRequired = false
         holdUntil = nil
@@ -689,6 +741,7 @@ public actor SyncEngine {
             return nil
         case .transient, .structural:
             failures += 1
+            failuresInARow += 1
             let delay = RetryPolicy.delay(after: kind, failures: failures) ?? RetryPolicy.backoff(afterFailures: failures)
             if case .transient(let retryAfter?) = kind {
                 holdUntil = now().addingTimeInterval(retryAfter / .seconds(1))
@@ -696,7 +749,7 @@ public actor SyncEngine {
                 holdUntil = nil
             }
             lastFailure = (RetryPolicy.isOffline(error), now().addingTimeInterval(delay / .seconds(1)))
-            Self.logger.error("refresh failed (\(self.failures, privacy: .public) in a row): \(AccessCheck.summary(of: error), privacy: .public)")
+            Self.logger.error("refresh failed (\(self.failuresInARow, privacy: .public) in a row): \(AccessCheck.summary(of: error), privacy: .public)")
             return delay
         }
     }
@@ -738,6 +791,27 @@ public actor SyncEngine {
         watchdogTripped = true
         Self.logger.error("watchdog: no refresh has worked for ten minutes")
         await publishStatus()
+    }
+
+    /// Counts one outcome with `count`, and writes the summary of the last
+    /// hour or so to the log when it is due: about once an hour while the
+    /// engine refreshes, at the first outcome after a longer quiet.
+    private func countAndSummarize(_ count: (inout Tally) -> Void) {
+        guard var tally else { return }
+        count(&tally)
+        let elapsed = now().timeIntervalSince(tally.since)
+        guard elapsed >= Self.summaryInterval || elapsed < 0 else {
+            self.tally = tally
+            return
+        }
+        let lastSuccess = lastSuccess.map { "\(Int(now().timeIntervalSince($0))) s ago" } ?? "none yet"
+        Self.logger.notice("""
+            in \(Int(elapsed / 60), privacy: .public) min: \
+            \(tally.refreshes, privacy: .public) refreshes, \(tally.failedRefreshes, privacy: .public) failed; \
+            \(tally.writes, privacy: .public) writes, \(tally.failedWrites, privacy: .public) failed; \
+            last success \(lastSuccess, privacy: .public)
+            """)
+        self.tally = Tally(since: now())
     }
 
     // MARK: Writes
@@ -927,6 +1001,9 @@ public actor SyncEngine {
         let store = store
         guard let error else {
             writeFailures = 0
+            // The kind of change only: no title, no ID.
+            Self.logger.notice("write done: \(operation.change.kind, privacy: .public)")
+            countAndSummarize { $0.writes += 1 }
             if let update = operation.taskUpdate {
                 // Both keep tasks between reads; each ignores a task it
                 // never showed.
@@ -942,6 +1019,8 @@ public actor SyncEngine {
             // changes its ID (G6). The row stays as the person left it
             // until the refresh, at once, that no longer has the task.
             writeFailures = 0
+            Self.logger.notice("write dropped, its task is gone: \(operation.change.kind, privacy: .public)")
+            countAndSummarize { $0.writes += 1 }
             await provider.apply(.deleted, toTask: operation.taskID)
             await official.apply(.deleted, toTask: operation.taskID)
             await settle(operation)
@@ -952,7 +1031,8 @@ public actor SyncEngine {
         switch kind {
         case .structural:
             writeFailures = 0
-            Self.logger.error("write refused, shown on its row: \(AccessCheck.summary(of: error), privacy: .public)")
+            Self.logger.error("write refused, shown on its row: \(operation.change.kind, privacy: .public), \(AccessCheck.summary(of: error), privacy: .public)")
+            countAndSummarize { $0.failedWrites += 1 }
             await MainActor.run { store.refuseSending(operation.id) }
             return true
         case .transient:
@@ -960,14 +1040,16 @@ public actor SyncEngine {
             await MainActor.run { store.requeueSending(operation.id) }
             let delay = RetryPolicy.delay(after: kind, failures: writeFailures) ?? RetryPolicy.backoff(afterFailures: writeFailures)
             scheduleWriteRetry(in: delay, offline: RetryPolicy.isOffline(error))
-            Self.logger.error("write failed (\(self.writeFailures, privacy: .public) in a row): \(AccessCheck.summary(of: error), privacy: .public)")
+            Self.logger.error("write failed (\(self.writeFailures, privacy: .public) in a row): \(operation.change.kind, privacy: .public), \(AccessCheck.summary(of: error), privacy: .public)")
+            countAndSummarize { $0.failedWrites += 1 }
             return false
         case .auth:
             // No timer: an event that refreshes (the panel opening, a wake,
             // the network) tries again, and so does a new change.
             await MainActor.run { store.requeueSending(operation.id) }
             signInRequired = true
-            Self.logger.notice("write refused, sign-in required: \(AccessCheck.summary(of: error), privacy: .public)")
+            Self.logger.notice("write refused, sign-in required: \(operation.change.kind, privacy: .public), \(AccessCheck.summary(of: error), privacy: .public)")
+            countAndSummarize { $0.failedWrites += 1 }
             await publishStatus()
             return false
         case .cancelled:

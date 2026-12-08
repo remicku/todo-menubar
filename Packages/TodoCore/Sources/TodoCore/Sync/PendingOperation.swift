@@ -114,6 +114,22 @@ public struct PendingOperation: Identifiable, Hashable, Sendable, Codable {
         return operation
     }
 
+}
+
+extension PendingOperation.Change {
+    /// The kind of change, for the log (step 6.6): never a title or an ID,
+    /// which the log must not hold (`CLAUDE.md`).
+    var kind: String {
+        switch self {
+        case .complete: "complete"
+        case .uncomplete: "uncomplete"
+        case .create: "create"
+        case .addToMyDay: "add to My Day"
+        }
+    }
+}
+
+extension PendingOperation {
     /// A temporary ID that can never be one of Microsoft's: theirs are made
     /// of letters, digits, `-`, `_` and `=` only (PLAN.md G17), and this one
     /// holds a colon.
