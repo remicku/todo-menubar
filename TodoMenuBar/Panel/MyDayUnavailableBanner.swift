@@ -8,6 +8,10 @@ struct MyDayUnavailableBanner: View {
     var body: some View {
         Label {
             Text("My Day is unavailable: showing tasks by due date", comment: "Banner above the tasks: Microsoft To Do's My Day could not be read, so the panel lists the tasks due today and overdue instead.")
+                // The panel takes its content's natural size, one line for
+                // a text: this lets it wrap instead (the French was cut,
+                // step 6.6).
+                .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
