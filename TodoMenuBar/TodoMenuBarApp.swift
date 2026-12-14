@@ -41,14 +41,16 @@ struct TodoMenuBarApp: App {
 
         // A plain window, opened from the panel's gear (PLAN.md decision 9).
         Window("Settings", id: SettingsWindowBehavior.windowID) {
-            SettingsView()
-                .environment(environment.preferences)
-                .environment(environment.account)
-                .environment(environment.accessCheck)
-                // "Sign-in required" shows in the account section too.
-                .environment(environment.today)
-                // The view leaves the screen when its window closes.
-                .onDisappear(perform: SettingsWindowBehavior.didClose)
+            SettingsWindowContent {
+                SettingsView()
+                    .environment(environment.preferences)
+                    .environment(environment.account)
+                    .environment(environment.accessCheck)
+                    // "Sign-in required" shows in the account section too.
+                    .environment(environment.today)
+            }
+            // Runs when the window closes (M16).
+            .onDisappear(perform: SettingsWindowBehavior.didClose)
         }
         // SwiftUI would show the window at launch: the app shows only its icon.
         .defaultLaunchBehavior(.suppressed)

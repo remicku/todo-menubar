@@ -38,3 +38,29 @@ enum SettingsWindowBehavior {
         NSApp.setActivationPolicy(.accessory)
     }
 }
+
+/// Holds the settings only while their window is open.
+///
+/// SwiftUI keeps the content of a closed window and goes on updating it. In a
+/// grouped `Form`, each update leaves observations behind, about 80 KB at each
+/// refresh, which go only with the form (PLAN.md M23). So the form goes when
+/// the window closes, and a new one is made when it opens.
+struct SettingsWindowContent<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    /// `true` from the start, so that the window first opens at the size of its
+    /// content, not empty.
+    @State private var isOpen = true
+
+    var body: some View {
+        // A container that stays when the content goes: `onAppear` must run
+        // at the next opening.
+        ZStack {
+            if isOpen {
+                content
+            }
+        }
+        .onAppear { isOpen = true }
+        .onDisappear { isOpen = false }
+    }
+}
