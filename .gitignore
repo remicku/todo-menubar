@@ -1,6 +1,10 @@
 # Per-developer values (client ID, Apple team ID). Template: Config/Local.example.xcconfig
 Config/Local.xcconfig
 
+# Personal notes and tool settings
+CLAUDE.local.md
+/local/
+
 # macOS
 .DS_Store
 

@@ -16,7 +16,8 @@ It fails on:
     - a refresh_token, access_token or id_token field that holds a real value;
     - any value found in Config/Local.xcconfig (client ID, Apple team ID);
     - an email address outside the allow-list (example.com, noreply addresses);
-    - a file that must never be committed (Config/Local.xcconfig).
+    - a file that must never be committed (Config/Local.xcconfig, CLAUDE.local.md,
+      anything in local/).
 
 Exit status: 0 nothing found, 1 something found, 2 the scan could not run.
 
@@ -39,7 +40,9 @@ LOCAL_CONFIG = "Config/Local.xcconfig"
 EXAMPLE_CONFIG = "Config/Local.example.xcconfig"
 
 # Files that must never be committed, whatever they contain.
-FORBIDDEN_PATHS = frozenset({LOCAL_CONFIG})
+# Personal notes stay on the developer's Mac (.gitignore), even if added by force.
+FORBIDDEN_PATHS = frozenset({LOCAL_CONFIG, "CLAUDE.local.md"})
+FORBIDDEN_FOLDER = "local/"
 
 
 # --- Rules -------------------------------------------------------------------
@@ -317,7 +320,7 @@ def run_scan(mode: str) -> int:
     for source in sources():
         count += 1
         for path in source.paths:
-            if path in FORBIDDEN_PATHS:
+            if path in FORBIDDEN_PATHS or path.startswith(FORBIDDEN_FOLDER):
                 findings.append(Finding(source.label, 0, "this file must never be committed", path))
         text = decode(source.data)
         if text is not None:

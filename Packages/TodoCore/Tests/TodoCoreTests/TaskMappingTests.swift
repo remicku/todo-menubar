@@ -295,8 +295,9 @@ func graphTasks(_ data: Data) throws -> [TodoTask] {
 }
 
 /// A fixture as plain JSON objects, so that a test can change one field.
-/// Fixtures themselves are never edited by hand: a shape
-/// no response had is built inside the test that needs it.
+/// Fixtures themselves are real responses, sanitized, and never edited by
+/// hand: a made-up response proves nothing about the API. A shape no
+/// response had is built inside the test that needs it.
 func fixtureJSON(_ name: String) throws -> [String: Any] {
     try #require(JSONSerialization.jsonObject(with: fixtureData(name)) as? [String: Any])
 }
