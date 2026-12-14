@@ -12,7 +12,7 @@ Step 6.6 of `PLAN.md`: how the app behaves on bad days, checked on the installed
 | 6 | Task moved to another list on the phone | row updates, tick still works after the next refresh | `deletedTask` | **passed** on 2026-12-07 |
 | 7 | Substrate host blocked in `/etc/hosts` | banner and fallback after three tries, mirror back after unblocking | `myDayOutOfReach`, `outOfReachWithGraph`, `slowFeedAsksNothing`, `unreachableHost` | **passed** on 2026-12-07; the banner's text was cut, fixed, not seen again (below) |
 | 8 | Refresh token revoked | red indicator, re-login restores, nothing lost | `refusedForOneForgetsAll`, `refusedForOneOtherWorks`, `offlineForOneKeepsOther`, `signInRequired`, `writeNeedsSignIn` | **passed** on 2026-12-08 (below) |
-| 9 | Installed app left running for 3 days | memory stable, last sync recent | (manual only) | not run yet |
+| 9 | Installed app left running for 3 days | memory stable, last sync recent | (manual only) | **failed** on 2026-12-12: syncs fine, memory from 20 to 121 MB; fixed, the fix confirmed on 2026-12-14 (below); the three days of the new copy end on 2026-12-15 at 16:49 |
 
 Test names are the Swift functions in `Packages/TodoCore/Tests/TodoCoreTests/` (`SyncEngineTests`, `AccessTokenProviderTests`, `RetryPolicyTests`); `make test` runs them all.
 
@@ -190,4 +190,25 @@ Found in step 6.6, fixed before any run (`PLAN.md` §4.3, open point of step 6.2
 | When | Footprint | Last sync in the settings |
 | --- | --- | --- |
 | 2026-12-07 17:23, one minute after the install of 17:22 | 20 MB | (not read) |
-| 3 days later | | |
+| 2026-12-12 16:20, the copy of 2026-12-07 18:02, running since its relaunch for row 8 on 2026-12-08 at 01:08 | 120 MB | (not read; the log shows a refresh every 60 s or so) |
+| 2026-12-12 16:49, 20 s after the install of the fix | 19 MB | |
+| 2026-12-14 03:17, the same copy, after about 1,230 refreshes, the settings opened and closed | 41 MB | (not read) |
+
+**Run of 2026-12-08 to 2026-12-12.** The syncs passed: 91 summaries in the log, about 1,290 refreshes, 4 failed (timeouts), each run of failures ended by the next tries. The memory failed. `heap -s` on the running app counted 16,607 observations (`ObservationTracking.State`), about 12 more at each refresh, the panel and the settings closed; `leaks` found nothing, since they were all still referenced, by the 11 rows of the settings' form. SwiftUI keeps the content of a closed window, and a grouped form observes its rows again at each update without ending the observation before (`PLAN.md` M23). So the growth starts at the first opening of the settings.
+
+**Fixed**: the form leaves the window's content when the window closes (`SettingsWindowContent`). Measured on a copy of the app with made-up data, its settings opened and closed three times, 40 refreshes after each closing:
+
+| | Never opened | After the 1st closing | After the 2nd | After the 3rd |
+| --- | --- | --- | --- | --- |
+| Before the fix | 5 | 53, then 96 | 108, then 168 | 178, then 230 |
+| With the fix | 5 | 13, then 13 | 7, then 7 | 7, then 7 |
+
+While the window is open the count still grows, and closing it frees everything (144, then 7).
+
+**Confirmed on the installed app** on 2026-12-14: after the settings were opened and closed, 18 observations at each of seven counts over four minutes, where the copy before gained about 12 at each refresh. The live objects take 18 MB, against 94 MB in the copy before. The window opens again without a jump, where it was last moved. Of the 22 MB since the launch, about 15 are what opening the settings costs once (17 to 33 MB in the copy with made-up data).
+
+To check it again: open the settings, close them, then run this twice, a few minutes apart. The count must not move.
+
+```sh
+heap -s "$(pgrep -x TodoMenuBar)" | grep "ObservationTracking.State>"
+```
