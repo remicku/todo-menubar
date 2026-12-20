@@ -6,13 +6,13 @@ Step 6.6 of `PLAN.md`: how the app behaves on bad days, checked on the installed
 | --- | --- | --- | --- | --- |
 | 1 | Wi-Fi off for 10 minutes, then on | indicator grey, then green within 5 s of the return; queued writes sent | `tenMinutesOffline`, `backoffAfterReturn`, `refreshUnderWayAtReturn`, `writeBackoffAfterReturn`, `offlineThenBack` | **passed** on 2026-12-07 (below) |
 | 2 | Sleep overnight | at wake: a refresh, the new day, the empty My Day state | `dayChange`, `dayFromClock` (the clock that stops during sleep cannot be unit-tested) | **passed** on 2026-12-07/08 (below); the build before step 6.6 failed it |
-| 3 | Panel open across midnight | header date and content switch without reopening | `dayChange`, `dayFromClock` | not run: the Mac slept at midnight (row 2) |
+| 3 | Panel open across midnight | header date and content switch without reopening | `dayChange`, `dayFromClock` | **passed** (below) |
 | 4 | 30 ticks in 30 seconds | all applied, no 429 loop, order kept | `thirtyTicks`, `oneAtATime`, `writeBackoff`, `untickInMyDayOrder`, `untickBelowCreated`, `untickByDueDate` | **passed** on 2026-12-07, after a fix (below) |
 | 5 | Same task ticked on phone and Mac | no error | (Graph's answer is the question: manual only) | **passed** on 2026-12-07 (below) |
 | 6 | Task moved to another list on the phone | row updates, tick still works after the next refresh | `deletedTask` | **passed** on 2026-12-07 |
 | 7 | Substrate host blocked in `/etc/hosts` | banner and fallback after three tries, mirror back after unblocking | `myDayOutOfReach`, `outOfReachWithGraph`, `slowFeedAsksNothing`, `unreachableHost` | **passed** on 2026-12-07; the banner's text was cut, fixed, not seen again (below) |
 | 8 | Refresh token revoked | red indicator, re-login restores, nothing lost | `refusedForOneForgetsAll`, `refusedForOneOtherWorks`, `offlineForOneKeepsOther`, `signInRequired`, `writeNeedsSignIn` | **passed** on 2026-12-08 (below) |
-| 9 | Installed app left running for 3 days | memory stable, last sync recent | (manual only) | **failed** on 2026-12-12: syncs fine, memory from 20 to 121 MB; fixed, the fix confirmed on 2026-12-14 (below); the three days of the new copy end on 2026-12-15 at 16:49 |
+| 9 | Installed app left running for 3 days | memory stable, last sync recent | (manual only) | **failed** on 2026-12-12: syncs fine, memory from 20 to 121 MB; fixed; the fixed copy **passed** after 4 days and 11 hours, on 2026-12-17 (below) |
 
 Test names are the Swift functions in `Packages/TodoCore/Tests/TodoCoreTests/` (`SyncEngineTests`, `AccessTokenProviderTests`, `RetryPolicyTests`); `make test` runs them all.
 
@@ -97,6 +97,8 @@ Found in step 6.6, on the build of step 6.5, from the log of 2026-12-07 (`pmset 
 
 1. At about 23:58, open the panel and leave it open: no click elsewhere, which would close it.
 2. At midnight: the header's date turns to the new day at once, the list greys for an instant, then shows the new day's tasks; no reopening. The log says `new day: refreshing`.
+
+**Result, passed.** Checked on screen only: the log of that run was not read.
 
 Rows 4, 5 and 6 share ten made-up tasks. First, with the popup: ⌃⌥T, type `Test 1`, Return; again up to `Test 10`. They show at the top of the panel and of My Day on the phone. Row 5 uses `Test 1`, row 6 `Test 2`, row 4 the eight others; it is the easiest order. Delete the ten on the phone at the end.
 
@@ -193,6 +195,8 @@ Found in step 6.6, fixed before any run (`PLAN.md` §4.3, open point of step 6.2
 | 2026-12-12 16:20, the copy of 2026-12-07 18:02, running since its relaunch for row 8 on 2026-12-08 at 01:08 | 120 MB | (not read; the log shows a refresh every 60 s or so) |
 | 2026-12-12 16:49, 20 s after the install of the fix | 19 MB | |
 | 2026-12-14 03:17, the same copy, after about 1,230 refreshes, the settings opened and closed | 41 MB | (not read) |
+| 2026-12-15 01:28, the same copy, after 1,615 refreshes | 42 MB (peak 45 MB) | (not read; the last summary of the log, a minute earlier: last success 4 s ago) |
+| 2026-12-17 04:29, the same copy, after 2,603 refreshes | 43 MB (peak 45 MB) | (not read; the last summary of the log, at 04:29: last success 0 s ago) |
 
 **Run of 2026-12-08 to 2026-12-12.** The syncs passed: 91 summaries in the log, about 1,290 refreshes, 4 failed (timeouts), each run of failures ended by the next tries. The memory failed. `heap -s` on the running app counted 16,607 observations (`ObservationTracking.State`), about 12 more at each refresh, the panel and the settings closed; `leaks` found nothing, since they were all still referenced, by the 11 rows of the settings' form. SwiftUI keeps the content of a closed window, and a grouped form observes its rows again at each update without ending the observation before (`PLAN.md` M23). So the growth starts at the first opening of the settings.
 
@@ -206,6 +210,8 @@ Found in step 6.6, fixed before any run (`PLAN.md` §4.3, open point of step 6.2
 While the window is open the count still grows, and closing it frees everything (144, then 7).
 
 **Confirmed on the installed app** on 2026-12-14: after the settings were opened and closed, 18 observations at each of seven counts over four minutes, where the copy before gained about 12 at each refresh. The live objects take 18 MB, against 94 MB in the copy before. The window opens again without a jump, where it was last moved. Of the 22 MB since the launch, about 15 are what opening the settings costs once (17 to 33 MB in the copy with made-up data).
+
+**Passed** on 2026-12-17, after 4 days and 11 hours (read first on 2026-12-15, after 2 days and 8 hours): 17 observations at each of three counts over a minute and a half, as on 2026-12-15; 43 MB, against 42 then; 18 MB of live objects, as on 2026-12-14; no leak. 2,603 refreshes in 87 summaries, 32 failed: on 2026-12-13 on Microsoft's side (`503 serviceNotAvailable`) or by timeouts; after that, only in sleep or in the first minutes after a wake, before the network answered. Each run of failures ended by itself, within 3 minutes of the wake or 5 s after the network came back; none since 2026-12-16 00:52. The longest: the Mac asleep lid closed, on battery, from 2026-12-15 16:30 to 2026-12-16 00:52, its dark wakes without network.
 
 To check it again: open the settings, close them, then run this twice, a few minutes apart. The count must not move.
 
