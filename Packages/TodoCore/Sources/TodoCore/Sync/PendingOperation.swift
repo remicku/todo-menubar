@@ -11,7 +11,7 @@ import Foundation
 /// row shows the same.
 ///
 /// `Codable` for the outbox (`Sync/Outbox.swift`), which keeps the operations
-/// not sent yet across a quit (§4.6, step 4.4). The file uses these names:
+/// not sent yet across a quit (§4.6). The file uses these names:
 /// renaming a property or a case makes an older file unreadable, and the
 /// changes it held are lost.
 public struct PendingOperation: Identifiable, Hashable, Sendable, Codable {
@@ -45,15 +45,14 @@ public struct PendingOperation: Identifiable, Hashable, Sendable, Codable {
         ///
         /// Two steps (§4.6): Graph creates the task in its list, then
         /// Substrate puts it at the top of My Day. `listID` is the list
-        /// chosen in the settings when the person added it (step 6.3), `nil`
-        /// for the default list; Graph's lists say at sending whether it
-        /// still exists (`TaskWriter.createTask(title:inList:)`). `created`
-        /// is `nil` until the first step has worked, then the task Graph
-        /// made: a retry sends the second step only, and never creates the
-        /// task twice.
+        /// chosen in the settings when the person added it, `nil` for the
+        /// default list; Graph's lists say at sending whether it still exists
+        /// (`TaskWriter.createTask(title:inList:)`). `created` is `nil` until
+        /// the first step has worked, then the task Graph made: a retry sends
+        /// the second step only, and never creates the task twice.
         ///
-        /// `listID` came after the outbox of step 4.4: a file written before
-        /// has none, and decodes with `nil`, the default list it meant.
+        /// A create saved without `listID` decodes with `nil`: the default
+        /// list.
         case create(localID: String, title: String, listID: String? = nil, created: TaskAddress? = nil)
         /// Put a task into My Day (Substrate's `CommittedDay`, at the top:
         /// decision 27). Nothing queues it in V1, where it is the second
@@ -117,7 +116,7 @@ public struct PendingOperation: Identifiable, Hashable, Sendable, Codable {
 }
 
 extension PendingOperation.Change {
-    /// The kind of change, for the log (step 6.6): never a title or an ID,
+    /// The kind of change, for the log: never a title or an ID,
     /// which the log must not hold (`CLAUDE.md`).
     var kind: String {
         switch self {

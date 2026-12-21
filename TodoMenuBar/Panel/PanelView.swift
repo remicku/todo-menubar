@@ -12,27 +12,26 @@ import os
 /// Signed out, the list area says how to sign in instead, and there is no
 /// add field.
 ///
-/// While it lists the tasks due today and overdue instead of My Day (§4.4,
-/// step 6.2), its title is "Today"; when that is because My Day could not be
-/// read, a banner above the tasks says so.
+/// While it lists the tasks due today and overdue instead of My Day (§4.4),
+/// its title is "Today"; when that is because My Day could not be read, a
+/// banner above the tasks says so.
 ///
-/// With "Show completed tasks" off in the settings (§3.3, step 6.3), there
-/// is no "Completed" section: a ticked task leaves the list after its 1.5 s.
+/// With "Show completed tasks" off in the settings (§3.3), there is no
+/// "Completed" section: a ticked task leaves the list after its 1.5 s.
 ///
-/// The keyboard (§3.1, step 6.1): the panel opens with the keyboard on the
-/// list and nothing selected, so nothing is highlighted until an arrow key
-/// is pressed; ↑ and ↓ move the selection, Space ticks or unticks the task,
-/// or opens or closes "Completed" from its title, Return opens the To Do
-/// app on a search for the task's title (step 6.5), Tab goes to the add
-/// field and back, and Esc closes the panel.
+/// The keyboard (§3.1): the panel opens with the keyboard on the list and
+/// nothing selected, so nothing is highlighted until an arrow key is
+/// pressed; ↑ and ↓ move the selection, Space ticks or unticks the task, or
+/// opens or closes "Completed" from its title, Return opens the To Do app on
+/// a search for the task's title, Tab goes to the add field and back, and
+/// Esc closes the panel.
 struct PanelView: View {
-    /// Opens a window of one of the app's scenes by its identifier.
+    /// Opens the settings window (`SettingsWindowBehavior`).
     @Environment(\.openWindow) private var openWindow
 
     /// `nil` when the app has no client ID (`AppEnvironment`), like `store`.
     @Environment(AccountStore.self) private var account: AccountStore?
-    /// Today's tasks and the sync state. `@Observable`: the panel redraws
-    /// when the snapshot, the day or the status changes.
+    /// Today's tasks and the sync state.
     @Environment(TodayStore.self) private var store: TodayStore?
     /// The settings: the source chosen, for the title before any task is
     /// known, and whether to show the completed tasks. `nil` only in a
@@ -173,9 +172,8 @@ struct PanelView: View {
     @ViewBuilder
     private var title: some View {
         if showsMyDay {
-            // `comment:` is shown to translators next to the string in the
-            // catalog (`Localizable.xcstrings`). The same text is used for
-            // the menu-bar icon's VoiceOver label, with the same comment.
+            // The menu-bar icon's VoiceOver label has the same text and
+            // comment: one entry in the catalog.
             Text("My Day", comment: "The name of Microsoft To Do's My Day view, as the To Do apps write it in this language.")
         } else {
             Text("Today", comment: "Panel title while it lists the tasks due today and overdue, from their due dates, instead of Microsoft To Do's My Day.")
@@ -250,8 +248,7 @@ struct PanelView: View {
     ///
     /// The list takes the keyboard as a whole, and draws its selected row
     /// itself: `List(selection:)` would do both, but it has no height of
-    /// its own (0 pt measured in step 6.1) and the panel is as tall as its
-    /// rows (step 3.7).
+    /// its own (0 pt, measured), and the panel is as tall as its rows.
     private func scrollingRows(of store: TodayStore) -> some View {
         let kept = Set(lingering.keys)
         let open = store.openTasks(keeping: kept)
@@ -332,8 +329,8 @@ struct PanelView: View {
                 return .handled
             }
             // Return searches for the selected task in the To Do app, as a
-            // click on its title does (step 6.5). Down only, like Space:
-            // held, it would open the search again and again.
+            // click on its title does. Down only, like Space: held, it would
+            // open the search again and again.
             .onKeyPress(.return, phases: .down) { press in
                 guard Self.isPlain(press) else { return .ignored }
                 handleReturn(on: selection, open: open, completed: completed)
@@ -341,8 +338,8 @@ struct PanelView: View {
             }
             // Esc closes the panel, as it does from the add field: a text
             // field turns Esc into the action that closes it, but the list
-            // gets Esc as a plain key, which the window only beeps at (seen
-            // in step 6.1). So the list sends the action itself.
+            // gets Esc as a plain key, which the window only beeps at. So the
+            // list sends the action itself.
             .onKeyPress(.escape) {
                 Self.closePanel()
                 return .handled
@@ -436,7 +433,7 @@ struct PanelView: View {
     }
 
     /// A click on the title of `task`, or Return on its row: opens the To
-    /// Do app on a search for its title (step 6.5), and closes the panel,
+    /// Do app on a search for its title (decision 30), and closes the panel,
     /// which would otherwise stay over To Do's window until a click outside
     /// it. Without the To Do app nothing opens, and the panel stays.
     private func openInToDo(_ task: TodoTask) {
@@ -446,14 +443,13 @@ struct PanelView: View {
     }
 
     /// Closes the panel: Esc, and each button that takes the person to To
-    /// Do (step 6.5), as macOS's own panels close when they open another
-    /// app.
+    /// Do, as macOS's own panels close when they open another app.
     ///
-    /// SwiftUI has no call that closes a `MenuBarExtra` (step 6.1). AppKit
-    /// closes its window when the action `cancelOperation(_:)`, the action
-    /// of Esc, reaches it. It is sent to the key window, which is the panel
-    /// while it is used: straight there, whichever view has the keyboard,
-    /// the list or the add field.
+    /// SwiftUI has no call that closes a `MenuBarExtra`. AppKit closes its
+    /// window when `cancelOperation(_:)`, the action of Esc, reaches it
+    /// (M15). It is sent to the key window, which is the panel while it is
+    /// used: straight there, whichever view has the keyboard, the list or
+    /// the add field.
     static func closePanel() {
         NSApp.sendAction(#selector(NSResponder.cancelOperation(_:)), to: NSApp.keyWindow, from: nil)
     }
@@ -525,7 +521,7 @@ struct PanelView: View {
     }
 }
 
-/// A row the keyboard can select in the panel (§3.1, step 6.1), also the
+/// A row the keyboard can select in the panel (§3.1), also the
 /// `id` the panel scrolls to.
 ///
 /// A task has one row among the open tasks and another among the completed

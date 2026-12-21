@@ -55,7 +55,7 @@ struct SubstrateAPITests {
 
         let tasks = try await harness.substrate.myDayFeed(day: day(2026, 11, 15))
 
-        // The same mapping as step 3.1's tests, read from the same answer.
+        // The same mapping as `TaskMappingTests`, read from the same answer.
         #expect(tasks == (try feedTasks(fixtureData("myday_feed"), day: day(2026, 11, 15))))
         #expect(tasks.map(\.id) == [
             "fake-id-0036", "fake-id-0039", "fake-id-0041", "fake-id-0042", "fake-id-0043", "fake-id-0044", "fake-id-0045",
@@ -156,7 +156,7 @@ struct SubstrateAPITests {
     @Test("An answer the app cannot read is reported, and counts toward the fallback", arguments: [
         "not JSON",
         #"{"items":[]}"#,
-        // A task without its ID: the whole answer is unreadable (step 3.1).
+        // A task without its ID: the whole answer is unreadable.
         #"{"Value":[{"ParentFolderId":"fake-id-0001","Subject":"Task 1"}]}"#,
     ])
     func unreadable(body: String) async throws {

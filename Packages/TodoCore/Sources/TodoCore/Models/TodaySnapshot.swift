@@ -13,8 +13,8 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
     public let tasks: [TodoTask]
     /// The lists that `tasks` belong to, as far as the app knows them: a row
     /// shows its list's name (§3.1), and the cache keeps them so that the
-    /// names are there at launch (step 3.5). A task whose list the app does
-    /// not know has none here.
+    /// names are there at launch. A task whose list the app does not know
+    /// has none here.
     public let lists: [TaskList]
     /// Where the tasks came from.
     public let source: Source
@@ -33,8 +33,8 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
         /// Graph (Mode B, `DueDateProvider`), chosen in the settings.
         case dueDate
         /// The same official source, standing in for My Day, which could not
-        /// be read (the automatic fallback of §4.4, step 6.2): the panel says
-        /// so in a banner.
+        /// be read (the automatic fallback of §4.4): the panel says so in a
+        /// banner.
         case dueDateFallback
 
         /// Whether these are the tasks of My Day, as opposed to tasks listed

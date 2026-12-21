@@ -207,7 +207,7 @@ struct AccessTokenProviderTests {
 
     @Test("A refresh token refused for one API forgets the tokens of every API: the other's next request asks Microsoft too")
     func refusedForOneForgetsAll() async throws {
-        // Access revoked (step 6.6). Graph's token, minted before, would
+        // Access revoked. Graph's token, minted before, would
         // serve for up to an hour more, and the account would look like My
         // Day alone refused: tasks by due date instead of "Sign-in required".
         let harness = Harness([

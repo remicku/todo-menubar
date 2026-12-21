@@ -7,8 +7,8 @@ import Foundation
 /// from: if Microsoft changes or closes that endpoint (risk 1), another
 /// implementation takes its place, or the app falls back to due dates (§4.4).
 ///
-/// Two calls, the read (step 3.4) and the write (step 4.3): the whole of the
-/// undocumented surface (`CLAUDE.md`).
+/// Two calls, the read and the write: the whole of the undocumented surface
+/// (`CLAUDE.md`).
 public protocol MyDayService: Sendable {
     /// The tasks of My Day on `day`, completed ones included. `day` is the
     /// local day, never the UTC one (S5).

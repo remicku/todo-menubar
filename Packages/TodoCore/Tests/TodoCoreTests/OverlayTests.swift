@@ -82,8 +82,8 @@ struct OverlayTests {
     func untickInMyDayOrder() {
         let hour: TimeInterval = 60 * 60
         let base = Date(timeIntervalSinceReferenceDate: 816_000_000)
-        // A completed task keeps its `CommittedOrder` (step 6.6: unticked
-        // on the phone, the owner's test tasks went back to the top).
+        // A completed task keeps its `CommittedOrder`: unticked on the
+        // phone, it goes back to its place in My Day's order.
         let snapshot = TodaySnapshot(
             day: fixtureDay,
             tasks: [

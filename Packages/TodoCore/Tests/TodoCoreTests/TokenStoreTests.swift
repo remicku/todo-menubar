@@ -31,7 +31,7 @@ struct TokenStoreTests {
     }
 }
 
-/// The Keychain itself is checked by hand (PLAN.md §7, step 2.2): a test that
+/// The Keychain itself is checked by hand (PLAN.md §7): a test that
 /// used it would write into the login keychain of whoever runs `make test`.
 /// What can be checked here is which item the store asks for.
 @Suite("Keychain item")

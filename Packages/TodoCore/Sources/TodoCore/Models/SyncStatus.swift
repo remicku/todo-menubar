@@ -2,8 +2,8 @@ import Foundation
 
 /// What the sync indicator at the bottom of the panel says (PLAN.md §3.1,
 /// §4.5). `SyncEngine` decides it, `TodayStore.status` holds it, and the app
-/// turns it into words and a colour (step 3.7): `TodoCore` holds no
-/// user-visible text (decision 18).
+/// turns it into words and a colour: `TodoCore` holds no user-visible text
+/// (decision 18).
 public enum SyncStatus: Hashable, Sendable {
     /// Not syncing: nobody is signed in, or the engine has not started.
     case idle
@@ -25,6 +25,6 @@ public enum SyncStatus: Hashable, Sendable {
     case stalled(lastSuccess: Date?)
     /// Microsoft no longer accepts the account's sign-in (red). The engine
     /// stops polling; only an event (the panel opening, a wake, the network
-    /// coming back) tries again, until a new sign-in (step 4.5).
+    /// coming back) tries again, until a new sign-in.
     case signInRequired
 }

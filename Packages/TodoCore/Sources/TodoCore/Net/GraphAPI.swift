@@ -3,12 +3,10 @@ import os
 
 /// The official Microsoft Graph v1.0 API, for To Do (PLAN.md §1.1, §4.2).
 ///
-/// It reads the lists (step 2.5) and the open tasks due in a window (step
-/// 3.4), ticks and unticks a task (step 4.2), creates one (step 4.3) in the
-/// list the settings choose (step 6.3), reads every open task of a list
-/// (step 4.4), and sets a due date (step 6.2).
-/// The bearer token, the host check and the retry after a 401 belong to
-/// `AuthorizedClient` (step 3.2).
+/// It reads the lists and the tasks due in a window, ticks and unticks a
+/// task, creates one in the list the settings choose, reads every open task
+/// of a list, and sets a due date. The bearer token, the host check and the
+/// retry after a 401 belong to `AuthorizedClient`.
 public struct GraphAPI: Sendable {
     /// The force unwrap is on fixed text that is a valid URL.
     static let baseURL = URL(string: "https://graph.microsoft.com/v1.0")!
@@ -31,7 +29,7 @@ public struct GraphAPI: Sendable {
         try await collection(at: Self.baseURL.appending(path: "me/todo/lists"))
     }
 
-    /// The ID of the list a new task goes to (§4.6, step 6.3): `chosen`, the
+    /// The ID of the list a new task goes to (§4.6): `chosen`, the
     /// list picked in the settings, while the account still has it;
     /// otherwise the built-in "Tasks" list, Graph's `defaultList` (G5).
     /// Read from the lists at each call.
@@ -154,12 +152,12 @@ public struct GraphAPI: Sendable {
     /// `PATCH /me/todo/lists/{listId}/tasks/{taskId}` with `{"dueDateTime":
     /// {"dateTime": "2026-11-15T12:00:00", "timeZone": "UTC"}}` for November 15.
     /// The official fallback puts a task added in the panel among today's
-    /// tasks this way, where My Day cannot be reached (§4.4, step 6.2).
+    /// tasks this way, where My Day cannot be reached (§4.4).
     ///
     /// A due date is a calendar day, and Graph keeps the date it is given
     /// rather than an instant (G18): the start of November 15 in Paris
     /// written in UTC, `2026-11-14T23:00:00`, the shape Graph *returns* for
-    /// that day (G12), was saved as November 14. Noon in UTC is the day
+    /// that day (G12), is saved as November 14. Noon in UTC is the day
     /// whether Graph keeps the date as written or reads it in any zone from
     /// UTC−11 to UTC+11, so the Mac's own zone does not matter. Graph then
     /// returns it as local midnight, which the app reads back as `day`

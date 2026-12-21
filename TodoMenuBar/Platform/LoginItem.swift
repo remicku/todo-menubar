@@ -2,8 +2,7 @@ import Foundation
 import ServiceManagement
 import os
 
-/// Opens the app at login: the settings' "Open at login" (PLAN.md §3.3,
-/// step 6.4).
+/// Opens the app at login: the settings' "Open at login" (PLAN.md §3.3).
 ///
 /// macOS keeps the list of apps that open at login itself (System Settings →
 /// General → Login Items), and the app only asks it, through

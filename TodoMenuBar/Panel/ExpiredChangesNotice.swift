@@ -9,8 +9,8 @@ struct ExpiredChangesNotice: View {
         Label {
             Text("A change older than 24 hours could not be sent", comment: "Notice above the tasks: a change made in the panel (a tick, a new task) could not reach Microsoft within 24 hours, and the app gave it up.")
                 // The panel takes its content's natural size, one line for
-                // a text: this lets it wrap instead (the French was cut,
-                // step 6.6).
+                // a text: this lets it wrap instead, so that a longer
+                // translation is not cut.
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: "exclamationmark.triangle.fill")

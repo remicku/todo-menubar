@@ -121,9 +121,6 @@ public struct LocalDay: Hashable, Sendable {
 
 // MARK: - Order and day arithmetic
 
-// `Strideable` makes days steps on a line: `day.advanced(by: -1)` is the day
-// before, `today.distance(to: day)` is how many days away `day` is. It also
-// brings `Comparable`.
 extension LocalDay: Strideable {
     public static func < (lhs: LocalDay, rhs: LocalDay) -> Bool {
         (lhs.year, lhs.month, lhs.day) < (rhs.year, rhs.month, rhs.day)

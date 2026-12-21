@@ -4,11 +4,6 @@ import SwiftUI
 import TodoCore
 
 /// The settings window's content (PLAN.md §3.3): one pane, no tabs.
-///
-/// Step 1.4 laid it out with inert controls; each came to life in its own
-/// step: the account in 2.4, the shortcut in 5.1, the source of today's
-/// tasks in 6.2, the other display settings, Refresh and the last sync in
-/// 6.3, "Open at login" in 6.4.
 struct SettingsView: View {
     /// What the controls change, saved for the next launch. `nil` only in
     /// a preview.
@@ -51,7 +46,7 @@ struct SettingsView: View {
                     // a new one, ✕ clears it. The library saves it and moves
                     // the hot key itself. Its own few words ("Record
                     // Shortcut"…) come translated from its bundle, not from
-                    // our catalog.
+                    // the app's catalog.
                     KeyboardShortcuts.Recorder(for: .quickAdd)
                 } label: {
                     Text("Quick add", comment: "Label of the keyboard shortcut that opens the quick-add field from any app.")
@@ -111,7 +106,7 @@ struct SettingsView: View {
     private static let noValue = "—"
 }
 
-/// "Open at login" (PLAN.md §3.3, step 6.4): a switch that shows what macOS
+/// "Open at login" (PLAN.md §3.3): a switch that shows what macOS
 /// says (`LoginItem`), greyed with the reason under it when this copy of the
 /// app cannot change it.
 private struct LoginItemRows: View {

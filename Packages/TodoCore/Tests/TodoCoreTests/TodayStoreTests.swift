@@ -621,7 +621,7 @@ struct TodayStoreTests {
         #expect(folder.fileNames.isEmpty)
     }
 
-    // MARK: Outbox (step 4.4)
+    // MARK: Outbox
 
     @Test("The changes not answered are saved as they come, and a new store shows them at launch, in order")
     func outboxAtLaunch() throws {

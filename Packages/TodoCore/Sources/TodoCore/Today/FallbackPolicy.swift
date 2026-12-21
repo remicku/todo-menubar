@@ -1,7 +1,7 @@
 import Foundation
 
 /// When the app stops reading My Day and lists the tasks due today and
-/// overdue instead (PLAN.md §4.4, step 6.2), and when it tries My Day again.
+/// overdue instead (PLAN.md §4.4), and when it tries My Day again.
 ///
 /// A value with no clock and no I/O: `SyncEngine` tells it what came of each
 /// read of the feed, and asks it what the next refresh should read.
@@ -12,7 +12,7 @@ import Foundation
 ///   official source. Microsoft changed or closed the undocumented endpoint
 ///   (risk 1), and the panel had better show something true. `SyncEngine`
 ///   also reports as structural a feed whose sign-in is refused, or whose
-///   host cannot be reached, while Graph answers (steps 6.2, 6.6).
+///   host cannot be reached, while Graph answers.
 /// - **A failure that a retry may fix** (no network, a timeout, 429, 5xx)
 ///   never counts: the last snapshot stays on screen, as for any refresh.
 ///   It does not break the run either: only a read of the feed that works

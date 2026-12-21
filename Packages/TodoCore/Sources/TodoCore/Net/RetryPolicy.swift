@@ -5,13 +5,13 @@ import Foundation
 ///
 /// Nothing here waits or sends anything. `AuthorizedClient` reads the
 /// server's `Retry-After` into the error it throws; the sync engine decides
-/// when to try a refresh or a write again (steps 3.6, 4.2), from the kind of
-/// the failure and that wait, and whether a create must be looked for before
-/// it is sent again (step 4.4).
+/// when to try a refresh or a write again, from the kind of the failure and
+/// that wait, and whether a create must be looked for before it is sent
+/// again.
 public enum RetryPolicy {
     /// The longest wait the app takes from `Retry-After`. A server may ask for
     /// more; the app tries again after a minute anyway, so that a wrong value
-    /// can never stop it for long (PLAN.md step 3.2).
+    /// can never stop it for long.
     public static let maximumRetryAfter: Duration = .seconds(60)
 
     /// The three kinds of failure of PLAN.md §4.4 and §4.6, and cancellation,
@@ -132,7 +132,7 @@ public enum RetryPolicy {
     ///
     /// Still a transient failure (`classify`): on its own it may be the
     /// network. The sync engine asks Graph in the same refresh, and counts
-    /// it toward the fallback only if Graph answers (§4.4, step 6.6). A
+    /// it toward the fallback only if Graph answers (§4.4). A
     /// timeout and a lost connection are not in it: a slow or unsteady
     /// network gives them, whatever the host.
     public static func isUnreachableHost(_ error: any Error) -> Bool {
@@ -196,7 +196,8 @@ public enum RetryPolicy {
         case 408, 429, 500...599:
             .transient(retryAfter: retryAfter)
         // 400, 403, 404, 410 and the other 4xx; also a 3xx, since the app
-        // follows no redirect (step 2.1) and Microsoft's APIs send none.
+        // follows no redirect (`URLSessionHTTPClient`) and Microsoft's APIs
+        // send none.
         default:
             .structural
         }

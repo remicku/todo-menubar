@@ -6,10 +6,9 @@ extension WebAuthenticationSession {
     /// ends on (PLAN.md §4.3). This is the `AccountStore.WebAuthentication`
     /// that the settings window passes to `signIn(using:)`.
     ///
-    /// `WebAuthenticationSession` is SwiftUI's form of
-    /// `ASWebAuthenticationSession`: a view reads it from its environment
-    /// (`@Environment(\.webAuthenticationSession)`), and the sheet then opens
-    /// over that view's window, with no window to look up by hand.
+    /// SwiftUI's session rather than `ASWebAuthenticationSession`: the sheet
+    /// opens over the window of the view that reads it from the environment,
+    /// with no presentation anchor to look up.
     ///
     /// - The browser session is *ephemeral*: the sheet shares no cookies with
     ///   the default browser, so it asks for the password each time and never

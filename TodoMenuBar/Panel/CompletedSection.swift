@@ -5,7 +5,7 @@ import TodoCore
 /// collapsed until the person opens it.
 ///
 /// The title and the rows are rows of the panel's keyboard selection
-/// (`PanelRow`, step 6.1): with the title selected, Space opens or closes
+/// (`PanelRow`): with the title selected, Space opens or closes
 /// the section, which the panel does.
 struct CompletedSection: View {
     /// The completed tasks, in the order the snapshot has them (§4.4).

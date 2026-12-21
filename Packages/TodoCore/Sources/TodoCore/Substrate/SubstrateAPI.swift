@@ -2,11 +2,10 @@ import Foundation
 
 /// The undocumented To Do endpoint that holds My Day (PLAN.md §1.2, decision 2).
 ///
-/// Step 3.3 reads the My Day feed; step 4.3 adds the one write, `CommittedDay`
-/// (with `CommittedOrder` when adding). Those two calls are the whole
-/// undocumented surface (`CLAUDE.md`). The type
-/// is internal, like everything in this folder: only `SubstrateMyDayService`
-/// (step 3.4) uses it, and no other module can (§4.2).
+/// Two calls: it reads the My Day feed, and writes `CommittedDay` (with
+/// `CommittedOrder` when adding). They are the whole undocumented surface
+/// (§4.2). The type is internal, like everything in this folder: only
+/// `SubstrateMyDayService` uses it, and no other module can (§4.2).
 ///
 /// Requests go through `AuthorizedClient` with `.substrate`: a token minted
 /// for `outlook.office.com`, sent to `substrate.office.com` only (S1, S2).
@@ -34,9 +33,9 @@ struct SubstrateAPI: Sendable {
     /// goes there (§4.7).
     ///
     /// - Throws: `APIError.invalidResponse` when an answer is not a feed the
-    ///   app can read, which includes a task without its ID, list or title
-    ///   (step 3.1); `APIError.status` for a status other than 2xx, with
-    ///   Microsoft's error code; whatever `AuthorizedClient` throws.
+    ///   app can read, which includes a task without its ID, list or title;
+    ///   `APIError.status` for a status other than 2xx, with Microsoft's
+    ///   error code; whatever `AuthorizedClient` throws.
     func myDayFeed(day: LocalDay) async throws -> [TodoTask] {
         let firstPage = Self.baseURL
             .appending(path: "myDayFeed/sections/tasks")

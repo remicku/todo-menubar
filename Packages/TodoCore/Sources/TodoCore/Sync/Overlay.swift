@@ -19,20 +19,19 @@ public struct Overlay: Equatable, Sendable {
     ///
     /// - A ticked task keeps its place: it becomes the first completed
     ///   task, and the refresh after the write puts it where Microsoft
-    ///   does. An unticked task goes back to its place among the open ones,
-    ///   by the order of the snapshot's source (`MyDayFeedProvider` or
-    ///   `DueDateProvider`), where the refresh will show it too; it used to
-    ///   go last, and jumped up a second or two later (step 6.6). It never
+    ///   does.
+    /// - An unticked task goes back to its place among the open ones, by
+    ///   the order of the snapshot's source (`MyDayFeedProvider` or
+    ///   `DueDateProvider`), where the refresh will show it too. It never
     ///   goes above a task created or added to My Day in the panel, which
-    ///   is on top until the snapshot has it.
+    ///   stays on top until the snapshot has it.
     /// - A created task goes to the top, as the app asks the server to put
     ///   it (decision 27): of two, the newer is above. It shows under its
     ///   temporary ID, then under the server's once Graph has created it,
-    ///   with its list (before, the list chosen for it, if any); once the
-    ///   snapshot has that ID, the snapshot's task
-    ///   shows instead, where the provider put it. In a snapshot of tasks
-    ///   listed by due date, it is due `today`, as the engine makes it
-    ///   (step 6.2), rather than in My Day.
+    ///   with its list (before that, the list chosen for it, if any). Once
+    ///   the snapshot has that ID, the snapshot's task shows instead, where
+    ///   the provider put it. In a snapshot of tasks listed by due date, it
+    ///   is due `today`, as the engine makes it, rather than in My Day.
     /// - A task added to My Day goes to the top too, unless it is in My Day
     ///   already.
     /// - An operation on a task that is not shown changes nothing. The task
@@ -122,12 +121,12 @@ public struct Overlay: Equatable, Sendable {
         pendingIDs.contains(task.id)
     }
 
-    /// A task as the panel shows it before the snapshot has it: the title,
-    /// and its list: the one Graph created it in, or before that the one
-    /// the person chose for it (step 6.3). For the default list, until Graph
-    /// has created it, `listID` is empty, which names no list and shows
-    /// none, as the default list shows none. In My Day, unless it is given
-    /// a due day instead.
+    /// A task as the panel shows it before the snapshot has it: its title
+    /// and its list, the one Graph created it in or, before that, the one
+    /// chosen for it. For the default list, `listID` stays empty until Graph
+    /// has created the task: an empty ID names no list, and the row shows
+    /// none, as for the default list. In My Day, unless it is given a due
+    /// day instead.
     private static func createdTask(id: String, listID: String, title: String, dueDay: LocalDay?, at date: Date) -> TodoTask {
         TodoTask(
             id: id,

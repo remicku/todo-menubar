@@ -53,7 +53,6 @@ final class QuickAddModel {
 /// field's place then says "Added" until the popup closes. Signed out, it
 /// says "Sign in from Settings" instead of showing the field.
 struct QuickAddView: View {
-    /// `@Bindable` gives the field a binding to the model's `title`.
     @Bindable var model: QuickAddModel
     /// Return in the field: adds a task titled with the text. `false` when
     /// there was nothing to add, and the field stays as it is.
@@ -76,9 +75,8 @@ struct QuickAddView: View {
                     .accessibilityHidden(true)
                 // The field stays in place, hidden, when a message takes its
                 // place: the row keeps its height, so the window keeps its
-                // size, and the field keeps the keyboard it was given (step
-                // 5.2). Signed out it is disabled: nothing can be typed into
-                // it then.
+                // size, and the field keeps the keyboard it was given. Signed
+                // out it is disabled: nothing can be typed into it then.
                 ZStack(alignment: .leading) {
                     field
                         .opacity(model.content == .field ? 1 : 0)
@@ -117,12 +115,11 @@ struct QuickAddView: View {
             .padding(.vertical, 8)
         }
         .frame(width: Self.width)
-        // Liquid Glass, the material of macOS 26 and later, as Spotlight's
-        // field has: it blurs what lies behind the window.
+        // The material of Spotlight's field.
         .glassEffect(.regular, in: .rect(cornerRadius: 20))
         // Set once the panel has the keyboard. Focus asked for earlier, or
-        // in a new view at each opening, held only the first time: from the
-        // second opening on, the window itself kept the keyboard (step 5.2).
+        // in a new view at each opening, holds only the first time: from the
+        // second opening on, the window itself keeps the keyboard.
         .onChange(of: model.focusRequests) {
             isFocused = true
         }

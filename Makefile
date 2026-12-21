@@ -1,4 +1,4 @@
-# Developer commands (PLAN.md §6, step 1.1). Run `make check` before any commit.
+# Developer commands. Run `make check` before any commit.
 
 # The app's name is written only in Config/App.xcconfig (PLAN.md decision 22),
 # so it is read from there: the text after "APP_DISPLAY_NAME =", up to a "//"
@@ -13,7 +13,7 @@ PROJECT  := TodoMenuBar.xcodeproj
 SCHEME   := TodoMenuBar
 # Where xcodebuild writes everything. Spotlight does not index a folder whose
 # name ends in ".noindex" (Xcode names its own folders so), so the builds here
-# do not show in Spotlight next to the copy in /Applications (PLAN.md step 6.4).
+# do not show in Spotlight next to the copy in /Applications (PLAN.md M22).
 BUILD_DIR := build.noindex
 APP_PATH := $(BUILD_DIR)/Build/Products/Debug/$(APP_NAME).app
 # The Release build, and where `make install` puts it.
@@ -47,7 +47,6 @@ CATALOG  := TodoMenuBar/Localizable.xcstrings
 # one folder per architecture. "TodoMenuBar.build" is the project, then the target.
 STRINGSDATA := $(BUILD_DIR)/Build/Intermediates.noindex/TodoMenuBar.build/Debug/TodoMenuBar.build/Objects-normal/*/*.stringsdata
 
-# These names are commands, not files to build.
 .PHONY: build test run check check-signing install
 
 # Debug build of the app into ./build.noindex.
@@ -117,9 +116,9 @@ check-signing:
 	  echo "Client ID: set"; \
 	fi
 
-# Release build, installed into /Applications (PLAN.md step 6.4): the copy that
-# "Open at login" opens, and the one to use day to day. Run it again once a
-# year, when the signing certificate is renewed (PLAN.md §5C C3).
+# Release build, installed into /Applications: the copy that "Open at login"
+# opens, and the one to use day to day. Run it again once a year, when the
+# signing certificate is renewed (PLAN.md §5C C3).
 #
 # The Release build is checked before anything is replaced, so a build that
 # would not work never takes the place of one that does. Then the running copy

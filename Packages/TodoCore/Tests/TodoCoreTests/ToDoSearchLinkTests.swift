@@ -12,8 +12,8 @@ struct ToDoSearchLinkTests {
         return String(link.dropFirst(ToDoSearchLink.prefix.count))
     }
 
-    /// What the To Do app searches for, read as it reads the link (M11,
-    /// step 6.5): the path's components, decoded by Foundation, must be the
+    /// What the To Do app searches for, read as it reads the link (M11):
+    /// the path's components, decoded by Foundation, must be the
     /// root and one more, which the app decodes again. `nil` where the app
     /// shows no search.
     private func searchText(in url: URL?) -> String? {
@@ -34,7 +34,7 @@ struct ToDoSearchLinkTests {
 
     @Test("The reading of the owner's checks: a / encoded once gives no search, encoded twice it does")
     func readingModel() {
-        // The links the owner opened in step 6.5, and what To Do showed.
+        // Links opened by hand in the To Do app, and what it showed.
         #expect(searchText(in: URL(string: "ms-to-do://search/a%2Fb")) == nil)
         #expect(searchText(in: URL(string: "ms-to-do://search/Test%20%C3%A9%20a%3Fb%23c%2Bd%20%26%20e")) == "Test é a?b#c+d & e")
         #expect(searchText(in: URL(string: "ms-to-do://search/Test%20%C3%A9%252Fa%3Fb%23c%2Bd%20%26%20e")) == "Test é/a?b#c+d & e")

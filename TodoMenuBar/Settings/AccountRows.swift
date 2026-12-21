@@ -8,13 +8,11 @@ import TodoCore
 ///
 /// When Microsoft no longer accepts the sign-in (the sync indicator's
 /// "Sign-in required"), the account says so and offers Sign In… as well:
-/// signing in again keeps the changes waiting to be sent (step 4.5), where
-/// Sign Out would drop them.
+/// signing in again keeps the changes waiting to be sent, where Sign Out
+/// would drop them.
 struct AccountRows: View {
-    /// `@Observable`: reading `state` and `problem` in `body` is enough for
-    /// SwiftUI to redraw the rows when they change.
     let account: AccountStore
-    /// Counts the lists once signed in, as proof that the tokens work (step 2.5).
+    /// Counts the lists once signed in, as proof that the tokens work.
     let check: AccessCheck?
     /// Says whether Microsoft asks for the sign-in again (`status`).
     let today: TodayStore?
@@ -41,7 +39,7 @@ struct AccountRows: View {
                 }
             }
             // Runs when the row appears: when the settings open signed in, and
-            // right after a sign-in. SwiftUI cancels it if the row goes away.
+            // right after a sign-in.
             .task {
                 await check?.run()
             }

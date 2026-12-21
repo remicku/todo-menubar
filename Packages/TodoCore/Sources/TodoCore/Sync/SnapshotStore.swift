@@ -2,7 +2,7 @@ import Foundation
 import os
 
 /// The last snapshot, kept in `snapshot.json` so that the panel has content
-/// as soon as the app launches (PLAN.md §4.5, step 3.5).
+/// as soon as the app launches (PLAN.md §4.5).
 ///
 /// A cache, never a source of truth (decision 3): a file that cannot be read
 /// is deleted and forgotten, and the next refresh writes a new one. The

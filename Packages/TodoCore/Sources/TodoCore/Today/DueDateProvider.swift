@@ -234,7 +234,7 @@ public actor DueDateProvider: TodayProvider {
     /// Whether the open task `lhs` comes before the open task `rhs` in this
     /// order (`ordered(_:completedAt:)`): `nil` when their keys are equal.
     /// Also what `Overlay` puts a task unticked in the panel back in its
-    /// place with (step 6.6).
+    /// place with.
     static func comesFirst(_ lhs: TodoTask, _ rhs: TodoTask) -> Bool? {
         switch (lhs.dueDay, rhs.dueDay) {
         case let (left?, right?) where left != right: return left < right

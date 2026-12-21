@@ -2,8 +2,7 @@ import AppKit
 
 /// The floating window of the quick-add popup (PLAN.md §3.2, decision 10).
 ///
-/// A *panel* (`NSPanel`) is a window made to float over other windows, like an
-/// inspector. Three settings make this one behave like Spotlight:
+/// Three settings make it behave like Spotlight (PLAN.md M19):
 ///
 /// - `.nonactivatingPanel`: it takes the keyboard without making the app
 ///   active. The app you were in stays the active one (its name stays in the
@@ -28,10 +27,8 @@ final class QuickAddPanel: NSPanel {
             defer: true
         )
         level = .floating
-        // On every Space (`canJoinAllSpaces`), and next to an app in full
-        // screen (`fullScreenAuxiliary`). `canJoinAllApplications` (macOS 13)
-        // lets it join the Space of another app shown full screen; the SDK
-        // recommends it for floating windows and overlays.
+        // `canJoinAllApplications` lets it join the Space of another app
+        // shown full screen; the SDK recommends it for floating windows.
         collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary]
         // A panel hides by default when its app stops being the active one.
         // This app is usually not active at all, and the controller closes
@@ -64,7 +61,7 @@ final class QuickAddPanel: NSPanel {
     }
 
     /// A key that no view took: the window itself has the keyboard, with no
-    /// field to type in (signed out, step 5.3). AppKit's default only beeps
+    /// field to type in (signed out). AppKit's default only beeps
     /// then, so Esc would not close the popup. `interpretKeyEvents` asks the
     /// system's key bindings what the key means: Esc and ⌘. become
     /// `cancelOperation(_:)`, the rest still beeps. A text field that has

@@ -10,19 +10,18 @@ import os
 /// **When it refreshes.** At `start()`; every 15 s while the panel is open
 /// and every 60 s while it is closed; when the panel opens, the Mac wakes,
 /// the network comes back (`networkChanged(isOnline:)`) or the day changes;
-/// when the person asks (the settings' Refresh, step 6.3); and 1.5 s after
-/// a write. A
+/// when the person asks (the settings' Refresh); and 1.5 s after a write. A
 /// failure waits 2 s, 5 s, 15 s, 60 s, then 5 minutes, unless the server
 /// asked for its own wait (`Retry-After`), which wins; during that wait the
 /// events above are ignored, and the timer tries again when it ends. After
 /// a refusal that only a sign-in can fix, the timer stops: only events try
 /// again. When the network comes back, the backoff starts again from 2 s,
-/// and the watchdog counts from then (step 6.6): the failures and the time
-/// without a network were the network's, and the indicator said "Offline".
+/// and the watchdog counts from then: the failures and the time without a
+/// network were the network's, and the indicator said "Offline".
 ///
 /// The waits run on a clock that stops while the Mac sleeps (the default
 /// `SuspendingClock`): after a night, the wake alone refreshes, and the
-/// watchdog does not count the night (step 6.6).
+/// watchdog does not count the night.
 ///
 /// **One refresh at a time.** A refresh asked for while one runs joins it.
 /// Two kinds need data newer than what the running one reads, and get one
@@ -33,24 +32,23 @@ import os
 /// under way (`ReadUrgency`): the panel opening, or the person asking,
 /// reads the due-today sweep at once, where a timer keeps its rhythm (§4.4).
 ///
-/// **Two sources** (§4.4, step 6.2). The engine reads My Day
-/// (`MyDayFeedProvider`) unless the person chose the tasks due today and
-/// overdue in the settings (`setSource(_:)`), which it then reads from the
-/// official API alone (`DueDateProvider`). Reading My Day, it switches to
-/// the official source by itself when the feed breaks (`FallbackPolicy`):
-/// three failures in a row that a retry will not fix, after which the feed
-/// is tried again every 30 minutes. A feed whose sign-in Microsoft refuses
-/// while Graph's works (a consent of the undocumented API alone, §4.3) is
-/// read from the official source at once, and counts toward the switch;
-/// when Graph refuses too, the account needs a sign-in. So does a feed
-/// whose host cannot be reached while the Mac is online
-/// (`RetryPolicy.isUnreachableHost`: a host blocked on the Mac or on its
-/// network), if Graph answers; if Graph fails too, it is the network, and
-/// nothing counts (step 6.6). Each snapshot is
-/// labelled with its source (`TodaySnapshot.Source`): the panel's title
-/// and its banner follow it. While reading the official source with the
-/// panel closed, the engine polls every 5 minutes, as decision 29 sweeps,
-/// since each read costs a request per list.
+/// **Two sources** (§4.4). The engine reads My Day (`MyDayFeedProvider`)
+/// unless the person chose the tasks due today and overdue in the settings
+/// (`setSource(_:)`), which it then reads from the official API alone
+/// (`DueDateProvider`). Reading My Day, it switches to the official source by
+/// itself when the feed breaks (`FallbackPolicy`): three failures in a row
+/// that a retry will not fix, after which the feed is tried again every 30
+/// minutes. A feed whose sign-in Microsoft refuses while Graph's works (a
+/// consent of the undocumented API alone, §4.3) is read from the official
+/// source at once, and counts toward the switch; when Graph refuses too, the
+/// account needs a sign-in. So does a feed whose host cannot be reached while
+/// the Mac is online (`RetryPolicy.isUnreachableHost`: a host blocked on the
+/// Mac or on its network), if Graph answers; if Graph fails too, it is the
+/// network, and nothing counts. Each snapshot is labelled with its source
+/// (`TodaySnapshot.Source`): the panel's title and its banner follow it.
+/// While reading the official source with the panel closed, the engine polls
+/// every 5 minutes, as decision 29 sweeps, since each read costs a request
+/// per list.
 ///
 /// **Writes.** The engine watches the store's queue of pending operations
 /// and sends them one at a time, oldest first, while refreshes go on. A
@@ -59,8 +57,8 @@ import os
 /// settings say otherwise, then Substrate puts it in My Day, today, an hour
 /// above the top task (decision 27); while the panel lists tasks by due
 /// date, Graph gives it today as its due date instead. A retry sends only
-/// the step left.
-/// What the engine does with each answer is the table of §4.6:
+/// the step left. What the engine does with each answer is the table of
+/// §4.6:
 ///
 /// - **Done**: the operation stays on screen until a refresh that starts
 ///   after the answer brings its snapshot; one comes 1.5 s later.
@@ -100,7 +98,7 @@ import os
 /// main actor at the moment of showing, that someone is still signed in.
 /// Showing it would save it again, after the sign-out deleted the cache.
 ///
-/// **Logs** (step 6.6), subsystem the bundle identifier, category
+/// **Logs**: subsystem the bundle identifier, category
 /// `SyncEngine`, at notice level or above so that macOS keeps them: the
 /// start and the stop, the network lost and back, a wake, a new day, each
 /// failure and the success that ends a run of them, each write done or
@@ -123,7 +121,7 @@ public actor SyncEngine {
         case dayChanged
         /// A write succeeded 1.5 s ago, or found its task deleted.
         case write
-        /// The person asked for it (step 6.3): the settings' Refresh, or a
+        /// The person asked for it: the settings' Refresh, or a
         /// setting that changes what a refresh reads ("Include tasks due
         /// today"). Everything is read again, the due-today sweep included
         /// unless its last try failed less than a minute ago
@@ -211,7 +209,7 @@ public actor SyncEngine {
     /// back to zero.
     private var failures = 0
     /// Failures since the last success, for the log: the network's return
-    /// leaves it, so that the log says how long the run was (step 6.6).
+    /// leaves it, so that the log says how long the run was.
     private var failuresInARow = 0
     /// The last refresh failed: whether for lack of a network, and when the
     /// timer tries again. `nil` once a refresh works.
@@ -289,8 +287,8 @@ public actor SyncEngine {
     ///     is known where deadlines are computed. The default stops while
     ///     the Mac sleeps: a `ContinuousClock` would end every wait at once
     ///     at the wake, while the network is often not back yet, and trip
-    ///     the watchdog for the hours of sleep (step 6.6). The wake has a
-    ///     refresh of its own (`Reason.wake`).
+    ///     the watchdog for the hours of sleep. The wake has a refresh of
+    ///     its own (`Reason.wake`).
     ///   - now: the time of day, on the same time line as `clock` in tests.
     ///   - calendar: gives today's date. The default follows the user's time
     ///     zone when it changes.
@@ -443,12 +441,12 @@ public actor SyncEngine {
     /// waits for the network goes.
     ///
     /// Back online, the engine also forgets what the time without a network
-    /// taught it (step 6.6): the backoff of refreshes and writes starts
-    /// again from 2 s, since a failure now says something new, where after
-    /// ten minutes offline it would wait five; and the watchdog counts from
-    /// now, since that time showed as "Offline", not as a stall. A refresh
-    /// under way may have left while the network was gone: the return gets
-    /// one more after it rather than joining it.
+    /// taught it: the backoff of refreshes and writes starts again from 2 s,
+    /// since a failure now says something new, where after ten minutes
+    /// offline it would wait five; and the watchdog counts from now, since
+    /// that time showed as "Offline", not as a stall. A refresh under way may
+    /// have left while the network was gone: the return gets one more after
+    /// it rather than joining it.
     ///
     /// Returns without waiting for that refresh: the changes come one after
     /// the other from one loop, and the next one must not wait seconds.
@@ -589,7 +587,7 @@ public actor SyncEngine {
     }
 
     /// Reads today's tasks from the source of the moment and shows each
-    /// snapshot (§4.4, step 6.2): the official source when the person chose
+    /// snapshot (§4.4): the official source when the person chose
     /// it or while the fallback lasts; otherwise My Day, then the official
     /// source in the same refresh when the feed's failure calls for it.
     private func read(_ day: LocalDay, urgency: ReadUrgency, run: Int, session: Int) async -> Outcome {
@@ -649,11 +647,11 @@ public actor SyncEngine {
             // Graph's error says so.
             return await standIn(after: error, because: "refused its sign-in, Graph did not")
         case (_, .transient) where isOnline && RetryPolicy.isUnreachableHost(error):
-            // The feed's host cannot be reached at all, on a Mac that says
-            // it is online (step 6.6): a host blocked on the Mac or on its
-            // network, or one Microsoft took away. If Graph answers, the
-            // network is fine and My Day alone is out of reach. If Graph
-            // fails too, it is the network, and its error says so.
+            // The feed's host cannot be reached at all, on a Mac that says it
+            // is online: a host blocked on the Mac or on its network, or one
+            // Microsoft took away. If Graph answers, the network is fine and
+            // My Day alone is out of reach. If Graph fails too, it is the
+            // network, and its error says so.
             return await standIn(after: error, because: "out of reach, Graph is not")
         case (_, .transient):
             return outcome
@@ -817,8 +815,8 @@ public actor SyncEngine {
     // MARK: Writes
 
     /// Starts the writes now, then again each time the panel queues an
-    /// operation. `Observations` (macOS 26) gives the value now, then again
-    /// after each change, on the main actor where the store changes it.
+    /// operation. `Observations` yields the current value first, then each
+    /// change, on the main actor where the store changes it.
     private func watchQueue() {
         let store = store
         queueWatcher = Task {
@@ -957,7 +955,7 @@ public actor SyncEngine {
     /// The second step of a create: the task at `address` becomes one of
     /// today's, the way the panel lists them at the moment of sending. Put
     /// into My Day; or, while the panel lists tasks by due date, given today
-    /// as its due date (§4.4, step 6.2): My Day is not shown then, and may
+    /// as its due date (§4.4): My Day is not shown then, and may
     /// be what broke. Before any snapshot, the source the engine reads says.
     ///
     /// Decided at each try: a task whose second step failed in My Day, and

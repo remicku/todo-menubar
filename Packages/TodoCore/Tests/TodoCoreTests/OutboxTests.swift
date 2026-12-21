@@ -36,7 +36,7 @@ struct OutboxTests {
     func beforeLists() throws {
         let folder = TemporaryDirectory()
         let outbox = Outbox(directory: folder.url)
-        // As step 4.4 wrote a create: no `listID`.
+        // A create saved without `listID`.
         let file = """
             [{"id":"00000000-0000-0000-0000-000000000001","date":816000002,\
             "change":{"create":{"localID":"local:A","title":"Task 9"}}},\

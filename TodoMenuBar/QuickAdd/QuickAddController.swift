@@ -3,7 +3,7 @@ import os
 import SwiftUI
 import TodoCore
 
-/// Shows and hides the quick-add popup (PLAN.md §3.2, steps 5.2 and 5.3).
+/// Shows and hides the quick-add popup (PLAN.md §3.2).
 ///
 /// The global shortcut calls `toggle()` (`AppEnvironment`). The popup opens
 /// centred on the screen that has the mouse, with the cursor in its field,
@@ -22,8 +22,8 @@ import TodoCore
 /// The popup shows at once, but takes the keyboard only once the shortcut's
 /// modifier keys are released. Taken while ⌃ and ⌥ are still down, the
 /// keyboard would carry their release away from the app in front, which
-/// then believes them still held: Ghostty stayed in its ⌃⌥ selection mode
-/// after the popup closed (step 5.2).
+/// then believes them still held: a terminal such as Ghostty stays in its
+/// ⌃⌥ selection mode after the popup closes.
 final class QuickAddController: NSObject, NSWindowDelegate {
     private let panel = QuickAddPanel()
     /// What the one `QuickAddView` shows: the field's text, its focus, and
@@ -38,8 +38,8 @@ final class QuickAddController: NSObject, NSWindowDelegate {
     /// first.
     private var closeAfterAdding: Task<Void, Never>?
 
-    /// How long "Added" shows before the popup closes (step 5.3): long
-    /// enough to be seen, short enough not to wait for.
+    /// How long "Added" shows before the popup closes: long enough to be
+    /// seen, short enough not to wait for.
     private static let addedDuration: Duration = .milliseconds(300)
 
     /// - Parameters:
@@ -126,9 +126,9 @@ final class QuickAddController: NSObject, NSWindowDelegate {
         closeAfterAdding?.cancel()
         guard panel.isVisible else { return }
         // The field stops being edited first. While it is, SwiftUI leaves its
-        // text alone: a title typed then dropped with Esc came back at the
-        // next opening, though `title` was empty (step 5.3). The next opening
-        // puts the cursor back (`takeKeyboard()`).
+        // text alone: a title typed then dropped with Esc would come back at
+        // the next opening, though `title` is empty. The next opening puts
+        // the cursor back (`takeKeyboard()`).
         panel.makeFirstResponder(nil)
         panel.orderOut(nil)
         model.title = ""
@@ -169,9 +169,8 @@ final class QuickAddController: NSObject, NSWindowDelegate {
         model.focusRequests += 1
         // The view applies the request at its next update.
         await Task.yield()
-        // The field's text is edited by the window's shared "field editor",
-        // an `NSTextView`: when it is the first responder, typing goes to
-        // the field.
+        // While the field has the cursor, the window's field editor (an
+        // `NSTextView`) is the first responder.
         let fieldHasFocus = (panel.firstResponder as? NSTextView)?.isFieldEditor == true
         Self.logger.debug("quick add has the keyboard: \(self.panel.isKeyWindow), field focused: \(fieldHasFocus)")
     }

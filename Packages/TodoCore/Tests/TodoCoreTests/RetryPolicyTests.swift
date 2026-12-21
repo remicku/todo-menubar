@@ -181,7 +181,7 @@ struct RetryPolicyTests {
         }
     }
 
-    // MARK: Lost answers (step 4.4)
+    // MARK: Lost answers
 
     /// Failures, and whether the request may have been carried out all the
     /// same. Typed here: a literal this mixed is too much for the type

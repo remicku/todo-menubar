@@ -16,11 +16,11 @@ import os
 /// 4. **The sweep for tasks due today**, when it is due: every list but the
 ///    flagged emails, two at a time (`DueTaskSweep`), a few seconds. Open
 ///    and completed tasks: the official apps keep a task due today among My
-///    Day's completed tasks once it is ticked (S10). It runs
-///    every five minutes, and when the panel opens or the person asks for a
-///    refresh (`ReadUrgency.now`). If it succeeds, **a second snapshot**
-///    follows; if it fails, the last result stays, and the next try comes a
-///    minute later at the earliest, whoever asks.
+///    Day's completed tasks once it is ticked (S10). It runs every five
+///    minutes, and when the panel opens or the person asks for a refresh
+///    (`ReadUrgency.now`). If it succeeds, **a second snapshot** follows; if
+///    it fails, the last result stays, and the next try comes a minute later
+///    at the earliest, whoever asks.
 ///
 ///    When the panel opens or the person asks, the lists that hold the tasks
 ///    due today on screen are read first, a request or a few, and **a
@@ -217,7 +217,7 @@ public actor MyDayFeedProvider: TodayProvider {
     /// Whether the open task `lhs` comes before the open task `rhs` in My
     /// Day's order (`ordered(_:)`): `nil` when their keys are equal. Also
     /// what `Overlay` puts a task unticked in the panel back in its place
-    /// with (step 6.6).
+    /// with.
     static func comesFirst(_ lhs: TodoTask, _ rhs: TodoTask) -> Bool? {
         switch (lhs.myDayOrder, rhs.myDayOrder) {
         case let (left?, right?): return left != right ? left > right : nil

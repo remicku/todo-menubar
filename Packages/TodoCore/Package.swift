@@ -1,5 +1,4 @@
 // swift-tools-version: 6.4
-// The tools version selects this file's API and, from 6.0 on, Swift 6 language mode.
 
 import PackageDescription
 

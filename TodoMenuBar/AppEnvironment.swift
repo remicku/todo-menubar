@@ -16,7 +16,7 @@ final class AppEnvironment {
     let preferences: Preferences
     /// Who is signed in. `nil` when no client ID is configured.
     let account: AccountStore?
-    /// Proves that both tokens work (step 2.5). `nil` with `account`.
+    /// Proves that both tokens work. `nil` with `account`.
     let accessCheck: AccessCheck?
     /// Reads My Day, plus the tasks due today unless the settings turn
     /// them off (§4.4). `nil` with `account`. The sync engine asks it, or
@@ -28,20 +28,20 @@ final class AppEnvironment {
     let today: TodayStore?
     /// Keeps `today` fresh while someone is signed in (§4.5), and sends the
     /// ticks and the new tasks the panel queues in `today` (§4.6). `nil`
-    /// with `account`. The
-    /// panel tells it when it opens and closes (`setPanelVisible(_:)`).
+    /// with `account`. The panel tells it when it opens and closes
+    /// (`setPanelVisible(_:)`).
     let sync: SyncEngine?
     /// Hands the Mac's wake, day and network events to `sync`.
     private let triggers: SystemTriggers?
     /// The popup the global shortcut opens (§3.2): it adds to `today`.
     /// Built even without a client ID: it says so then, as it says "Sign in
-    /// from Settings" while signed out (step 5.3).
+    /// from Settings" while signed out.
     let quickAdd: QuickAddController
 
     init() {
         // The first code the app runs: SwiftUI builds this object when it
         // builds the app (`@State` in `TodoMenuBarApp`). A second copy quits
-        // here, before it touches the token, the cache or the shortcut.
+        // here, before it touches the token, the cache or the shortcut (M22).
         SingleCopy.quitIfAnotherIsRunning()
 
         let preferences = Preferences()
@@ -92,20 +92,20 @@ final class AppEnvironment {
         let myDay = SubstrateMyDayService(client: api)
         let provider = MyDayFeedProvider(myDay: myDay, graph: graph, includesDueTasks: preferences.includesDueTasks)
         self.provider = provider
-        // Asked on the main actor before each snapshot is shown: once a
-        // sign-out has begun, nothing more reaches the panel or the cache.
-        // Ticks and creates go through the official API (§4.2). The
-        // official source stands in for My Day when the person chooses it,
-        // or when the feed breaks (§4.4).
         let sync = SyncEngine(
             provider: provider,
-            // The tasks ticked today in that mode, from the snapshot the last
-            // session saved: a quit does not empty "Completed".
+            // Stands in for My Day when the person chooses it, or when the
+            // feed breaks (§4.4). It remembers the tasks ticked today in that
+            // mode from the snapshot the last session saved: a quit does not
+            // empty "Completed".
             official: DueDateProvider(graph: graph, remembering: today.snapshot),
             source: preferences.todaySource,
+            // Ticks and creates go through the official API (§4.2).
             writer: graph,
             myDay: myDay,
             store: today,
+            // Asked on the main actor before each snapshot is shown: once a
+            // sign-out has begun, nothing more reaches the panel or the cache.
             isSignedIn: { account.isSignedIn }
         )
         self.sync = sync
@@ -114,10 +114,10 @@ final class AppEnvironment {
         // field does; the engine sends it.
         quickAdd = QuickAddController(today: today, account: account)
         openQuickAddWithShortcut()
-        // Sync exactly while someone is signed in. `Observations` (macOS 26)
-        // gives the value now, then again each time it changes: at launch,
-        // after a sign-in, at sign-out, and when the Keychain turns out to
-        // hold no token.
+        // Sync exactly while someone is signed in: at launch, after a
+        // sign-in, at sign-out, and when the Keychain turns out to hold no
+        // token. `Observations` yields the current value first, then each
+        // change.
         Task {
             for await isSignedIn in Observations({ account.isSignedIn }) {
                 if isSignedIn {
@@ -180,9 +180,8 @@ final class AppEnvironment {
     }
 
     /// Where the app keeps `snapshot.json` and `outbox.json`: a folder named
-    /// after the bundle identifier in Application Support, Apple's usual
-    /// place for an app's own files. The sandbox already puts Application
-    /// Support inside the app's container
+    /// after the bundle identifier in Application Support. The sandbox already
+    /// puts Application Support inside the app's container
     /// (`~/Library/Containers/<bundle identifier>/…`); the folder keeps the
     /// files in their place if the sandbox is ever turned off (decision 13).
     private static var dataDirectory: URL {

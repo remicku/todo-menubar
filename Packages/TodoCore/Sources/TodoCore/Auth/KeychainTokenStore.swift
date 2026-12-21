@@ -3,13 +3,12 @@ import Security
 
 /// Keeps the refresh token in the login keychain (PLAN.md §4.3, decision 1).
 ///
-/// The item is a *generic password*, the Keychain's kind of item for a secret
-/// that belongs to no website or server. Two attributes find it: its
-/// *service*, the app's bundle identifier, and its *account*, `refresh-token`.
-/// The Keychain Access app lists it under the bundle identifier.
+/// A generic password, found by two attributes: its service, the app's
+/// bundle identifier, and its account, `refresh-token`. The Keychain Access
+/// app lists it under the bundle identifier.
 ///
-/// It lives in the file-based login keychain, the Mac's original keychain,
-/// because that one needs no entitlement. The other one, the *data protection*
+/// It lives in the file-based login keychain because that one needs no
+/// entitlement (PLAN.md M17). The other one, the *data protection*
 /// keychain (`kSecUseDataProtectionKeychain`, access groups, iCloud sync),
 /// needs the `keychain-access-groups` entitlement, which only a provisioning
 /// profile can grant, and a free account's profile expires after 7 days
@@ -34,10 +33,9 @@ public struct KeychainTokenStore: TokenStore {
         self.service = service
     }
 
-    // Each method is `@concurrent`: it runs on the shared background threads,
-    // never on the caller's actor. Apple's documentation warns that the SecItem
-    // functions block the calling thread, and here that can last as long as a
-    // password dialog stays open: the main thread must not wait with them.
+    // Each method is `@concurrent`, off the caller's actor: Apple's
+    // documentation warns that the SecItem functions block the calling
+    // thread, and here that can last as long as a password dialog stays open.
 
     @concurrent
     public func load() async throws -> String? {

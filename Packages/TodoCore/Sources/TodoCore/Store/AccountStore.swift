@@ -4,11 +4,6 @@ import os
 
 /// Who is signed in, and the two actions that change it (PLAN.md §4.3).
 ///
-/// The settings window and the panel read `state` and `problem`; SwiftUI
-/// redraws them when either changes, because the class is `@Observable`.
-/// `@MainActor`: the views read it on the main thread, and every change
-/// happens there too.
-///
 /// Signing in runs the three legs of `OAuthClient` and hands the result to
 /// `AccessTokenProvider`, which stores the refresh token. This type never
 /// writes the token itself, and keeps no token.
@@ -47,7 +42,7 @@ public final class AccountStore {
     public private(set) var problem: Problem?
 
     /// Whether someone is signed in: the sync engine runs exactly then, and
-    /// shows no snapshot otherwise (step 3.6).
+    /// shows no snapshot otherwise.
     public var isSignedIn: Bool {
         if case .signedIn = state { true } else { false }
     }
@@ -133,7 +128,7 @@ public final class AccountStore {
     ///
     /// **Signed in already**, this is the sign-in Microsoft asks for when it
     /// no longer accepts the refresh token (the indicator's "Sign-in
-    /// required", §4.6, step 4.5). The new token replaces the old one. The
+    /// required", §4.6). The new token replaces the old one. The
     /// tasks and the changes not sent stay, so that a tick waiting for the
     /// sign-in goes through after it, if the account is the same one: the
     /// same username as before. Another one, or one whose name the app does

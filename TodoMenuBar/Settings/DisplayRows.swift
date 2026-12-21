@@ -7,9 +7,6 @@ import TodoCore
 /// launch; the panel and the icon read it, and `AppEnvironment` hands what
 /// concerns a refresh to the sync engine, so each change shows at once.
 struct DisplayRows: View {
-    /// `@Bindable` turns the properties of an `@Observable` object into
-    /// bindings (`$preferences.showsCompletedTasks`), which the controls
-    /// read and write.
     @Bindable var preferences: Preferences
     /// The account's lists, as the settings last read them (`AccessCheck`);
     /// `nil` until then, while signed out, or when Graph failed.

@@ -17,11 +17,9 @@ public enum TodaySource: String, CaseIterable, Hashable, Sendable {
 /// The person's settings (PLAN.md §3.3), kept in `UserDefaults` so that they
 /// outlive a quit.
 ///
-/// Step 6.2 made it for the source of today's tasks; step 6.3 added the
-/// others. `@MainActor @Observable`, like the stores: the settings window
-/// binds its controls to it, the panel and the menu-bar icon read it, and
-/// `AppEnvironment` hands each change that concerns a refresh to the sync
-/// engine.
+/// The settings window binds its controls to it, the panel and the menu-bar
+/// icon read it, and `AppEnvironment` hands each change that concerns a
+/// refresh to the sync engine.
 @MainActor
 @Observable
 public final class Preferences {
@@ -85,7 +83,6 @@ public final class Preferences {
         }
     }
 
-    /// Not observed: only the values above are.
     @ObservationIgnored private let defaults: UserDefaults
 
     /// The names in `UserDefaults`. Renaming one loses its stored value.

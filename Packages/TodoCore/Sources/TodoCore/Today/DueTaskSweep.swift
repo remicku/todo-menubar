@@ -8,8 +8,8 @@ import Foundation
 /// time halves the time of one at a time (G15), and stays within the
 /// mailbox's limit of four requests at once (G9) even when a feed refresh and
 /// a write are out at the same moment: the one exception to "requests are
-/// serial" (`CLAUDE.md`). The official fallback (step 6.2) runs the same
-/// sweep with a window open towards the past.
+/// serial". The official fallback runs the same sweep with a
+/// window open towards the past.
 struct DueTaskSweep: Sendable {
     /// How many requests the sweep has out at once.
     static let concurrentRequests = 2

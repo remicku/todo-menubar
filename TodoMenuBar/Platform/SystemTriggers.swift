@@ -28,10 +28,9 @@ final class SystemTriggers {
                     Task { await engine.refresh(reason: .dayChanged) }
                 }
             },
-            // Since macOS 14, `NWPathMonitor` is an async sequence of network
-            // paths: the current one at once, then each change. Read in order
-            // in this loop: `networkChanged` returns without waiting for the
-            // refresh it starts.
+            // The current path first, then each change, read in order in this
+            // loop: `networkChanged` returns without waiting for the refresh
+            // it starts.
             Task {
                 for await path in NWPathMonitor() {
                     await engine.networkChanged(isOnline: path.status == .satisfied)

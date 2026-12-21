@@ -2,15 +2,15 @@ import AppKit
 import TodoCore
 import os
 
-/// Keeps one copy of the app running (PLAN.md step 6.4).
+/// Keeps one copy of the app running.
 ///
 /// macOS runs every copy of the app that is opened, even with the same bundle
-/// identifier: the one in /Applications, the Debug build, a build of Xcode
-/// found by Spotlight. Each would add its icon to the menu bar, and all would
-/// share the token, the cache and the outbox (`RunningCopy` says why that
-/// matters). The copy that started first stays; a later one quits at once.
-/// `make run` and `make install` quit the running copy before they open the
-/// new one, so they are not concerned.
+/// identifier (PLAN.md M22): the one in /Applications, the Debug build, a
+/// build of Xcode found by Spotlight. Each would add its icon to the menu
+/// bar, and all would share the token, the cache and the outbox
+/// (`RunningCopy` says why that matters). The copy that started first stays;
+/// a later one quits at once. `make run` and `make install` quit the running
+/// copy before they open the new one, so they are not concerned.
 enum SingleCopy {
     /// Ends this process if another copy of the app started before it.
     ///

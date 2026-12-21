@@ -20,20 +20,17 @@ import os
 /// may predate the change, and the row would flicker back.
 ///
 /// The operations not answered yet are saved in `outbox.json` each time
-/// they change, and read back at launch (step 4.4): a tick made offline, or
-/// a task added just before a quit, is sent at the next launch.
+/// they change, and read back at launch: a tick made offline, or a task
+/// added just before a quit, is sent at the next launch.
 ///
 /// A change Microsoft refuses for good stays known, in memory, so that its
-/// row says so with "Retry" (`failure(of:)`, `retry(_:)`, step 4.5).
+/// row says so with "Retry" (`failure(of:)`, `retry(_:)`).
 ///
 /// The settings' Refresh asks it for a refresh (`refresh()`), which the app
-/// hands to `SyncEngine` (step 6.3).
+/// hands to `SyncEngine`.
 ///
-/// `@MainActor @Observable`, like `AccountStore`: the views read it, and
-/// SwiftUI redraws them when the snapshot, the operations, `today` or
-/// `status` change. `SyncEngine` hands it the snapshots, moves `today` on at
-/// midnight, sets `status` and takes the operations it sends; the panel
-/// adds operations.
+/// `SyncEngine` hands it the snapshots, moves `today` on at midnight, sets
+/// `status` and takes the operations it sends; the panel adds operations.
 @MainActor
 @Observable
 public final class TodayStore {
@@ -96,7 +93,7 @@ public final class TodayStore {
     private let cache: SnapshotStore
     private let outbox: Outbox
     /// Where a new task goes: the list chosen in the settings when it is
-    /// added (step 6.3). `nil` in tests that do not choose: the default list.
+    /// added. `nil` in tests that do not choose: the default list.
     private let preferences: Preferences?
     /// Dates the operations.
     private let now: @Sendable () -> Date
@@ -201,11 +198,11 @@ public final class TodayStore {
     }
 
     /// Why Microsoft refused the last change made to `task`, for its row;
-    /// `nil` when nothing was refused (§4.6, step 4.5).
+    /// `nil` when nothing was refused (§4.6).
     ///
     /// A new task whose second step was refused is "not in My Day" while
     /// the panel shows My Day. While it lists tasks by due date, "Retry"
-    /// gives the task today's date instead (step 6.2), so the row only says
+    /// gives the task today's date instead, so the row only says
     /// that the change could not be saved.
     public func failure(of task: TodoTask) -> ChangeFailure? {
         guard let operation = refused.last(where: { $0.taskID == task.id }) else { return nil }
@@ -261,12 +258,11 @@ public final class TodayStore {
         operationsAdded += 1
     }
 
-    /// Adds a task titled `title` to My Day (§3.1, step 4.3): it shows at
-    /// the top at once, and `SyncEngine` creates it in the list chosen in
-    /// the settings at this moment (step 6.3), the default list unless the
-    /// person chose another, then puts it at the top of My Day. Changing
-    /// the setting afterwards does not move a task already added and not
-    /// sent yet.
+    /// Adds a task titled `title` to My Day (§3.1): it shows at the top at
+    /// once, and `SyncEngine` creates it in the list chosen in the settings
+    /// at this moment, the default list unless the person chose another, then
+    /// puts it at the top of My Day. Changing the setting afterwards does not
+    /// move a task already added and not sent yet.
     ///
     /// The title is made one line (`taskTitle(from:)`): a text pasted with
     /// line breaks gives one task, not a title Microsoft would show on
@@ -284,7 +280,7 @@ public final class TodayStore {
         return true
     }
 
-    /// The title of a new task from what was typed or pasted (step 5.3):
+    /// The title of a new task from what was typed or pasted:
     /// each line break, with the spaces and tabs around it, becomes one
     /// space; blank lines go; the ends are trimmed. Spaces inside a line
     /// stay as typed.
@@ -312,7 +308,7 @@ public final class TodayStore {
         operationsAdded += 1
     }
 
-    /// Asks for a refresh now: the settings' Refresh (§3.3, step 6.3). The
+    /// Asks for a refresh now: the settings' Refresh (§3.3). The
     /// app hands it to `SyncEngine` (`SyncEngine.Reason.requested`), which
     /// does nothing while nobody is signed in, or while the server's
     /// `Retry-After` wait runs.
@@ -492,7 +488,7 @@ public final class TodayStore {
 }
 
 /// Why a change made in the panel did not reach Microsoft, as its row says
-/// it (§4.6, step 4.5). Not a sentence: `TodoCore` holds no user-visible
+/// it (§4.6). Not a sentence: `TodoCore` holds no user-visible
 /// text (decision 18).
 public enum ChangeFailure: Equatable, Sendable {
     /// Microsoft refused it: "Could not save", and "Retry".

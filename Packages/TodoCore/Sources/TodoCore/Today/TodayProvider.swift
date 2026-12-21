@@ -2,10 +2,10 @@ import Foundation
 
 /// Where today's tasks come from (PLAN.md §4.4): My Day through the
 /// undocumented feed (`MyDayFeedProvider`, Mode A), or the official fallback
-/// of tasks due today and overdue (`DueDateProvider`, step 6.2).
+/// of tasks due today and overdue (`DueDateProvider`).
 ///
-/// The sync engine (step 3.6) holds one and asks it for a refresh; it never
-/// learns which API answered.
+/// The sync engine holds one and asks it for a refresh; it never learns which
+/// API answered.
 public protocol TodayProvider: Sendable {
     /// Reads the tasks of `day`, and gives a snapshot as soon as it has one.
     ///
@@ -54,7 +54,7 @@ public enum ReadUrgency: Comparable, Sendable {
     /// part when its own rhythm says (every five minutes for the sweep).
     case routine
     /// The panel just opened, or the person asked for a refresh (the
-    /// settings' Refresh, step 6.3): the slow part too, unless its last try
+    /// settings' Refresh): the slow part too, unless its last try
     /// failed less than a minute ago, since the server may have asked for a
     /// wait (`Retry-After`).
     case now

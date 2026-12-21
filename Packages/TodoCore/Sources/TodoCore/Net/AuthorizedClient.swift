@@ -14,14 +14,14 @@ import os
 ///   consent. A second 401 is not about the token's age, and is reported.
 /// - **Any status other than 2xx is thrown as `APIError.status`**, with the
 ///   wait that `Retry-After` asks for on a 429 or a 503, and Microsoft's error
-///   code. The client does not wait itself: the caller's schedule does (step
-///   3.6), and a request never holds its caller for a minute.
+///   code. The client does not wait itself: the caller's schedule does
+///   (`RetryPolicy`), and a request never holds its caller for a minute.
 /// - Errors of the network (`URLError`) and of the token provider
 ///   (`OAuthError`, `CancellationError`) pass through as they are.
 ///   `RetryPolicy.classify` sorts all of them.
 ///
 /// The 15 s timeout and the refusal of redirects belong to
-/// `URLSessionHTTPClient` (step 2.1).
+/// `URLSessionHTTPClient`.
 public struct AuthorizedClient: Sendable {
     private let http: any HTTPClient
     private let tokens: AccessTokenProvider
@@ -61,7 +61,7 @@ public struct AuthorizedClient: Sendable {
         var response = try await send(request, with: tokens.token(for: resource))
         if response.status == 401 {
             // Logged: a run of these, then "Sign-in required", is how a
-            // revoked access shows in the log (step 6.6).
+            // revoked access shows in the log.
             Self.logger.notice("401 from \(String(describing: resource), privacy: .public): one more try with a new token")
             response = try await send(request, with: tokens.forceRefresh(resource))
         }
@@ -103,7 +103,7 @@ public struct AuthorizedClient: Sendable {
     /// The message is not kept. It is English text for developers, which the
     /// app never shows (decision 18), and Substrate's can quote the path of
     /// the request ("Endpoint not supported: v1/myDayFeed"), which holds list
-    /// and task IDs in the write of step 4.3 (S9).
+    /// and task IDs in the write to My Day (S9).
     private func errorCode(in response: HTTPResponse) -> String? {
         try? JSONDecoder().decode(ErrorBody.self, from: response.body).error.code
     }

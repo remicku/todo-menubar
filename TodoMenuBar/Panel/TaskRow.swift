@@ -4,14 +4,13 @@ import TodoCore
 /// One task in the panel (PLAN.md §3.1): the checkbox, the title, the star,
 /// and a second line with the due day, the reminder and the list when there
 /// is something to show. When Microsoft refused the last change made to
-/// the task, a line under them says so, with "Retry" (§4.6, step 4.5).
+/// the task, a line under them says so, with "Retry" (§4.6).
 ///
 /// The checkbox ticks and unticks the task. A click on the title, or on the
 /// line under it, opens the To Do app on a search for the title (decision
-/// 30, step 6.5), which the panel does, closing itself; the star stays
-/// display-only in V1. The row the keyboard is on is tinted (`isSelected`,
-/// step 6.1); Space ticks it and Return opens the search, which the panel
-/// does too.
+/// 30), which the panel does, closing itself; the star stays display-only in
+/// V1. The row the keyboard is on is tinted (`isSelected`); Space ticks it
+/// and Return opens the search, which the panel does too.
 struct TaskRow: View {
     let task: TodoTask
     /// What the second line shows, computed in `TodoCore` (`TaskDetails`).
@@ -118,8 +117,8 @@ struct TaskRow: View {
     }
 
     /// The title and the line under it, up to the star: a click opens the
-    /// To Do app on a search for the title (decision 30, step 6.5), as a
-    /// click on a task opens it in To Do itself. The whole width takes the
+    /// To Do app on a search for the title (decision 30), as a click on a
+    /// task opens it in To Do itself. The whole width takes the
     /// click, not only the letters, so that a short title is easy to hit.
     private var titleButton: some View {
         Button(action: openInToDo) {
@@ -286,11 +285,10 @@ struct TaskRow: View {
 }
 
 extension View {
-    /// The mark of the row the keyboard is on in the panel (§3.1, step
-    /// 6.1): a rounded tint behind the whole row, inset from the panel's
-    /// edges. A tint rather than the system's solid selection colour, on
-    /// which the red of an overdue day and the blue of the checkbox would
-    /// be hard to read.
+    /// The mark of the row the keyboard is on in the panel (§3.1): a rounded
+    /// tint behind the whole row, inset from the panel's edges. A tint
+    /// rather than the system's solid selection colour, on which the red of
+    /// an overdue day and the blue of the checkbox would be hard to read.
     func selectionHighlight(_ isSelected: Bool) -> some View {
         background {
             if isSelected {

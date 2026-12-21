@@ -86,7 +86,7 @@ public actor AccessTokenProvider {
     }
 
     /// A new access token for `resource`, even if the one in memory has not
-    /// expired: for when the API answered 401 to it (§4.6, step 3.2).
+    /// expired: for when the API answered 401 to it (§4.6).
     ///
     /// When a refresh of `resource` is already under way, its token is the
     /// answer: it is newer than the one that was refused.
@@ -173,11 +173,11 @@ public actor AccessTokenProvider {
             // Microsoft no longer accepts the refresh token for this API:
             // access revoked, a password changed, or a consent missing for
             // this API alone. The access tokens of the other APIs, minted
-            // before, may outlive it by up to an hour, and would hide which
-            // (step 6.6): a revoked account would look like My Day alone
-            // refused, and the panel would list tasks by due date instead
-            // of asking for a sign-in. Forgotten, the next request of any API
-            // asks Microsoft, which answers for that API too.
+            // before, may outlive it by up to an hour, and would hide which:
+            // a revoked account would look like My Day alone refused, and the
+            // panel would list tasks by due date instead of asking for a
+            // sign-in. Forgotten, the next request of any API asks Microsoft,
+            // which answers for that API too.
             if session == self.session {
                 cache = [:]
             }

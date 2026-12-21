@@ -48,9 +48,9 @@ public struct TodoTask: Identifiable, Hashable, Sendable, Codable {
         case low, normal, high
     }
 
-    /// Public so that the app's SwiftUI previews can show made-up tasks; the
-    /// tasks the app shows come from the two mappings. Swift writes this
-    /// initializer by itself, but only for the module (`internal`).
+    /// Public, unlike the memberwise one, so that the app's SwiftUI previews
+    /// can show made-up tasks; the tasks the app shows come from the two
+    /// mappings.
     public init(
         id: String,
         listID: String,

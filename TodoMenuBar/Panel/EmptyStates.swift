@@ -3,8 +3,8 @@ import SwiftUI
 /// What the list area says when My Day has no task at all (PLAN.md §3.1),
 /// above the add field (`AddTaskField`) it points to.
 struct EmptyMyDay: View {
-    /// The panel lists the tasks due today and overdue instead of My Day
-    /// (step 6.2): none is due, which is no news about My Day.
+    /// The panel lists the tasks due today and overdue instead of My Day:
+    /// none is due, which is no news about My Day.
     var listsByDueDate = false
 
     var body: some View {

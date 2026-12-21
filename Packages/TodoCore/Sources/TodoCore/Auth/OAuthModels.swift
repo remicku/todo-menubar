@@ -111,7 +111,7 @@ public struct TokenGrant: Sendable, Equatable {
 public struct SignIn: Sendable, Equatable {
     /// A Graph token, the API the app calls first.
     public let accessToken: AccessToken
-    /// The token to keep in the Keychain (step 2.2).
+    /// The token to keep in the Keychain.
     public let refreshToken: String
     public let account: IDTokenClaims
 
@@ -146,7 +146,8 @@ public struct IDTokenClaims: Sendable, Equatable {
     ///
     /// The signature, the third part, is not checked. The token comes straight
     /// from Microsoft's token endpoint over HTTPS, and OpenID Connect Core
-    /// §3.1.3.7 accepts that TLS check in place of the signature in this case.
+    /// §3.1.3.7 accepts that TLS check in place of the signature in this case
+    /// (PLAN.md A10).
     ///
     /// - Throws: `OAuthError.invalidResponse` when the text is not an ID token
     ///   or has no `tid`.

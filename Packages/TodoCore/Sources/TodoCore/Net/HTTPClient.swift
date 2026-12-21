@@ -120,10 +120,10 @@ public final class URLSessionHTTPClient: HTTPClient {
 /// Answers every redirect with "do not follow" (returning `nil`). URLSession
 /// then completes the task with the 3xx response itself.
 private final class RedirectRefusal: NSObject, URLSessionTaskDelegate {
-    // `@concurrent`: runs on the shared pool, not on the caller's actor. Without
-    // it, Swift 6.4.2 crashes while compiling this Objective-C delegate method
-    // when approachable concurrency is on (PLAN.md P19). It changes nothing
-    // here: URLSession calls its delegate from a queue of its own anyway.
+    // `@concurrent`, because without it Swift 6.4.2 crashes while compiling
+    // this Objective-C delegate method when approachable concurrency is on
+    // (PLAN.md P19). It changes nothing here: URLSession calls its delegate
+    // from a queue of its own anyway.
     @concurrent func urlSession(
         _ session: URLSession,
         task: URLSessionTask,

@@ -16,15 +16,15 @@ public protocol TaskWriter: Sendable {
     func setCompleted(_ isCompleted: Bool, taskID: String, listID: String) async throws
 
     /// Gives the task the due date `day`: the second step of a create while
-    /// the panel lists tasks by due date instead of My Day (§4.4, step 6.2).
+    /// the panel lists tasks by due date instead of My Day (§4.4).
     ///
     /// - Throws: what `AuthorizedClient` throws. `APIError.status(404)`: the
     ///   task no longer exists.
     func setDueDay(_ day: LocalDay, taskID: String, listID: String) async throws
 
-    /// Creates an open task titled `title` in the list `listID` (§4.6, step
-    /// 6.3), and returns where it is. `nil`, or a list the account no longer
-    /// has: the default list.
+    /// Creates an open task titled `title` in the list `listID` (§4.6), and
+    /// returns where it is. `nil`, or a list the account no longer has: the
+    /// default list.
     ///
     /// - Throws: what `AuthorizedClient` throws. Not safe to call again after
     ///   a failure that `RetryPolicy.mayHaveBeenApplied(_:)` cannot rule

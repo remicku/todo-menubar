@@ -797,7 +797,7 @@ struct SyncEngineTests {
         #expect(Set(harness.writer.writes) == [.init(isCompleted: true, taskID: "open-1")])
     }
 
-    // MARK: New tasks (§4.6, step 4.3)
+    // MARK: New tasks (§4.6)
 
     /// The default list of the fake writer, where new tasks go.
     private static let defaultList = FakeTaskWriter.defaultListID
@@ -1053,7 +1053,7 @@ struct SyncEngineTests {
         #expect(await eventually { harness.store.settled.count == 1 })
     }
 
-    // MARK: Outbox, ambiguous creates, 24 hours (§4.6, step 4.4)
+    // MARK: Outbox, ambiguous creates, 24 hours (§4.6)
 
     @Test("Changes not sent when the app quits show at the next launch, and are sent then")
     func outboxAcrossQuit() async {
@@ -1243,7 +1243,7 @@ struct SyncEngineTests {
         #expect(harness.store.openTasks.map(\.id) == ["open-1", "open-2"])
     }
 
-    // MARK: Sources and the official fallback (§4.4, step 6.2)
+    // MARK: Sources and the official fallback (§4.4)
 
     /// A failure of the feed that a retry will not fix: the endpoint is gone.
     private static let feedGone = APIError.status(404, code: "invalidRequest")
@@ -1482,7 +1482,7 @@ struct SyncEngineTests {
         #expect(harness.provider.updates == expected)
     }
 
-    // MARK: Resilience (step 6.6, docs/test-matrix.md)
+    // MARK: Resilience (docs/test-matrix.md)
 
     /// A harness started at 0 s, then offline: the Mac says so, and five
     /// refreshes of the timer fail for lack of a network (at 60 s, then

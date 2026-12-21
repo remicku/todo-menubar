@@ -159,7 +159,7 @@ struct AccountStoreTests {
         #expect(harness.account.state == .signedIn(username: Self.username))
     }
 
-    // MARK: Signing in again (step 4.5)
+    // MARK: Signing in again
 
     @Test("Signing in again as the same account replaces the token and keeps the account's tasks and changes; the engine stops while the page is open")
     func signInAgain() async throws {

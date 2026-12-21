@@ -18,7 +18,7 @@ public struct SubstrateMyDayService: MyDayService {
     ///
     /// - Throws: what `SubstrateAPI.myDayFeed(day:)` throws. `RetryPolicy`
     ///   sorts it: three structural failures in a row switch the app to the
-    ///   official fallback (§4.4, step 6.2).
+    ///   official fallback (§4.4).
     public func tasks(for day: LocalDay) async throws -> [TodoTask] {
         try await api.myDayFeed(day: day)
     }

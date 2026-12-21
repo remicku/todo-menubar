@@ -1,4 +1,4 @@
-/// The row the keyboard is on in the panel's list (PLAN.md §3.1, step 6.1):
+/// The row the keyboard is on in the panel's list (PLAN.md §3.1):
 /// ↑ and ↓ move it, and when the rows change it stays on its row, or goes
 /// to the row that took its place.
 ///

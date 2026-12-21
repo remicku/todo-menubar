@@ -321,7 +321,7 @@ struct GraphAPITests {
         #expect(await harness.graphRequests().last?.url.path(percentEncoded: true) == "/v1.0/me/todo/lists/fake-id-0002/tasks")
     }
 
-    // MARK: Looking for a created task (step 4.4)
+    // MARK: Looking for a created task
 
     @Test("Looking for a created task reads every open task of the default list, page after page, and takes the one with that title made since")
     func findTask() async throws {

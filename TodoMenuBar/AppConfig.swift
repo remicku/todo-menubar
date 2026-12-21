@@ -45,10 +45,10 @@ enum AppConfig {
 
     /// What the app tells Microsoft's sign-in server, or `nil` when no usable
     /// client ID is configured: the app then shows "No client ID configured"
-    /// and sends nothing (step 2.4).
+    /// and sends nothing.
     ///
     /// The client ID travels `Config/Local.xcconfig` (`MS_CLIENT_ID`) →
-    /// `Info.plist` (`MSClientID = $(MS_CLIENT_ID)`, PLAN.md §5B B5) → here.
+    /// `Info.plist` (`MSClientID = $(MS_CLIENT_ID)`, PLAN.md §4.8) → here.
     /// `OAuthConfiguration` decides what counts as usable and builds the
     /// redirect URI `<bundle identifier>://auth` (decision 23).
     static let oauth: OAuthConfiguration? = OAuthConfiguration(

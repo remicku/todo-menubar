@@ -1,15 +1,15 @@
 import Foundation
 
 /// A copy of the app that macOS lists as running: its process, and when it
-/// started (PLAN.md step 6.4).
+/// started.
 ///
 /// Several copies of the app can sit on the disk: the one in /Applications,
 /// the Debug build of `make run`, the builds of Xcode. macOS runs each copy
-/// that is opened, even with the same bundle identifier. Two copies at once
-/// would share the token, the cache and the outbox, both poll Microsoft, and
-/// could both send the same queued change, creating a task twice. So only one
-/// runs: the one that started first. The app target asks macOS for the list
-/// at launch, and this type decides.
+/// that is opened, even with the same bundle identifier (PLAN.md M22). Two
+/// copies at once would share the token, the cache and the outbox, both poll
+/// Microsoft, and could both send the same queued change, creating a task
+/// twice. So only one runs: the one that started first. The app target asks
+/// macOS for the list at launch, and this type decides.
 public struct RunningCopy: Equatable, Sendable {
     public var processID: Int32
     /// `nil` when macOS does not say.

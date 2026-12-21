@@ -16,7 +16,7 @@ import TodoCore
 ///
 /// Nothing at all while idle: nobody is signed in, and the panel says so.
 /// "Sign-in required" is a button: a click opens the settings, where the
-/// person signs in again (step 4.5).
+/// person signs in again.
 struct SyncIndicator: View {
     let status: SyncStatus
     /// Opens the settings, from "Sign-in required".
@@ -48,8 +48,8 @@ struct SyncIndicator: View {
         // Rather than cut the end off (the time), a text slightly too long
         // for the bottom bar is drawn a little smaller.
         .minimumScaleFactor(0.85)
-        // `.task(id:)` starts again, and cancels the previous run, each time
-        // `status` changes; it also stops when the view goes away.
+        // Started again at each change of `status`, the previous run
+        // cancelled.
         .task(id: status) {
             if status == .syncing, case .synced = shown {
                 // A cancelled sleep throws: a newer state came meanwhile.

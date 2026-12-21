@@ -4,8 +4,8 @@ import Foundation
 ///
 /// The store holds one value: the refresh token of the signed-in account.
 /// Access tokens are never stored: they live in memory, in
-/// `AccessTokenProvider` (step 2.3). The app uses `KeychainTokenStore`;
-/// tests and previews use `InMemoryTokenStore`.
+/// `AccessTokenProvider`. The app uses `KeychainTokenStore`; tests and
+/// previews use `InMemoryTokenStore`.
 ///
 /// The methods are `async` because the Keychain can make its caller wait for
 /// a password dialog: an implementation can then do its work away from the

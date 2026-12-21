@@ -2,10 +2,10 @@ import Foundation
 import Observation
 import os
 
-/// Proves that both access tokens work once signed in (PLAN.md step 2.5).
+/// Proves that both access tokens work once signed in (PLAN.md §4.3).
 ///
 /// It reads the lists through Graph, and the settings show how many there
-/// are; the same read fills the settings' "New tasks go to" (step 6.3). It
+/// are; the same read fills the settings' "New tasks go to". It
 /// asks for a Substrate token, and writes the result to the log: in
 /// Console.app, subsystem `com.remibrenaut.todomenubar`, the line reads
 /// "substrate token ok" (Mode A) or "substrate token failed: …".
@@ -66,7 +66,7 @@ public final class AccessCheck {
     /// OAuth error code, an HTTP status), only the code of a network or a
     /// file error. A `URLError` describes itself with the URL it failed on,
     /// and URLs hold list and task IDs; a `CocoaError` with the file's path,
-    /// which holds the Mac's user name (the snapshot cache, step 3.5).
+    /// which holds the Mac's user name (the snapshot cache).
     // `nonisolated`: a pure function, which the providers' logs use too,
     // away from the main actor that the rest of the class lives on.
     nonisolated static func summary(of error: any Error) -> String {

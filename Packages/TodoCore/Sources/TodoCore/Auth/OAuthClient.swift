@@ -8,8 +8,8 @@ import Foundation
 /// 3. `redeem(code:verifier:)`: trades the code for the first tokens.
 ///
 /// Then `refresh(refreshToken:for:)` mints an access token per API. This type
-/// keeps nothing between calls: storing tokens is `TokenStore`'s job (step 2.2),
-/// caching them `AccessTokenProvider`'s (step 2.3).
+/// keeps nothing between calls: storing tokens is `TokenStore`'s job, caching
+/// them `AccessTokenProvider`'s.
 public struct OAuthClient: Sendable {
     public let configuration: OAuthConfiguration
     private let http: any HTTPClient
