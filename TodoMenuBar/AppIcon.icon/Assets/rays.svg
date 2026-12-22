@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Eight rays, 36 wide and 70 long, starting 300 from the centre. -->
+  <g transform="translate(512 512)">
+    <rect x="-18" y="-370" width="36" height="70" rx="18" fill="#fff" transform="rotate(0)"/>
+    <rect x="-18" y="-370" width="36" height="70" rx="18" fill="#fff" transform="rotate(45)"/>
+    <rect x="-18" y="-370" width="36" height="70" rx="18" fill="#fff" transform="rotate(90)"/>
+    <rect x="-18" y="-370" width="36" height="70" rx="18" fill="#fff" transform="rotate(135)"/>
+    <rect x="-18" y="-370" width="36" height="70" rx="18" fill="#fff" transform="rotate(180)"/>
+    <rect x="-18" y="-370" width="36" height="70" rx="18" fill="#fff" transform="rotate(225)"/>
+    <rect x="-18" y="-370" width="36" height="70" rx="18" fill="#fff" transform="rotate(270)"/>
+    <rect x="-18" y="-370" width="36" height="70" rx="18" fill="#fff" transform="rotate(315)"/>
+  </g>
+</svg>
