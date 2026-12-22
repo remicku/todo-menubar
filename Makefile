@@ -56,9 +56,14 @@ STRINGSDATA := $(BUILD_DIR)/Build/Intermediates.noindex/TodoMenuBar.build/Debug/
 # the catalog without a translation, and a string the code no longer uses is
 # marked stale: `make check` fails on both until the catalog is fixed. The tool
 # leaves the file untouched when nothing changed.
+#
+# The build changes the files inside the bundle but not the date of the bundle
+# folder itself; `touch` moves it, so that the Dock and Spotlight show a changed
+# icon instead of the one they cached for that version (PLAN.md P25).
 build:
 	$(REQUIRE_LOCAL_CONFIG)
 	$(XCODEBUILD) -configuration Debug build
+	touch "$(APP_PATH)"
 	xcrun xcstringstool sync $(CATALOG) --stringsdata $(STRINGSDATA)
 
 # Logic tests of the TodoCore package (PLAN.md §7): no network, no Xcode.
@@ -125,7 +130,10 @@ check-signing:
 # quits, Debug or installed, the old copy goes, and `ditto` copies the bundle as
 # macOS made it (permissions, extended attributes, signature). A plain `cp -R`
 # into an existing folder would merge the two versions; `ditto` merges too,
-# hence the `rm` first. The copy's signature is verified, then it opens.
+# hence the `rm` first. `ditto` also keeps the bundle folder's date, which
+# the build never moves: `touch` makes it the date of the install, or the Dock
+# and Spotlight keep the icon they cached for that version (PLAN.md P25). The
+# copy's signature is verified, then it opens.
 # The sign-in, the settings and the cached tasks are kept: they belong to the
 # bundle identifier and the signing certificate, not to this file (PLAN.md M17).
 install:
@@ -135,5 +143,6 @@ install:
 	@$(QUIT_RUNNING_APP)
 	rm -rf "$(INSTALL_PATH)"
 	ditto "$(RELEASE_APP_PATH)" "$(INSTALL_PATH)"
+	touch "$(INSTALL_PATH)"
 	codesign --verify --strict "$(INSTALL_PATH)"
 	open "$(INSTALL_PATH)"
