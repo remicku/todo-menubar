@@ -2,10 +2,10 @@ import AppKit
 import TodoCore
 import os
 
-/// Opens Microsoft To Do: the panel's "Open To Do" button (PLAN.md §3.1),
+/// Opens Microsoft To Do: the panel's "Open To Do" button (design.md §3.1),
 /// and a task's title, which opens a search for it (decision 30).
 enum ToDoAppLauncher {
-    /// The To Do Mac app (PLAN.md M11).
+    /// The To Do Mac app (design.md M11).
     static let appBundleIdentifier = "com.microsoft.to-do-mac"
 
     /// My Day in To Do on the web, for a Mac without the app.

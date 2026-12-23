@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Secret and personal-data scan for this repository (PLAN.md §4.8).
+"""Secret and personal-data scan for this repository (design.md §4.8).
 
 Usage:
     python3 scripts/check_repo.py              every file git would commit: tracked files,
@@ -438,7 +438,7 @@ def self_test() -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Scan the repository for secrets and personal data (PLAN.md §4.8).",
+        description="Scan the repository for secrets and personal data (design.md §4.8).",
         epilog="Without an option: scan every file git would commit (tracked, or new and not ignored).",
     )
     group = parser.add_mutually_exclusive_group()

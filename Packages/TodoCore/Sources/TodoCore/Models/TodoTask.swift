@@ -1,6 +1,6 @@
 import Foundation
 
-/// A task as the app shows it, whichever API it came from (PLAN.md §4.2).
+/// A task as the app shows it, whichever API it came from (design.md §4.2).
 ///
 /// `Substrate/SubstrateDTO.swift` builds it from the My Day feed and
 /// `Net/GraphDTO.swift` from Graph: nothing here depends on either wire
@@ -11,7 +11,7 @@ import Foundation
 /// uses these property names, so renaming one makes the old cache unreadable,
 /// which only costs it (the store deletes it, the next refresh writes another).
 public struct TodoTask: Identifiable, Hashable, Sendable, Codable {
-    /// The same value in both APIs (PLAN.md S1). It changes when the task
+    /// The same value in both APIs (design.md S1). It changes when the task
     /// moves to another list (G6).
     public let id: String
     /// The list the task is in: a `TaskList.id`.
@@ -31,7 +31,7 @@ public struct TodoTask: Identifiable, Hashable, Sendable, Codable {
     /// When the task was created, `nil` if Microsoft sent no date the app can
     /// read. Tasks without `myDayOrder` are listed oldest first (§4.4).
     public let createdAt: Date?
-    /// My Day's sort key, `CommittedOrder` (PLAN.md S4): a date used as a
+    /// My Day's sort key, `CommittedOrder` (design.md S4): a date used as a
     /// number, larger first. `nil` when the task has none, which is always
     /// the case for a task read from Graph.
     public let myDayOrder: Date?

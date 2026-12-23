@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import os
 
-/// Today's tasks as the panel shows them (PLAN.md §4.2): the last snapshot
+/// Today's tasks as the panel shows them (design.md §4.2): the last snapshot
 /// with the changes made in the panel applied over it (`Overlay`), split
 /// into open and completed tasks.
 ///

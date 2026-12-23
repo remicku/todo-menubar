@@ -4,7 +4,7 @@ import Foundation
 // `Net/GraphDTO.swift` and `Substrate/SubstrateDTO.swift` read their dates,
 // statuses and importances through these, so both APIs follow one set of rules.
 
-/// A date and time as Microsoft's APIs write it (PLAN.md G12, S9).
+/// A date and time as Microsoft's APIs write it (design.md G12, S9).
 ///
 /// Graph writes an object, `{"dateTime": "2026-09-18T13:00:00.0000000",
 /// "timeZone": "UTC"}` (its `dateTimeTimeZone` type), and a bare string for a
@@ -54,7 +54,7 @@ struct DateTimeTimeZone: Decodable, Hashable, Sendable {
     /// time is read in `timeZone`; a bare string without a zone is read in
     /// UTC, the zone of every bare string seen in M0. The order matters: the
     /// style without a zone ignores whatever follows the seconds, a `Z` or an
-    /// offset included (PLAN.md P20), so it only gets the text the other one
+    /// offset included (design.md P20), so it only gets the text the other one
     /// refused. Fractions of any length (`.807298`, `.0000000`) are read.
     var date: Date? {
         if let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text) {
@@ -70,13 +70,13 @@ struct DateTimeTimeZone: Decodable, Hashable, Sendable {
 
     /// The calendar day at the start of `text`, read as written, with no
     /// time-zone conversion. Right for the days Substrate writes as a date or
-    /// as UTC midnight: `DueDate` and `CommittedDay` (PLAN.md S4, G12).
+    /// as UTC midnight: `DueDate` and `CommittedDay` (design.md S4, G12).
     var dayAsWritten: LocalDay? {
         LocalDay(isoPrefix: text)
     }
 
     /// The calendar day of a midnight that was converted to UTC: how Graph
-    /// writes a due date, `2023-06-24T22:00:00` for June 25 in Paris (PLAN.md
+    /// writes a due date, `2023-06-24T22:00:00` for June 25 in Paris (design.md
     /// G12, decision 31).
     ///
     /// The UTC day of the instant plus 12 hours gives back the day for any
@@ -103,7 +103,7 @@ struct DateTimeTimeZone: Decodable, Hashable, Sendable {
 ///
 /// Declared optional, it tells a field that is set from one that is `null`
 /// or missing, whatever the field holds: `recurrence` is an object the app
-/// does not read, only whether it is there (PLAN.md G16).
+/// does not read, only whether it is there (design.md G16).
 struct NonNull: Decodable, Sendable {
     init(from decoder: any Decoder) throws {}
 }

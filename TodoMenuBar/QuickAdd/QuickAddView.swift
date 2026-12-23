@@ -46,7 +46,7 @@ final class QuickAddModel {
     }
 }
 
-/// The content of the quick-add popup (PLAN.md §3.2): a large field, and
+/// The content of the quick-add popup (design.md §3.2): a large field, and
 /// under it what Return and Esc do.
 ///
 /// Return adds the task to My Day (`submit`, from `QuickAddController`); the
@@ -127,7 +127,7 @@ struct QuickAddView: View {
 
     private var field: some View {
         // `prompt` is the grey text shown while the field is empty; the
-        // label is what VoiceOver reads (PLAN.md P18).
+        // label is what VoiceOver reads (design.md P18).
         TextField(text: $model.title, prompt: Text("New task for today…", comment: "Placeholder of the quick-add field, which a keyboard shortcut opens from any app. The task goes to My Day.")) {
             Text("New task for today…", comment: "Placeholder of the quick-add field, which a keyboard shortcut opens from any app. The task goes to My Day.")
         }

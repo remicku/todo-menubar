@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- The long bar of MenuBarIcon's check (PLAN.md §3.4), thickness t = 92,
+  <!-- The long bar of MenuBarIcon's check (design.md §3.4), thickness t = 92,
        3t long, corner radius 0.18t. Same origin as check-short.svg: the bottom
        corner, placed so that the check's bounding box is centred on (512, 520). -->
   <g transform="translate(479.47 650.11) rotate(-45)">

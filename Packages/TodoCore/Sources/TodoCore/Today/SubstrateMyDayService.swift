@@ -1,6 +1,6 @@
 import Foundation
 
-/// My Day through the undocumented To Do endpoint (PLAN.md §1.2, decision 2).
+/// My Day through the undocumented To Do endpoint (design.md §1.2, decision 2).
 ///
 /// The only way into `Substrate/` from the rest of the app: `SubstrateAPI`
 /// and its shapes are internal, and this type hands out `TodoTask` values

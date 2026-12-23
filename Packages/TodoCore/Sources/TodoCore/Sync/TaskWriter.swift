@@ -1,7 +1,7 @@
 import Foundation
 
 /// The official writes the sync engine sends for the pending operations
-/// (PLAN.md §4.6). The app's is `GraphAPI`; tests pass a fake that answers
+/// (design.md §4.6). The app's is `GraphAPI`; tests pass a fake that answers
 /// what they say, so that the engine's handling of each answer is tested
 /// without HTTP.
 ///

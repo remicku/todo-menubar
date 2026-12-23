@@ -1,7 +1,7 @@
 import Foundation
 
 /// A change the person made in the panel that Microsoft has not confirmed
-/// yet (PLAN.md §4.6).
+/// yet (design.md §4.6).
 ///
 /// Every action becomes one: the panel shows it at once through `Overlay`,
 /// and the sync engine sends it, one at a time, oldest first. Each change
@@ -55,8 +55,8 @@ public struct PendingOperation: Identifiable, Hashable, Sendable, Codable {
         /// list.
         case create(localID: String, title: String, listID: String? = nil, created: TaskAddress? = nil)
         /// Put a task into My Day (Substrate's `CommittedDay`, at the top:
-        /// decision 27). Nothing queues it in V1, where it is the second
-        /// step of a create; the engine can send it for a task of any list.
+        /// decision 27). The panel never queues it: there it is the second
+        /// step of a create. The engine can send it for a task of any list.
         case addToMyDay(taskID: String, listID: String)
     }
 
@@ -117,7 +117,7 @@ public struct PendingOperation: Identifiable, Hashable, Sendable, Codable {
 
 extension PendingOperation.Change {
     /// The kind of change, for the log: never a title or an ID,
-    /// which the log must not hold (`CLAUDE.md`).
+    /// which the log must not hold (§4.7).
     var kind: String {
         switch self {
         case .complete: "complete"
@@ -130,7 +130,7 @@ extension PendingOperation.Change {
 
 extension PendingOperation {
     /// A temporary ID that can never be one of Microsoft's: theirs are made
-    /// of letters, digits, `-`, `_` and `=` only (PLAN.md G17), and this one
+    /// of letters, digits, `-`, `_` and `=` only (design.md G17), and this one
     /// holds a colon.
     static func temporaryTaskID() -> String {
         "local:\(UUID().uuidString)"

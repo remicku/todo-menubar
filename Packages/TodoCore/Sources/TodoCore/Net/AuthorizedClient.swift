@@ -2,7 +2,7 @@ import Foundation
 import os
 
 /// Sends requests to Graph and Substrate with the access token of that API
-/// (PLAN.md §4.2, §4.7). The API clients, `GraphAPI` and `SubstrateAPI`,
+/// (design.md §4.2, §4.7). The API clients, `GraphAPI` and `SubstrateAPI`,
 /// reach the network through it and through nothing else.
 ///
 /// - **The token goes to its own API's host only, over HTTPS**:
@@ -97,7 +97,7 @@ public struct AuthorizedClient: Sendable {
 
     /// Microsoft's code for the error, read from the body both APIs send with
     /// an error status: `{"error": {"code": "invalidRequest", "message": "…"}}`
-    /// (PLAN.md S9). `nil` when the body is not that, such as the plain text
+    /// (design.md S9). `nil` when the body is not that, such as the plain text
     /// of a proxy.
     ///
     /// The message is not kept. It is English text for developers, which the
@@ -125,7 +125,7 @@ extension APIResource {
     var host: String {
         switch self {
         case .graph: "graph.microsoft.com"
-        // With a token issued for `outlook.office.com` (PLAN.md S1, S2).
+        // With a token issued for `outlook.office.com` (design.md S1, S2).
         case .substrate: "substrate.office.com"
         }
     }

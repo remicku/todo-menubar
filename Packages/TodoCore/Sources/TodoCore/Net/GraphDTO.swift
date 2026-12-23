@@ -5,7 +5,7 @@ import Foundation
 
 /// One page of a Graph collection: `{"value": [...], "@odata.nextLink": "..."}`.
 /// A collection longer than one page carries the link to the next page; the
-/// last page has none (PLAN.md G11).
+/// last page has none (design.md G11).
 struct GraphPage<Item: Decodable>: Decodable {
     let value: [Item]
     let nextLink: URL?
@@ -16,7 +16,7 @@ struct GraphPage<Item: Decodable>: Decodable {
     }
 }
 
-/// A To Do list (`todoTaskList`, PLAN.md G5). Only the fields the app reads.
+/// A To Do list (`todoTaskList`, design.md G5). Only the fields the app reads.
 public struct GraphTaskList: Decodable, Sendable, Equatable {
     /// 104 characters of letters, digits, `-`, `_` and `=` (G17).
     public let id: String
@@ -34,7 +34,7 @@ public struct GraphTaskList: Decodable, Sendable, Equatable {
     }
 }
 
-/// A task (`todoTask`, PLAN.md G1). Only the fields the app reads.
+/// A task (`todoTask`, design.md G1). Only the fields the app reads.
 ///
 /// Graph leaves out a field that has no value (`graph_tasks_open.json` has
 /// no `dueDateTime`), so every field but the ID and the title is optional,

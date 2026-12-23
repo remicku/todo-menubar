@@ -1,7 +1,7 @@
 import Foundation
 
 /// What a failed request to Graph or Substrate means for what comes next
-/// (PLAN.md §4.4, §4.5, §4.6): the rules every caller shares, as pure functions.
+/// (design.md §4.4, §4.5, §4.6): the rules every caller shares, as pure functions.
 ///
 /// Nothing here waits or sends anything. `AuthorizedClient` reads the
 /// server's `Retry-After` into the error it throws; the sync engine decides
@@ -14,7 +14,7 @@ public enum RetryPolicy {
     /// can never stop it for long.
     public static let maximumRetryAfter: Duration = .seconds(60)
 
-    /// The three kinds of failure of PLAN.md §4.4 and §4.6, and cancellation,
+    /// The three kinds of failure of design.md §4.4 and §4.6, and cancellation,
     /// which is not a failure.
     public enum FailureKind: Sendable, Equatable {
         /// Try again later: the network, a timeout, Microsoft busy or down
@@ -208,7 +208,7 @@ public enum RetryPolicy {
     ///
     /// The date is read with Foundation's `Date.HTTPFormatStyle`, which takes
     /// the usual form only (`Fri, 15 Jan 2027 08:00:30 GMT`), not the two
-    /// obsolete ones the RFC also lists (PLAN.md P21). An unread value means
+    /// obsolete ones the RFC also lists (design.md P21). An unread value means
     /// no wait was asked for: the caller's own backoff then applies, which is
     /// safe.
     ///

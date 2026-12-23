@@ -1,12 +1,12 @@
 import Foundation
 
 /// The two APIs the app calls. One refresh token mints an access token for
-/// each, one API per request (PLAN.md A3, A8, S2).
+/// each, one API per request (design.md A3, A8, S2).
 public enum APIResource: Sendable, CaseIterable {
     /// Microsoft Graph, the official API.
     case graph
     /// The undocumented To Do endpoint on `substrate.office.com`, which takes
-    /// tokens issued for `outlook.office.com` (PLAN.md S2).
+    /// tokens issued for `outlook.office.com` (design.md S2).
     case substrate
 
     /// The delegated permission that an access token for this API carries.
@@ -18,7 +18,7 @@ public enum APIResource: Sendable, CaseIterable {
     }
 }
 
-/// What the app tells Microsoft's sign-in server about itself (PLAN.md §4.3).
+/// What the app tells Microsoft's sign-in server about itself (design.md §4.3).
 public struct OAuthConfiguration: Sendable, Equatable {
     /// The Application (client) ID of the Entra app registration. It comes
     /// from `Config/Local.xcconfig` through the app's `Info.plist`.
@@ -26,7 +26,7 @@ public struct OAuthConfiguration: Sendable, Equatable {
     /// The redirect URI's scheme: the bundle identifier (decision 23).
     /// `ASWebAuthenticationSession` waits for a redirect to this scheme.
     public let redirectScheme: String
-    /// `<scheme>://auth`, exactly as registered in Entra (§5A A3). It has no
+    /// `<scheme>://auth`, exactly as registered in Entra (README, step 1). It has no
     /// query: Microsoft refuses one for apps that sign in personal accounts (A5).
     public let redirectURI: URL
 
@@ -41,7 +41,7 @@ public struct OAuthConfiguration: Sendable, Equatable {
 
     /// The configuration of a built app, or `nil` when it has no client ID
     /// that can work: the app then says "No client ID configured" and sends
-    /// nothing (PLAN.md §4.3).
+    /// nothing (design.md §4.3).
     ///
     /// - Parameter configuredClientID: the `MSClientID` value of the app's
     ///   `Info.plist`, which the build copies from `MS_CLIENT_ID` in
@@ -76,7 +76,7 @@ public struct OAuthConfiguration: Sendable, Equatable {
 }
 
 /// A short-lived token for one API, sent as `Authorization: Bearer …`. It lives
-/// in memory only (PLAN.md §4.3).
+/// in memory only (design.md §4.3).
 public struct AccessToken: Sendable, Equatable {
     public let value: String
     public let resource: APIResource
@@ -122,7 +122,7 @@ public struct SignIn: Sendable, Equatable {
     }
 }
 
-/// The two claims of the ID token the app reads (PLAN.md A4, §4.3).
+/// The two claims of the ID token the app reads (design.md A4, §4.3).
 public struct IDTokenClaims: Sendable, Equatable {
     /// The tenant the account signed in to (`tid`).
     public let tenantID: String
@@ -131,7 +131,7 @@ public struct IDTokenClaims: Sendable, Equatable {
     /// change over time: it names the account for people, it does not identify it.
     public let username: String?
 
-    /// The tenant of every personal Microsoft account (PLAN.md A4).
+    /// The tenant of every personal Microsoft account (design.md A4).
     public static let personalAccountTenantID = "9188040d-6c67-4c5b-b112-36a304b66dad"
 
     public var isPersonalAccount: Bool { tenantID == Self.personalAccountTenantID }
@@ -147,7 +147,7 @@ public struct IDTokenClaims: Sendable, Equatable {
     /// The signature, the third part, is not checked. The token comes straight
     /// from Microsoft's token endpoint over HTTPS, and OpenID Connect Core
     /// §3.1.3.7 accepts that TLS check in place of the signature in this case
-    /// (PLAN.md A10).
+    /// (design.md A10).
     ///
     /// - Throws: `OAuthError.invalidResponse` when the text is not an ID token
     ///   or has no `tid`.

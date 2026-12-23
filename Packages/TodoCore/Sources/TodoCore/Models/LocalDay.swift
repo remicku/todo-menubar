@@ -6,7 +6,7 @@ import Foundation
 /// The day is always a Gregorian date, the one Microsoft's APIs exchange
 /// (`2026-11-14`). A `Date` becomes a `LocalDay` only through a calendar, which
 /// supplies the time zone: never through UTC, which is the wrong day for part
-/// of the night (PLAN.md S5, §4.4).
+/// of the night (design.md S5, §4.4).
 public struct LocalDay: Hashable, Sendable {
     public let year: Int
     public let month: Int
@@ -53,12 +53,12 @@ public struct LocalDay: Hashable, Sendable {
 
     /// Reads the day at the start of a date string: `2026-11-14` or
     /// `2026-11-14T00:00:00Z`, the shapes of Substrate's `DueDate` and
-    /// `CommittedDay` (PLAN.md S4, G12). The first ten characters must be
+    /// `CommittedDay` (design.md S4, G12). The first ten characters must be
     /// `YYYY-MM-DD` with ASCII digits; anything after them must start with `T`.
     ///
     /// Does not convert time zones: it reads the calendar day as written. That
     /// is right for those Substrate fields and wrong for Graph's `dueDateTime`,
-    /// whose day is computed differently (PLAN.md decision 31).
+    /// whose day is computed differently (design.md decision 31).
     public init?(isoPrefix text: String) {
         let bytes = Array(text.utf8)
         guard bytes.count >= 10,

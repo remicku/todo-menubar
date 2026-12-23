@@ -1,17 +1,17 @@
 // For `.control` and `.option`, AppKit's: with member import visibility on
-// (PLAN.md P22), a member is usable only where its module is imported.
+// (design.md P22), a member is usable only where its module is imported.
 import AppKit
 import KeyboardShortcuts
 
-/// The app's global keyboard shortcuts (PLAN.md decision 11).
+/// The app's global keyboard shortcuts (design.md decision 11).
 ///
 /// KeyboardShortcuts registers each one as a Carbon hot key: it works from
 /// any app, inside the sandbox, without asking for a permission (no
-/// Accessibility or Input Monitoring prompt, PLAN.md M9). The library keeps
+/// Accessibility or Input Monitoring prompt, design.md M9). The library keeps
 /// the shortcut in `UserDefaults`, under `KeyboardShortcuts_<name>`, and its
 /// `Recorder` (in the settings) changes it there; the hot key follows at once.
 extension KeyboardShortcuts.Name {
-    /// Opens the quick-add popup (PLAN.md §3.2). ⌃⌥T by default (§0).
+    /// Opens the quick-add popup (design.md §3.2). ⌃⌥T by default.
     ///
     /// `initial`, not the deprecated `default:` (M9), is written to
     /// `UserDefaults` only when nothing is stored yet, the first time this

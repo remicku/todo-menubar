@@ -3,7 +3,7 @@ import os
 import SwiftUI
 import TodoCore
 
-/// Shows and hides the quick-add popup (PLAN.md §3.2).
+/// Shows and hides the quick-add popup (design.md §3.2).
 ///
 /// The global shortcut calls `toggle()` (`AppEnvironment`). The popup opens
 /// centred on the screen that has the mouse, with the cursor in its field,

@@ -313,7 +313,7 @@ struct OverlayTests {
         #expect(first.taskID != second.taskID)
         #expect(first.id != second.id)
 
-        // Microsoft's IDs: letters, digits, `-`, `_` and `=` (PLAN.md G17).
+        // Microsoft's IDs: letters, digits, `-`, `_` and `=` (design.md G17).
         let microsoftAlphabet = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_="))
         #expect(!first.taskID.unicodeScalars.allSatisfy { microsoftAlphabet.contains($0) })
     }

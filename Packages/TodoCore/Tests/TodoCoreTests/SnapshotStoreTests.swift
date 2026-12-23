@@ -109,7 +109,7 @@ struct SnapshotStoreTests {
 /// The day of `myday_feed.json`. The force unwrap is on a valid date.
 let fixtureDay = LocalDay(year: 2026, month: 11, day: 15)!
 
-/// A snapshot as a refresh of Mode A makes it, from the M0 fixtures: the
+/// A snapshot as a refresh from My Day makes it, from the M0 fixtures: the
 /// seven tasks of `myday_feed.json` (one completed, two without order); the
 /// task of `myday_feed_due_recurring.json`, the only one with a due date and
 /// a recurrence, read for its own day; one open task from Graph that the

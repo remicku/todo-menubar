@@ -1,7 +1,7 @@
 import Foundation
 
 /// The three legs of OAuth 2.0 sign-in with PKCE against Microsoft's
-/// `/consumers` authority, plus the refresh (PLAN.md §4.3, decision 1).
+/// `/consumers` authority, plus the refresh (design.md §4.3, decision 1).
 ///
 /// 1. `authorizationURL(for:)`: the page to show in the sign-in sheet.
 /// 2. `authorizationCode(from:for:)`: reads the redirect the sheet ends on.

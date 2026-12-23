@@ -31,7 +31,7 @@ struct TokenStoreTests {
     }
 }
 
-/// The Keychain itself is checked by hand (PLAN.md §7): a test that
+/// The Keychain itself is checked by hand (design.md §4.9): a test that
 /// used it would write into the login keychain of whoever runs `make test`.
 /// What can be checked here is which item the store asks for.
 @Suite("Keychain item")
@@ -45,7 +45,7 @@ struct KeychainItemTests {
         #expect(query[kSecAttrAccount] as? String == "refresh-token")
         // Nothing more: no data protection keychain, access group, iCloud sync
         // or accessibility class. Each would need an entitlement that only a
-        // provisioning profile grants, or works only with one (PLAN.md A7, M2).
+        // provisioning profile grants, or works only with one (design.md A7, M2).
         #expect(query.count == 3)
         #expect(query[kSecUseDataProtectionKeychain] == nil)
         #expect(query[kSecAttrAccessGroup] == nil)

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// What the panel and the settings say when the app was built without a
-/// usable client ID (PLAN.md §3.1, §4.3): `MS_CLIENT_ID` is missing from
+/// usable client ID (design.md §3.1, §4.3): `MS_CLIENT_ID` is missing from
 /// `Config/Local.xcconfig`, or still the placeholder. The app then sends no
 /// request at all.
 struct NotConfiguredText: View {

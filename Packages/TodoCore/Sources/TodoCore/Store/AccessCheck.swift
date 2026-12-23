@@ -2,13 +2,13 @@ import Foundation
 import Observation
 import os
 
-/// Proves that both access tokens work once signed in (PLAN.md §4.3).
+/// Proves that both access tokens work once signed in (design.md §4.3).
 ///
 /// It reads the lists through Graph, and the settings show how many there
 /// are; the same read fills the settings' "New tasks go to". It
 /// asks for a Substrate token, and writes the result to the log: in
 /// Console.app, subsystem `com.remibrenaut.todomenubar`, the line reads
-/// "substrate token ok" (Mode A) or "substrate token failed: …".
+/// "substrate token ok" or "substrate token failed: …".
 @MainActor
 @Observable
 public final class AccessCheck {

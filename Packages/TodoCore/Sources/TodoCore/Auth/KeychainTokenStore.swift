@@ -1,18 +1,18 @@
 import Foundation
 import Security
 
-/// Keeps the refresh token in the login keychain (PLAN.md §4.3, decision 1).
+/// Keeps the refresh token in the login keychain (design.md §4.3, decision 1).
 ///
 /// A generic password, found by two attributes: its service, the app's
 /// bundle identifier, and its account, `refresh-token`. The Keychain Access
 /// app lists it under the bundle identifier.
 ///
 /// It lives in the file-based login keychain because that one needs no
-/// entitlement (PLAN.md M17). The other one, the *data protection*
+/// entitlement (design.md M17). The other one, the *data protection*
 /// keychain (`kSecUseDataProtectionKeychain`, access groups, iCloud sync),
 /// needs the `keychain-access-groups` entitlement, which only a provisioning
 /// profile can grant, and a free account's profile expires after 7 days
-/// (PLAN.md A7, M2). So none of those attributes is set here, nor
+/// (design.md A7, M2). So none of those attributes is set here, nor
 /// `kSecAttrAccessible`, which macOS only honours in that other keychain.
 ///
 /// macOS decides which apps may read the item from an access list stored with
@@ -20,7 +20,7 @@ import Security
 /// signature's *designated requirement* (bundle identifier and signing
 /// certificate, not the exact binary), so a rebuild signed with the same
 /// certificate reads it without asking. An app that is not on the list makes
-/// macOS ask for the Mac's password first (PLAN.md §5C C1).
+/// macOS ask for the Mac's password first (README, step 4).
 public struct KeychainTokenStore: TokenStore {
     /// The app's bundle identifier (decision 22).
     public let service: String

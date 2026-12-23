@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the second line of a task's row shows (PLAN.md §3.1): the due day,
+/// What the second line of a task's row shows (design.md §3.1): the due day,
 /// the reminder, the list. Values only: the app writes the words, in the UI
 /// language (decision 18). Every field is `nil` when there is nothing to
 /// show, and the row then has no second line (`isEmpty`).

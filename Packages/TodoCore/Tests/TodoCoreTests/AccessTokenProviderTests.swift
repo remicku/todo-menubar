@@ -201,7 +201,7 @@ struct AccessTokenProviderTests {
         #expect(await harness.http.requests.count == 3)
         // The refresh token stays: only a sign-in replaces it, and only a
         // sign-out deletes it. A consent error can concern one API only
-        // (PLAN.md §4.4 then falls back to Graph).
+        // (design.md §4.4 then falls back to Graph).
         #expect(await harness.store.current == "fake-refresh-token-2")
     }
 

@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 /// The secrets of one sign-in attempt: made when "Sign In…" is pressed,
-/// forgotten when the attempt ends. Never stored (PLAN.md §4.3).
+/// forgotten when the attempt ends. Never stored (design.md §4.3).
 ///
 /// - `verifier` and `challenge` are PKCE (RFC 7636). The sign-in URL carries
 ///   the challenge, a hash of the verifier; redeeming the code requires the

@@ -1,7 +1,7 @@
 import SwiftUI
 import TodoCore
 
-/// "⌄ Completed (2)" and the completed tasks under it (PLAN.md §3.1),
+/// "⌄ Completed (2)" and the completed tasks under it (design.md §3.1),
 /// collapsed until the person opens it.
 ///
 /// The title and the rows are rows of the panel's keyboard selection

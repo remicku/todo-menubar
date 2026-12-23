@@ -3,7 +3,7 @@ import os
 
 /// The changes made in the panel that Microsoft has not confirmed yet, kept
 /// in `outbox.json` so that a quit, a crash or a restart loses none of them
-/// (PLAN.md §4.6).
+/// (design.md §4.6).
 ///
 /// `TodayStore` owns the file, as it owns `snapshot.json`: it saves the
 /// operations each time they change, on the main actor, and reads them back

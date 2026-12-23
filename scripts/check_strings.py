@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Translation check for the app's string catalog (PLAN.md §4.8).
+"""Translation check for the app's string catalog (design.md §4.8).
 
 Usage:
     python3 scripts/check_strings.py              check TodoMenuBar/Localizable.xcstrings
@@ -21,7 +21,7 @@ Strings marked "Don't Translate" in Xcode ("shouldTranslate": false) need no
 translation.
 
 A string that is in the code but missing from the catalog is not seen here:
-`make build` adds it to the catalog first, as Xcode does (PLAN.md P6).
+`make build` adds it to the catalog first, as Xcode does (design.md P6).
 
 Exit status: 0 nothing found, 1 something found, 2 the check could not run.
 
@@ -42,11 +42,11 @@ ROOT = Path(__file__).resolve().parent.parent
 
 CATALOG = ROOT / "TodoMenuBar" / "Localizable.xcstrings"
 
-# The language the keys are written in (PLAN.md decision 18).
+# The language the keys are written in (design.md decision 18).
 SOURCE_LANGUAGE = "en"
 
 # Every string needs a translation into each of these. A new language of the
-# UI (PLAN.md §9) is one more entry here and one more column in the catalog.
+# UI is one more entry here and one more column in the catalog.
 REQUIRED_LANGUAGES = ("fr",)
 
 

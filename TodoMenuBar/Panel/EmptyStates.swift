@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// What the list area says when My Day has no task at all (PLAN.md §3.1),
+/// What the list area says when My Day has no task at all (design.md §3.1),
 /// above the add field (`AddTaskField`) it points to.
 struct EmptyMyDay: View {
     /// The panel lists the tasks due today and overdue instead of My Day:
@@ -22,7 +22,7 @@ struct EmptyMyDay: View {
     }
 }
 
-/// Above the completed tasks when none is left open (PLAN.md §3.1).
+/// Above the completed tasks when none is left open (design.md §3.1).
 struct AllDone: View {
     var body: some View {
         VStack(spacing: 6) {

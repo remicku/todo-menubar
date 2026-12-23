@@ -1,6 +1,6 @@
 import Foundation
 
-/// Today's tasks from the official API alone (PLAN.md §4.4, Mode B): the open
+/// Today's tasks from the official API alone (design.md §4.4): the open
 /// tasks due today or earlier, in every list.
 ///
 /// The fallback when My Day cannot be read (`FallbackPolicy`), and the
@@ -120,7 +120,7 @@ public actor DueDateProvider: TodayProvider {
         // made on the phone is swept at once.
         let lists = try await graph.lists().map(TaskList.init(graph:))
         // Whether the official apps show flagged emails due today is not
-        // known (§4.4): the app leaves that list out, as in Mode A.
+        // known (§4.4): the app leaves that list out, as with My Day.
         let swept = lists.filter { $0.wellKnown != .flaggedEmails }
         // From 2000 to the last instant decision 31 reads as `day`.
         let found = try await sweep.tasks(

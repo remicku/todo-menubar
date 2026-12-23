@@ -1,7 +1,7 @@
 import SwiftUI
 import TodoCore
 
-/// The dot and the words at the bottom of the panel (PLAN.md §3.1): whether
+/// The dot and the words at the bottom of the panel (design.md §3.1): whether
 /// the tasks shown are fresh. `SyncEngine` decides the state
 /// (`TodayStore.status`); this view only says it.
 ///

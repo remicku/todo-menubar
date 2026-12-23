@@ -1,6 +1,6 @@
 import Foundation
 
-/// The undocumented To Do endpoint that holds My Day (PLAN.md §1.2, decision 2).
+/// The undocumented To Do endpoint that holds My Day (design.md §1.2, decision 2).
 ///
 /// Two calls: it reads the My Day feed, and writes `CommittedDay` (with
 /// `CommittedOrder` when adding). They are the whole undocumented surface

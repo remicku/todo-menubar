@@ -3,7 +3,7 @@ import SwiftUI
 
 extension WebAuthenticationSession {
     /// Shows Microsoft's sign-in page in a sheet and returns the redirect it
-    /// ends on (PLAN.md §4.3). This is the `AccountStore.WebAuthentication`
+    /// ends on (design.md §4.3). This is the `AccountStore.WebAuthentication`
     /// that the settings window passes to `signIn(using:)`.
     ///
     /// SwiftUI's session rather than `ASWebAuthenticationSession`: the sheet
@@ -15,7 +15,7 @@ extension WebAuthenticationSession {
     ///   reuses a session that the browser holds for another account, such as
     ///   the school one (§4.3, guard 3). The default browser runs the sheet:
     ///   Chrome then opens a window without its extensions, so a password
-    ///   manager that lives in one cannot fill the password (PLAN.md M21).
+    ///   manager that lives in one cannot fill the password (design.md M21).
     ///   Kept knowing it: a sign-in is rare.
     /// - `.customScheme` closes the sheet as soon as Microsoft redirects to
     ///   `<bundle identifier>://auth`. The scheme needs no entry in

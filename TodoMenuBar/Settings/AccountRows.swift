@@ -2,7 +2,7 @@ import AuthenticationServices
 import SwiftUI
 import TodoCore
 
-/// The rows of the settings' Account section (PLAN.md §3.3): the address of
+/// The rows of the settings' Account section (design.md §3.3): the address of
 /// the signed-in account, how many lists it has, and Sign Out; or Sign In…
 /// when signed out; and what went wrong with the last attempt.
 ///

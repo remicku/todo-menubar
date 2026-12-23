@@ -5,7 +5,7 @@ import os
 /// Keeps one copy of the app running.
 ///
 /// macOS runs every copy of the app that is opened, even with the same bundle
-/// identifier (PLAN.md M22): the one in /Applications, the Debug build, a
+/// identifier (design.md M22): the one in /Applications, the Debug build, a
 /// build of Xcode found by Spotlight. Each would add its icon to the menu
 /// bar, and all would share the token, the cache and the outbox
 /// (`RunningCopy` says why that matters). The copy that started first stays;
@@ -18,7 +18,7 @@ enum SingleCopy {
     /// read, no request sent, no shortcut registered, so there is nothing to
     /// save or to stop, and `exit` is enough. Nothing shows: the icon of the
     /// copy that stays is already in the menu bar, and macOS offers no way to
-    /// open its panel from here (PLAN.md M6).
+    /// open its panel from here (design.md M6).
     static func quitIfAnotherIsRunning() {
         let me = NSRunningApplication.current
         // macOS lists the running apps by bundle identifier, this one

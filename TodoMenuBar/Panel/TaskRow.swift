@@ -1,15 +1,15 @@
 import SwiftUI
 import TodoCore
 
-/// One task in the panel (PLAN.md §3.1): the checkbox, the title, the star,
+/// One task in the panel (design.md §3.1): the checkbox, the title, the star,
 /// and a second line with the due day, the reminder and the list when there
 /// is something to show. When Microsoft refused the last change made to
 /// the task, a line under them says so, with "Retry" (§4.6).
 ///
 /// The checkbox ticks and unticks the task. A click on the title, or on the
 /// line under it, opens the To Do app on a search for the title (decision
-/// 30), which the panel does, closing itself; the star stays display-only in
-/// V1. The row the keyboard is on is tinted (`isSelected`); Space ticks it
+/// 30), which the panel does, closing itself; the star is display-only.
+/// The row the keyboard is on is tinted (`isSelected`); Space ticks it
 /// and Return opens the search, which the panel does too.
 struct TaskRow: View {
     let task: TodoTask

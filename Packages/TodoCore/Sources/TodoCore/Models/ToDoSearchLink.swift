@@ -1,7 +1,7 @@
 import Foundation
 
 /// The link that opens the To Do Mac app on a search for a task's title
-/// (PLAN.md decision 30).
+/// (design.md decision 30).
 ///
 /// No link opens a given task in the Mac app: it ignores the IDs the APIs
 /// return. `ms-to-do://search/{text}` shows its search view with that text,

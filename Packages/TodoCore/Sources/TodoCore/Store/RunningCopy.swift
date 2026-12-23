@@ -5,7 +5,7 @@ import Foundation
 ///
 /// Several copies of the app can sit on the disk: the one in /Applications,
 /// the Debug build of `make run`, the builds of Xcode. macOS runs each copy
-/// that is opened, even with the same bundle identifier (PLAN.md M22). Two
+/// that is opened, even with the same bundle identifier (design.md M22). Two
 /// copies at once would share the token, the cache and the outbox, both poll
 /// Microsoft, and could both send the same queued change, creating a task
 /// twice. So only one runs: the one that started first. The app target asks

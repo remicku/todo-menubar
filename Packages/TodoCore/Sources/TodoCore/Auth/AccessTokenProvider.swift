@@ -2,7 +2,7 @@ import Foundation
 import os
 
 /// Hands out access tokens, one per API, and keeps the refresh token current
-/// (PLAN.md §4.3).
+/// (design.md §4.3).
 ///
 /// Every request to Graph or Substrate starts with `token(for:)`. The provider
 /// keeps the last access token of each API in memory and returns it while it

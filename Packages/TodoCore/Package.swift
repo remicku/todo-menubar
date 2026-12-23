@@ -2,7 +2,7 @@
 
 import PackageDescription
 
-// The app's logic: no SwiftUI, no AppKit, no user-visible string (PLAN.md §4.1).
+// The app's logic: no SwiftUI, no AppKit, no user-visible string (design.md §4.1).
 // `swift test --package-path Packages/TodoCore` runs its tests without Xcode.
 let package = Package(
     name: "TodoCore",

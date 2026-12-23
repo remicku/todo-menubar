@@ -3,7 +3,7 @@ import KeyboardShortcuts
 import SwiftUI
 import TodoCore
 
-/// The settings window's content (PLAN.md §3.3): one pane, no tabs.
+/// The settings window's content (design.md §3.3): one pane, no tabs.
 struct SettingsView: View {
     /// What the controls change, saved for the next launch. `nil` only in
     /// a preview.
@@ -106,7 +106,7 @@ struct SettingsView: View {
     private static let noValue = "—"
 }
 
-/// "Open at login" (PLAN.md §3.3): a switch that shows what macOS
+/// "Open at login" (design.md §3.3): a switch that shows what macOS
 /// says (`LoginItem`), greyed with the reason under it when this copy of the
 /// app cannot change it.
 private struct LoginItemRows: View {

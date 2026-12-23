@@ -4,7 +4,7 @@ import Observation
 import TodoCore
 
 /// Builds the app's long-lived objects from `TodoCore` once, at launch, and
-/// wires them together (PLAN.md §4.1, §4.2).
+/// wires them together (design.md §4.1, §4.2).
 ///
 /// Without a usable client ID (`AppConfig.oauth` is `nil`) nothing that talks
 /// to Microsoft is built: the app shows "No client ID configured" and has no

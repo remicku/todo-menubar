@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the sync indicator at the bottom of the panel says (PLAN.md §3.1,
+/// What the sync indicator at the bottom of the panel says (design.md §3.1,
 /// §4.5). `SyncEngine` decides it, `TodayStore.status` holds it, and the app
 /// turns it into words and a colour: `TodoCore` holds no user-visible text
 /// (decision 18).

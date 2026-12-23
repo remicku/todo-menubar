@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Above the tasks when changes made in the panel were given up because
-/// they could not reach Microsoft within 24 hours (PLAN.md §4.6): a tick or
+/// they could not reach Microsoft within 24 hours (design.md §4.6): a tick or
 /// a new task the row no longer shows. The panel shows it until it closes
 /// (`TodayStore.acknowledgeExpiredChanges()`).
 struct ExpiredChangesNotice: View {

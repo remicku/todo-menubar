@@ -1,7 +1,7 @@
 import Foundation
 
-/// Where today's tasks come from (PLAN.md §4.4): My Day through the
-/// undocumented feed (`MyDayFeedProvider`, Mode A), or the official fallback
+/// Where today's tasks come from (design.md §4.4): My Day through the
+/// undocumented feed (`MyDayFeedProvider`), or the official fallback
 /// of tasks due today and overdue (`DueDateProvider`).
 ///
 /// The sync engine holds one and asks it for a refresh; it never learns which
@@ -9,7 +9,7 @@ import Foundation
 public protocol TodayProvider: Sendable {
     /// Reads the tasks of `day`, and gives a snapshot as soon as it has one.
     ///
-    /// A provider may have a slow part. Mode A reads My Day in one request,
+    /// A provider may have a slow part. `MyDayFeedProvider` reads My Day in one request,
     /// then sometimes sweeps every list for the tasks due today, which takes
     /// seconds (G15). The first snapshot then comes right after the fast
     /// part, with the last known result of the slow one, and a second
@@ -36,7 +36,7 @@ public protocol TodayProvider: Sendable {
     /// (§4.6). A provider that keeps tasks from an earlier read applies it to
     /// them, so that its next snapshot does not show the task as it was.
     ///
-    /// Mode A keeps the tasks due today between two sweeps, five minutes
+    /// `MyDayFeedProvider` keeps the tasks due today between two sweeps, five minutes
     /// apart (§4.4): without this, a task due today ticked in the panel
     /// would come back unticked with the next refresh, and stay so until
     /// the next sweep.
@@ -44,8 +44,8 @@ public protocol TodayProvider: Sendable {
 }
 
 /// Why a refresh reads, as far as the slow part of a provider cares
-/// (`TodayProvider.snapshots(for:urgency:)`, PLAN.md §4.4): the due-today
-/// sweep of Mode A costs a request per list, so it runs on a rhythm of its
+/// (`TodayProvider.snapshots(for:urgency:)`, design.md §4.4): the due-today
+/// sweep of My Day costs a request per list, so it runs on a rhythm of its
 /// own, and at once when someone is looking. In increasing order: a
 /// refresh that is more urgent than the one under way gets one more after
 /// it (`SyncEngine`).

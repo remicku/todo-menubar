@@ -3,7 +3,7 @@ import Observation
 import os
 
 /// Where the panel takes today's tasks from: the choice of "Today's tasks"
-/// in the settings (PLAN.md §3.3, §4.4).
+/// in the settings (design.md §3.3, §4.4).
 public enum TodaySource: String, CaseIterable, Hashable, Sendable {
     /// My Day of To Do, through the undocumented feed. If the feed breaks,
     /// the app lists the tasks due today and overdue until it works again
@@ -14,7 +14,7 @@ public enum TodaySource: String, CaseIterable, Hashable, Sendable {
     case dueDate
 }
 
-/// The person's settings (PLAN.md §3.3), kept in `UserDefaults` so that they
+/// The person's settings (design.md §3.3), kept in `UserDefaults` so that they
 /// outlive a quit.
 ///
 /// The settings window binds its controls to it, the panel and the menu-bar

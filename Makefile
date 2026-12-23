@@ -1,6 +1,6 @@
 # Developer commands. Run `make check` before any commit.
 
-# The app's name is written only in Config/App.xcconfig (PLAN.md decision 22),
+# The app's name is written only in Config/App.xcconfig (design.md decision 22),
 # so it is read from there: the text after "APP_DISPLAY_NAME =", up to a "//"
 # comment or the end of the line. "TodoMenuBar" below is only the Xcode project
 # and scheme name, an internal codename that users never see.
@@ -13,7 +13,7 @@ PROJECT  := TodoMenuBar.xcodeproj
 SCHEME   := TodoMenuBar
 # Where xcodebuild writes everything. Spotlight does not index a folder whose
 # name ends in ".noindex" (Xcode names its own folders so), so the builds here
-# do not show in Spotlight next to the copy in /Applications (PLAN.md M22).
+# do not show in Spotlight next to the copy in /Applications (design.md M22).
 BUILD_DIR := build.noindex
 APP_PATH := $(BUILD_DIR)/Build/Products/Debug/$(APP_NAME).app
 # The Release build, and where `make install` puts it.
@@ -32,7 +32,7 @@ XCODEBUILD := xcodebuild -project $(PROJECT) -scheme $(SCHEME) \
 # would build but could neither sign in nor be signed with your team, so stop
 # early and say why. Used as the first line of a recipe: `$(REQUIRE_LOCAL_CONFIG)`.
 REQUIRE_LOCAL_CONFIG := @test -f Config/Local.xcconfig || { \
-  echo "Config/Local.xcconfig is missing: copy Config/Local.example.xcconfig to it and fill it in (PLAN.md §4.8)." >&2; \
+  echo "Config/Local.xcconfig is missing: copy Config/Local.example.xcconfig to it and fill it in (README, step 3)." >&2; \
   exit 1; }
 
 # Waits up to 5 s for the running copy, Debug or installed, to be gone after
@@ -40,7 +40,7 @@ REQUIRE_LOCAL_CONFIG := @test -f Config/Local.xcconfig || { \
 QUIT_RUNNING_APP := pkill -x "$(APP_NAME)" || true; \
   for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -qx "$(APP_NAME)" || break; sleep 0.5; done
 
-# Every user-visible string, English and French (PLAN.md §4.8).
+# Every user-visible string, English and French (design.md §4.8).
 CATALOG  := TodoMenuBar/Localizable.xcstrings
 # While it compiles the app, the Swift compiler writes the strings it finds in
 # each source file to a .stringsdata file (build setting SWIFT_EMIT_LOC_STRINGS),
@@ -52,21 +52,21 @@ STRINGSDATA := $(BUILD_DIR)/Build/Intermediates.noindex/TodoMenuBar.build/Debug/
 # Debug build of the app into ./build.noindex.
 #
 # Then the string catalog is synced with the code, as Xcode does after each
-# build; xcodebuild does not (PLAN.md P6). A new string in the code appears in
+# build; xcodebuild does not (design.md P6). A new string in the code appears in
 # the catalog without a translation, and a string the code no longer uses is
 # marked stale: `make check` fails on both until the catalog is fixed. The tool
 # leaves the file untouched when nothing changed.
 #
 # The build changes the files inside the bundle but not the date of the bundle
 # folder itself; `touch` moves it, so that the Dock and Spotlight show a changed
-# icon instead of the one they cached for that version (PLAN.md P25).
+# icon instead of the one they cached for that version (design.md P25).
 build:
 	$(REQUIRE_LOCAL_CONFIG)
 	$(XCODEBUILD) -configuration Debug build
 	touch "$(APP_PATH)"
 	xcrun xcstringstool sync $(CATALOG) --stringsdata $(STRINGSDATA)
 
-# Logic tests of the TodoCore package (PLAN.md §7): no network, no Xcode.
+# Logic tests of the TodoCore package (design.md §4.9): no network, no Xcode.
 # A missing package is an error, not "nothing to test".
 test:
 	swift test --package-path Packages/TodoCore
@@ -91,8 +91,8 @@ check:
 # What macOS sees of the built app (the Debug build unless SIGNED_APP names
 # another copy). Fails on the three things that would break the free Personal
 # Team setup: an ad hoc signature (the keychain would ask again at each build,
-# PLAN.md M17), an embedded provisioning profile (it would expire after 7 days,
-# PLAN.md decision 1) and a missing client ID. Only the kind of certificate is
+# design.md M17), an embedded provisioning profile (it would expire after 7 days,
+# design.md decision 1) and a missing client ID. Only the kind of certificate is
 # printed: its full name holds the Apple account's name, and the client ID is
 # reported as "set" or "empty", never printed.
 check-signing: PLIST = $(SIGNED_APP)/Contents/Info.plist
@@ -103,7 +103,7 @@ check-signing:
 	@echo "Bundle ID:    $$(plutil -extract CFBundleIdentifier raw -o - "$(PLIST)")"
 	@cert="$$(codesign -dvv "$(SIGNED_APP)" 2>&1 | sed -n 's/^Authority=\([^:]*\).*/\1/p' | head -n 1)"; \
 	if [ -z "$$cert" ]; then \
-	  echo "FAIL: signed ad hoc (\"Sign to Run Locally\"), not with your team's certificate (PLAN.md §5B B9)." >&2; exit 1; \
+	  echo "FAIL: signed ad hoc (\"Sign to Run Locally\"), not with your team's certificate (README, step 2)." >&2; exit 1; \
 	else \
 	  echo "Certificate:  $$cert"; \
 	fi
@@ -123,7 +123,7 @@ check-signing:
 
 # Release build, installed into /Applications: the copy that "Open at login"
 # opens, and the one to use day to day. Run it again once a year, when the
-# signing certificate is renewed (PLAN.md §5C C3).
+# signing certificate is renewed (README, Known limits).
 #
 # The Release build is checked before anything is replaced, so a build that
 # would not work never takes the place of one that does. Then the running copy
@@ -132,10 +132,10 @@ check-signing:
 # into an existing folder would merge the two versions; `ditto` merges too,
 # hence the `rm` first. `ditto` also keeps the bundle folder's date, which
 # the build never moves: `touch` makes it the date of the install, or the Dock
-# and Spotlight keep the icon they cached for that version (PLAN.md P25). The
+# and Spotlight keep the icon they cached for that version (design.md P25). The
 # copy's signature is verified, then it opens.
 # The sign-in, the settings and the cached tasks are kept: they belong to the
-# bundle identifier and the signing certificate, not to this file (PLAN.md M17).
+# bundle identifier and the signing certificate, not to this file (design.md M17).
 install:
 	$(REQUIRE_LOCAL_CONFIG)
 	$(XCODEBUILD) -configuration Release build

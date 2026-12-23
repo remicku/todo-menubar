@@ -1,7 +1,7 @@
 import Foundation
 
 /// The tasks the panel shows: the last snapshot with the pending operations
-/// applied (PLAN.md §4.2, §4.6).
+/// applied (design.md §4.2, §4.6).
 ///
 /// A pure function of its two inputs, computed again whenever either one
 /// changes. A refresh that lands while an operation waits cannot make its

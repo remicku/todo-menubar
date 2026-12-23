@@ -1,9 +1,9 @@
 // Config/App.xcconfig (committed). Attached to the project, for Debug and
-// Release (PLAN.md §5B B8), so the target sees every setting below.
+// Release (docs/design.md §4.8), so the target sees every setting below.
 // Do not put a URL in a value: "//" starts a comment in this file format.
 
 // The app's display name, shown in the Finder, the Dock, ⌘Tab, Login Items and
-// "Quit …". This is the only place it is written (PLAN.md decision 22): the
+// "Quit …". This is the only place it is written (docs/design.md, decision 22): the
 // target's Product Name is $(APP_DISPLAY_NAME), the Makefile reads it from here.
 APP_DISPLAY_NAME = TodoMenuBar
 

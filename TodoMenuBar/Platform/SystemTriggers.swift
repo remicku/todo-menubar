@@ -2,7 +2,7 @@ import AppKit
 import Network
 import TodoCore
 
-/// Tells the sync engine about the Mac's own events (PLAN.md §4.5): a wake
+/// Tells the sync engine about the Mac's own events (design.md §4.5): a wake
 /// from sleep, a new calendar day, the network coming and going.
 ///
 /// Each event is an async sequence that the app reads for as long as it

@@ -2,18 +2,18 @@ import AppKit
 import SwiftUI
 
 /// How the settings window comes and goes in an app that lives in the menu bar
-/// (PLAN.md decision 9).
+/// (design.md decision 9).
 ///
 /// The app is an agent (`LSUIElement`): no Dock icon, not in ⌘Tab. That is
 /// right for the panel, but a window of an agent app is easy to lose behind
 /// other windows, and macOS does not always bring it to the front. So while
 /// the settings window is open, the app is a regular one (Dock icon, ⌘Tab,
-/// its own menu bar), and an agent again once the window closes (PLAN.md M8,
+/// its own menu bar), and an agent again once the window closes (design.md M8,
 /// M16).
 ///
 /// The window is a plain `Window` scene, not the `Settings` scene: the ways to
 /// open `Settings` (`SettingsLink`, `openSettings`) are reported unreliable
-/// from a menu-bar-only app (PLAN.md M8).
+/// from a menu-bar-only app (design.md M8).
 enum SettingsWindowBehavior {
     /// The identifier of the `Window` scene, shared by the scene and `open`.
     static let windowID = "settings"
@@ -40,7 +40,7 @@ enum SettingsWindowBehavior {
 ///
 /// SwiftUI keeps the content of a closed window and goes on updating it. In a
 /// grouped `Form`, each update leaves observations behind, about 80 KB at each
-/// refresh, which go only with the form (PLAN.md M23). So the form goes when
+/// refresh, which go only with the form (design.md M23). So the form goes when
 /// the window closes, and a new one is made when it opens.
 struct SettingsWindowContent<Content: View>: View {
     @ViewBuilder let content: Content

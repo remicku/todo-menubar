@@ -116,7 +116,7 @@ struct RetryPolicyTests {
         "+5",
         "1.5",
         // The two obsolete date forms of RFC 9110, which Foundation does not
-        // read (PLAN.md P21): the caller's backoff applies.
+        // read (design.md P21): the caller's backoff applies.
         "Friday, 15-Jan-27 08:00:30 GMT",
         "Fri Jan 15 08:00:30 2027",
     ])

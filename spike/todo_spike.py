@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""M0 spike: does My Day work with this personal Microsoft account? (PLAN.md §6, M0)
+"""M0 spike: does My Day work with this personal Microsoft account?
 
 A throwaway command-line tool that signs in with the device-code flow and calls
 the two APIs the app will use: official Microsoft Graph, and the undocumented
@@ -46,7 +46,7 @@ DEFAULT_STATE_DIR = Path.home() / "Library" / "Application Support" / "com.remib
 STATE_DIR_VARIABLE = "TODO_SPIKE_STATE_DIR"
 
 # "/consumers" accepts personal Microsoft accounts only: a work or school
-# account is rejected by Microsoft itself (PLAN.md §4.3).
+# account is rejected by Microsoft itself (design.md §4.3).
 AUTHORITY = "https://login.microsoftonline.com/consumers/oauth2/v2.0"
 DEVICE_CODE_URL = AUTHORITY + "/devicecode"
 TOKEN_URL = AUTHORITY + "/token"
@@ -89,7 +89,7 @@ def read_client_id() -> str:
     if not LOCAL_CONFIG.is_file():
         raise SpikeError(
             "Config/Local.xcconfig does not exist. Copy Config/Local.example.xcconfig to that name "
-            "and put your client ID in it (PLAN.md §5A A7)."
+            "and put your client ID in it (README.md, steps 1 and 3)."
         )
     for line in LOCAL_CONFIG.read_text(encoding="utf-8").splitlines():
         match = re.match(r"\s*MS_CLIENT_ID\s*=\s*(\S*)", line.split("//", 1)[0])
@@ -101,7 +101,7 @@ def read_client_id() -> str:
             return value
     raise SpikeError(
         "MS_CLIENT_ID in Config/Local.xcconfig is missing or still the placeholder. "
-        "Put the Application (client) ID of your app registration there (PLAN.md §5A A7)."
+        "Put the Application (client) ID of your app registration there (README.md, steps 1 and 3)."
     )
 
 
@@ -270,7 +270,7 @@ def command_login(arguments: argparse.Namespace) -> int:
             continue
         raise SpikeError(oauth_error("Sign-in", status, payload))
 
-    # Fourth guard of PLAN.md §4.3: only the personal-account tenant is accepted.
+    # Fourth guard of design.md §4.3: only the personal-account tenant is accepted.
     tenant = tenant_of(payload.get("id_token", ""))
     if tenant is None:
         print("Note: no ID token in the answer, so the tenant could not be checked.")
@@ -415,7 +415,7 @@ def succeeded(response: Response) -> bool:
 
 
 def items_of(payload: Any) -> list[Any]:
-    """Collections arrive as {"value": […]}, {"Value": […]} or a bare array (PLAN.md S9)."""
+    """Collections arrive as {"value": […]}, {"Value": […]} or a bare array (design.md S9)."""
     if isinstance(payload, list):
         return payload
     if isinstance(payload, dict):
@@ -443,7 +443,7 @@ def day_argument(text: str) -> str:
 
 
 def local_today() -> str:
-    # The local calendar day, never the UTC one: they differ around midnight (PLAN.md S5).
+    # The local calendar day, never the UTC one: they differ around midnight (design.md S5).
     return datetime.date.today().isoformat()
 
 
@@ -495,7 +495,7 @@ def command_myday(arguments: argparse.Namespace) -> int:
 
 
 def command_myday_filter(arguments: argparse.Namespace) -> int:
-    # Sources disagree on the filter syntax (PLAN.md S6): --filter replaces the whole expression.
+    # Sources disagree on the filter syntax (design.md S6): --filter replaces the whole expression.
     expression = arguments.filter or "CommittedDay eq %sT00:00:00Z" % (arguments.date or local_today())
     url = SUBSTRATE_BASE + "/tasks?" + query("$filter", expression)
     response, payload = call("myday-filter", "GET", url, extra_headers=anchor_headers(arguments), show_body=arguments.body)
@@ -595,7 +595,7 @@ def command_raw(arguments: argparse.Namespace) -> int:
 # has the same fake ID in every fixture. Everything else becomes REMOVED.
 
 REMOVED = "<removed>"
-DROPPED_KEYS = {"@odata.context"}  # holds an account identifier (PLAN.md P12)
+DROPPED_KEYS = {"@odata.context"}  # holds an account identifier (design.md P12)
 TITLE_KEYS = {"title", "subject"}
 LIST_NAME_KEYS = {"displayname", "name"}
 ETAG_KEYS = {"@odata.etag", "etag", "changekey"}
@@ -648,7 +648,7 @@ class Sanitizer:
     def clean(self, value: Any, key: str = "") -> Any:
         if isinstance(value, dict):
             # The two built-in lists carry a name chosen by Microsoft ("Tâches",
-            # "Flagged Emails"), not by the owner: it is kept, because the mix of
+            # "Flagged Emails"), not by the user: it is kept, because the mix of
             # languages is something the app has to cope with.
             is_builtin_list = str(value.get("wellknownListName", "none")) != "none"
             cleaned = {}

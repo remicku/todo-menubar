@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Above the tasks while they stand in for My Day, which could not be read
-/// (PLAN.md §3.1, §4.4): the panel lists the tasks due today and overdue
+/// (design.md §3.1, §4.4): the panel lists the tasks due today and overdue
 /// until the feed works again. Not shown when the person chose those tasks
 /// in the settings.
 struct MyDayUnavailableBanner: View {

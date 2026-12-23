@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// "＋ Add a task" under the list (PLAN.md §3.1): Return adds the task to My
+/// "＋ Add a task" under the list (design.md §3.1): Return adds the task to My
 /// Day, the field clears and keeps the focus for the next one.
 ///
 /// The panel passes `add`, which is `TodayStore.add(title:)`, as the
@@ -34,7 +34,7 @@ struct AddTaskField: View {
                 .accessibilityHidden(true)
             // `prompt` is the grey text shown while the field is empty; the
             // label is what VoiceOver reads. Both take a `Text`, the only way
-            // to give translators a comment (PLAN.md P18).
+            // to give translators a comment (design.md P18).
             TextField(text: $title, prompt: Text("Add a task", comment: "Placeholder of the field at the bottom of the panel that adds a task to My Day.")) {
                 Text("Add a task", comment: "Placeholder of the field at the bottom of the panel that adds a task to My Day.")
             }

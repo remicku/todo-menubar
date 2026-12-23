@@ -3,7 +3,7 @@ import SwiftUI
 import TodoCore
 import os
 
-/// The panel that opens from the menu-bar icon (PLAN.md §3.1).
+/// The panel that opens from the menu-bar icon (design.md §3.1).
 ///
 /// The header (My Day, how many tasks remain, today's date), today's tasks,
 /// the field that adds a task, and the bottom bar ("Open To Do", the sync
@@ -99,7 +99,7 @@ struct PanelView: View {
             bottomBar
         }
         .frame(width: 340)
-        // The panel's content appears each time the panel opens (PLAN.md
+        // The panel's content appears each time the panel opens (design.md
         // M18). The keyboard starts on the list with nothing selected
         // (§3.1): the panel is mostly used with the mouse, so a highlight
         // shows only once the arrow keys are used. With no task, the

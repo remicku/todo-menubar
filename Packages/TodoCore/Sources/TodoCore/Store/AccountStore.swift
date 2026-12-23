@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import os
 
-/// Who is signed in, and the two actions that change it (PLAN.md §4.3).
+/// Who is signed in, and the two actions that change it (design.md §4.3).
 ///
 /// Signing in runs the three legs of `OAuthClient` and hands the result to
 /// `AccessTokenProvider`, which stores the refresh token. This type never

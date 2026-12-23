@@ -30,7 +30,7 @@ struct WireValuesTests {
 
     @Test("A zone written in the text wins over the zone named next to it")
     func zoneInText() throws {
-        // The style without a zone would read this as midnight in Paris (PLAN.md P20).
+        // The style without a zone would read this as midnight in Paris (design.md P20).
         let value = DateTimeTimeZone(text: "2026-11-15T00:00:00+05:00", timeZone: "Europe/Paris")
         #expect(value.date == (try instant("2026-11-14T19:00:00Z")))
     }

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Writes times as text for one locale and one calendar, with the system
-/// formatters only (PLAN.md decision 19, P7), like `DayText` does for days:
+/// formatters only (design.md decision 19, P7), like `DayText` does for days:
 /// a reminder's time, and how long ago the app synced.
 ///
 /// The app passes the locale of its UI language and `Calendar.current`; tests

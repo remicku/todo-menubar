@@ -32,7 +32,7 @@ struct ToDoSearchLinkTests {
         #expect(url?.host() == "search")
     }
 
-    @Test("The reading of the owner's checks: a / encoded once gives no search, encoded twice it does")
+    @Test("What the To Do app does with a link: a / encoded once gives no search, encoded twice it does")
     func readingModel() {
         // Links opened by hand in the To Do app, and what it showed.
         #expect(searchText(in: URL(string: "ms-to-do://search/a%2Fb")) == nil)

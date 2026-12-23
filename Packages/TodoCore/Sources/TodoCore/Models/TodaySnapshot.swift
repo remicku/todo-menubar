@@ -1,6 +1,6 @@
 import Foundation
 
-/// What "today" held at one moment: the result of one refresh (PLAN.md §4.4).
+/// What "today" held at one moment: the result of one refresh (design.md §4.4).
 ///
 /// The panel shows the last one at once, but it is never a source of truth:
 /// the next refresh replaces it whole (decision 3). `Codable`: the last one
@@ -19,18 +19,18 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
     /// Where the tasks came from.
     public let source: Source
     /// When the answer arrived. With the tasks due today added later, still
-    /// the time of the answer that defines the day: the feed's in Mode A.
+    /// the time of the answer that defines the day: the feed's for My Day.
     public let fetchedAt: Date
 
     /// Where the tasks came from, and why: the panel's title and its banner
     /// follow it (§3.1). The cache keeps it, so that a launch shows what the
     /// tasks on screen are until the first refresh.
     public enum Source: String, Hashable, Sendable, Codable {
-        /// My Day, read through the undocumented feed (Mode A), with the tasks
+        /// My Day, read through the undocumented feed, with the tasks
         /// due today added from Graph.
         case myDay
         /// The official source: the open tasks due today or earlier, from
-        /// Graph (Mode B, `DueDateProvider`), chosen in the settings.
+        /// Graph (`DueDateProvider`), chosen in the settings.
         case dueDate
         /// The same official source, standing in for My Day, which could not
         /// be read (the automatic fallback of §4.4): the panel says so in a

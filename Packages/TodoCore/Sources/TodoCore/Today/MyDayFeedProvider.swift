@@ -1,8 +1,8 @@
 import Foundation
 import os
 
-/// Today's tasks in Mode A: the My Day of To Do, plus the tasks due today that
-/// the official apps show in it (PLAN.md §4.4, decisions 24 and 29).
+/// Today's tasks from My Day: the feed of To Do, plus the tasks due today that
+/// the official apps show in it (design.md §4.4, decisions 24 and 29).
 ///
 /// A refresh does, in order:
 ///

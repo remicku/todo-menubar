@@ -1,6 +1,6 @@
 import Foundation
 
-/// A To Do list, as the app keeps it (PLAN.md G5). `Codable` for the snapshot
+/// A To Do list, as the app keeps it (design.md G5). `Codable` for the snapshot
 /// cache, like `TodoTask`.
 public struct TaskList: Identifiable, Hashable, Sendable, Codable {
     /// 104 characters of letters, digits, `-`, `_` and `=` (G17); the same in

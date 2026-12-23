@@ -2,11 +2,11 @@ import Foundation
 import ServiceManagement
 import os
 
-/// Opens the app at login: the settings' "Open at login" (PLAN.md §3.3).
+/// Opens the app at login: the settings' "Open at login" (design.md §3.3).
 ///
 /// macOS keeps the list of apps that open at login itself (System Settings →
 /// General → Login Items), and the app only asks it, through
-/// ServiceManagement's `SMAppService.mainApp` (PLAN.md M10). The choice is
+/// ServiceManagement's `SMAppService.mainApp` (design.md M10). The choice is
 /// therefore never saved by the app: the toggle shows what macOS answers each
 /// time, so a change made in System Settings shows too. No entitlement is
 /// needed, sandbox included.

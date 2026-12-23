@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import os
 
-/// Keeps today's tasks fresh (PLAN.md §4.5): runs the refreshes, one at a
+/// Keeps today's tasks fresh (design.md §4.5): runs the refreshes, one at a
 /// time, on a timer and when something happens, hands each snapshot to
 /// `TodayStore`, and tells it what to say in the sync indicator. It also
 /// sends the changes made in the panel (§4.6).
@@ -135,7 +135,7 @@ public actor SyncEngine {
     static let pollIntervalWhileVisible: Duration = .seconds(15)
     static let pollIntervalWhileHidden: Duration = .seconds(60)
     /// With the panel closed, the official source is read this often, as
-    /// the due-today sweep of Mode A (decision 29): a read costs a request
+    /// the due-today sweep of My Day (decision 29): a read costs a request
     /// per list.
     static let officialPollIntervalWhileHidden: Duration = .seconds(5 * 60)
     static let refreshDelayAfterWrite: Duration = .milliseconds(1500)
@@ -427,7 +427,7 @@ public actor SyncEngine {
     /// 15 s instead of 60 (from the next refresh on).
     public func setPanelVisible(_ visible: Bool) async {
         // Debug level, like "refresh ok": the panel cannot be opened from a
-        // script (PLAN.md M6), so a live `log stream --level debug` is how
+        // script (design.md M6), so a live `log stream --level debug` is how
         // one sees that the app noticed it open and close.
         Self.logger.debug("panel \(visible ? "opened" : "closed", privacy: .public)")
         isPanelVisible = visible

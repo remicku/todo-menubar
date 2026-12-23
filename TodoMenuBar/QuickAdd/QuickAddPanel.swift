@@ -1,8 +1,8 @@
 import AppKit
 
-/// The floating window of the quick-add popup (PLAN.md §3.2, decision 10).
+/// The floating window of the quick-add popup (design.md §3.2, decision 10).
 ///
-/// Three settings make it behave like Spotlight (PLAN.md M19):
+/// Three settings make it behave like Spotlight (design.md M19):
 ///
 /// - `.nonactivatingPanel`: it takes the keyboard without making the app
 ///   active. The app you were in stays the active one (its name stays in the

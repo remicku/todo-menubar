@@ -1,7 +1,7 @@
 import Foundation
 
 /// The HTTP methods the app uses: GET to read, POST to create and to talk to
-/// the sign-in server, PATCH to change fields of a task (PLAN.md G3, S7).
+/// the sign-in server, PATCH to change fields of a task (design.md G3, S7).
 public enum HTTPMethod: String, Sendable {
     case get = "GET"
     case post = "POST"
@@ -44,7 +44,7 @@ extension HTTPResponse {
     /// Header names ignore case (RFC 9110 §5.1), and `headers` does not:
     /// URLSession keeps each name as the server sent it, and HTTP/2 sends
     /// every name in lower case, so `Retry-After` can arrive as `retry-after`
-    /// (PLAN.md P21).
+    /// (design.md P21).
     func value(forHeader name: String) -> String? {
         let name = name.lowercased()
         return headers.first { $0.key.lowercased() == name }?.value
@@ -72,7 +72,7 @@ public final class URLSessionHTTPClient: HTTPClient {
     private let session: URLSession
 
     /// - Parameter timeout: seconds a request may take before it fails with
-    ///   `URLError.timedOut`. PLAN.md §4.5 gives every request 15 s.
+    ///   `URLError.timedOut`. design.md §4.5 gives every request 15 s.
     public init(timeout: TimeInterval = 15) {
         // Ephemeral: whatever the session keeps lives in memory and dies with
         // the app. No cookies, which the APIs do not use (they take a bearer
@@ -122,7 +122,7 @@ public final class URLSessionHTTPClient: HTTPClient {
 private final class RedirectRefusal: NSObject, URLSessionTaskDelegate {
     // `@concurrent`, because without it Swift 6.4.2 crashes while compiling
     // this Objective-C delegate method when approachable concurrency is on
-    // (PLAN.md P19). It changes nothing here: URLSession calls its delegate
+    // (design.md P19). It changes nothing here: URLSession calls its delegate
     // from a queue of its own anyway.
     @concurrent func urlSession(
         _ session: URLSession,
@@ -137,7 +137,7 @@ private final class RedirectRefusal: NSObject, URLSessionTaskDelegate {
 // MARK: - Form encoding
 
 /// Writes name-value pairs as `application/x-www-form-urlencoded`: the body of
-/// a token request, and the query of the sign-in URL (PLAN.md §4.3).
+/// a token request, and the query of the sign-in URL (design.md §4.3).
 ///
 /// Only the unreserved characters of RFC 3986 (`A-Z a-z 0-9 - . _ ~`) are kept
 /// as they are; every other byte of the UTF-8 text becomes `%XX`, spaces
@@ -168,7 +168,7 @@ enum FormEncoding {
 extension URL {
     /// This URL with `id` added as one more path segment, every character but
     /// the unreserved ones percent-encoded: list and task IDs end with `=`
-    /// (PLAN.md G17), and the spike always sent them as `%3D`.
+    /// (design.md G17), and the spike always sent them as `%3D`.
     ///
     /// `appending(path:)` and `appending(component:)` would leave `=` as it
     /// is, and given `%3D` they would encode the `%` a second time (`%253D`).

@@ -1,7 +1,7 @@
 import Foundation
 import os
 
-/// The official Microsoft Graph v1.0 API, for To Do (PLAN.md §1.1, §4.2).
+/// The official Microsoft Graph v1.0 API, for To Do (design.md §1.1, §4.2).
 ///
 /// It reads the lists and the tasks due in a window, ticks and unticks a
 /// task, creates one in the list the settings choose, reads every open task
@@ -58,7 +58,7 @@ public struct GraphAPI: Sendable {
     }
 
     /// The open tasks of the list `listID` whose due date falls between
-    /// `dueFrom` and `dueTo`, both included, all pages read (PLAN.md §4.4).
+    /// `dueFrom` and `dueTo`, both included, all pages read (design.md §4.4).
     ///
     /// Graph has no query across lists (G4): the due-today sweep asks each
     /// list in turn (`DueTaskSweep`). The filter is the one M0 checked (G10,
@@ -116,7 +116,7 @@ public struct GraphAPI: Sendable {
 
     /// Ticks or unticks the task `taskID` of the list `listID`:
     /// `PATCH /me/todo/lists/{listId}/tasks/{taskId}` with
-    /// `{"status": "completed"}`, or `"notStarted"` to untick (PLAN.md G3).
+    /// `{"status": "completed"}`, or `"notStarted"` to untick (design.md G3).
     ///
     /// Only the status is sent: a change of one field never undoes a change
     /// of another field made on another device (§4.6). No completed date

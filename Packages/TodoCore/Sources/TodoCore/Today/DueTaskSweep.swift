@@ -1,7 +1,7 @@
 import Foundation
 
 /// Asks Graph for the tasks due in a window, one request per list, two
-/// lists at a time (PLAN.md decision 29, §4.4).
+/// lists at a time (design.md decision 29, §4.4).
 ///
 /// The My Day feed leaves out the tasks that are only due today (S10), and
 /// Graph has no query across lists (G4), so the app asks each list. Two at a

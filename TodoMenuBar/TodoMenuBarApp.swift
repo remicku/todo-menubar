@@ -1,7 +1,7 @@
 import SwiftUI
 import TodoCore
 
-/// The app: an icon in the menu bar that opens the panel (PLAN.md §3.1), and a
+/// The app: an icon in the menu bar that opens the panel (design.md §3.1), and a
 /// settings window (§3.3).
 ///
 /// There is no Dock icon and no main window: the app is an agent
@@ -30,10 +30,10 @@ struct TodoMenuBarApp: App {
         }
         // `.window` shows the content in a panel instead of a menu. On macOS 27
         // AppKit runs that panel as an "expanded interface session" and handles
-        // its focus and its closing (PLAN.md M5, decision 7).
+        // its focus and its closing (design.md M5, decision 7).
         .menuBarExtraStyle(.window)
 
-        // A plain window, opened from the panel's gear (PLAN.md decision 9).
+        // A plain window, opened from the panel's gear (design.md decision 9).
         Window("Settings", id: SettingsWindowBehavior.windowID) {
             SettingsWindowContent {
                 SettingsView()
@@ -55,7 +55,7 @@ struct TodoMenuBarApp: App {
     }
 }
 
-/// What the menu bar shows (PLAN.md §3.4): the icon, followed by the number
+/// What the menu bar shows (design.md §3.4): the icon, followed by the number
 /// of tasks remaining when "Show the remaining count in the menu bar" is on
 /// (§3.3). The number is the panel header's ("3 remaining"), and shows when
 /// the header does: signed in, once some tasks are known.

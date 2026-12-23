@@ -1,7 +1,7 @@
 import SwiftUI
 import TodoCore
 
-/// The rows of the settings' Display section (PLAN.md §3.3): where today's
+/// The rows of the settings' Display section (design.md §3.3): where today's
 /// tasks come from, where new tasks go, and what the panel and the menu bar
 /// show. Each control changes `Preferences`, which keeps it for the next
 /// launch; the panel and the icon read it, and `AppEnvironment` hands what

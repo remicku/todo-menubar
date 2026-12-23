@@ -1,6 +1,6 @@
 import Foundation
 
-// What the undocumented To Do endpoint sends (PLAN.md S5, S9), and the
+// What the undocumented To Do endpoint sends (design.md S5, S9), and the
 // `TodoTask` made from it. Everything in this folder is internal: the rest of
 // the app sees only `TodoTask`, never Substrate's shapes (§4.2).
 

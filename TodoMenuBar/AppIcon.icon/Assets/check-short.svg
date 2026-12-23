@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- The short bar of MenuBarIcon's check (PLAN.md §3.4): 2t long, under the
+  <!-- The short bar of MenuBarIcon's check (design.md §3.4): 2t long, under the
        long bar, translucent in icon.json as in the menu bar. -->
   <g transform="translate(479.47 650.11) rotate(-45)">
     <rect x="0" y="-184" width="92" height="184" rx="16.56" fill="#fff"/>

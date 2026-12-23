@@ -1,7 +1,7 @@
 import Foundation
 
 /// Writes days as text for one locale and one calendar, with the system
-/// formatters only (PLAN.md decision 19, P7). No word of any language is
+/// formatters only (design.md decision 19, P7). No word of any language is
 /// written here: "yesterday", "hier" or "November" all come from Foundation.
 ///
 /// The app passes the locale of its UI language and `Calendar.current`; tests

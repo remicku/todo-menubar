@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where the refresh token is kept between launches (PLAN.md §4.3).
+/// Where the refresh token is kept between launches (design.md §4.3).
 ///
 /// The store holds one value: the refresh token of the signed-in account.
 /// Access tokens are never stored: they live in memory, in
@@ -16,7 +16,7 @@ public protocol TokenStore: Sendable {
     func load() async throws -> String?
 
     /// Stores `refreshToken` in place of the previous one. Microsoft replaces
-    /// the refresh token at each use (PLAN.md A3), so this runs after every
+    /// the refresh token at each use (design.md A3), so this runs after every
     /// refresh, before the new access token is used.
     func save(_ refreshToken: String) async throws
 
