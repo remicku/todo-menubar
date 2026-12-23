@@ -1,13 +1,13 @@
-# Spike (milestone M0)
+# Spike (M0)
 
-`todo_spike.py` is a throwaway command-line tool. It answers one question before any Swift is written: does the undocumented To Do endpoint that holds **My Day** work with this personal Microsoft account? It also collects real responses, from which the test fixtures are made. The experiments to run are listed in `PLAN.md` §6 (step 0.4); their results go to `docs/spike-results.md`.
+`todo_spike.py` is a throwaway command-line tool. It answers one question before any Swift is written: does the undocumented To Do endpoint that holds **My Day** work with this personal Microsoft account? It also collects real responses, from which the test fixtures are made. The experiments and their results are in [`docs/spike-results.md`](../docs/spike-results.md).
 
 Python 3.9, standard library only. Nothing to install.
 
 ## Before the first run
 
-- The app registration exists (`PLAN.md` §5A, A1 to A6).
-- `Config/Local.xcconfig` holds its client ID (A7). The script has no default client ID.
+- The app registration exists ([README](../README.md), step 1).
+- `Config/Local.xcconfig` holds its client ID (step 3). The script has no default client ID.
 
 ## Commands
 
@@ -52,7 +52,7 @@ Outside the repository, so that no `.gitignore` mistake can publish it:
 - It refuses to run if its state folder is inside a git working tree.
 - `login` accepts the personal-account tenant only: with any other tenant it saves nothing.
 
-## From raw responses to fixtures (step 0.5)
+## From raw responses to fixtures
 
 ```sh
 python3 spike/todo_spike.py sanitize "<file from out/>" -o spike/fixtures/myday_feed.json
@@ -62,7 +62,7 @@ python3 spike/todo_spike.py sanitize "<file from out/>" -o spike/fixtures/myday_
 
 - IDs, titles and list names are replaced by stable fakes (`fake-id-0001`, `Task 1`, `List A`). The same real value gets the same fake in every fixture, so a task still points to its list.
 - Dates, numbers and booleans are kept. A text value is kept only when its key is a known enum (`status`, `importance`, `wellknownListName`…).
-- The names of the two built-in lists are kept (`Tâches`, `Flagged Emails`): Microsoft chose them, not the owner.
+- The names of the two built-in lists are kept (`Tâches`, `Flagged Emails`): Microsoft chose them, not the user.
 - A next-page link keeps its shape, with fake IDs in it.
 - Note bodies are emptied, `@odata.context` is deleted (Graph writes the account's address in it), and every other text value becomes `<removed>`.
 - With `--envelope`, the status and the header names are kept around the body; header values are removed.
@@ -85,4 +85,4 @@ It prints, on the error stream, which keys were replaced, kept or removed. Read 
 
 To regenerate one: find the raw file in `out/` and run `sanitize` on it again. The fake values do not change, because the table of replacements is kept in the state folder.
 
-The Swift tests read identical copies of these files from `Packages/TodoCore/Tests/TodoCoreTests/Fixtures/` (steps 2.5 and 3.1). A regenerated fixture is copied there too.
+The Swift tests read identical copies of these files from `Packages/TodoCore/Tests/TodoCoreTests/Fixtures/`. A regenerated fixture is copied there too.

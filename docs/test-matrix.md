@@ -1,11 +1,11 @@
 # Resilience test matrix
 
-Step 6.6 of `PLAN.md`: how the app behaves on bad days, checked on the installed app, against the phone or the web app (never the To Do Mac app, which can show stale data: `PLAN.md` S12). Each scenario says how to run it, what to look at, and the unit tests that play it with a fake clock and a fake Microsoft. The **Result** column is filled from the owner's runs.
+How the app behaves on bad days, checked on the installed app, against the phone or the web app (never the To Do Mac app, which can show stale data). `S12`, `§4.4` and the like refer to [`design.md`](design.md). Each scenario says how to run it, what to look at, and the unit tests that play it with a fake clock and a fake Microsoft.
 
 | # | Scenario | Expected | Unit tests (`make test`) | Result |
 | --- | --- | --- | --- | --- |
 | 1 | Wi-Fi off for 10 minutes, then on | indicator grey, then green within 5 s of the return; queued writes sent | `tenMinutesOffline`, `backoffAfterReturn`, `refreshUnderWayAtReturn`, `writeBackoffAfterReturn`, `offlineThenBack` | **passed** on 2026-12-07 (below) |
-| 2 | Sleep overnight | at wake: a refresh, the new day, the empty My Day state | `dayChange`, `dayFromClock` (the clock that stops during sleep cannot be unit-tested) | **passed** on 2026-12-07/08 (below); the build before step 6.6 failed it |
+| 2 | Sleep overnight | at wake: a refresh, the new day, the empty My Day state | `dayChange`, `dayFromClock` (the clock that stops during sleep cannot be unit-tested) | **passed** on 2026-12-07/08 (below); the previous build failed it |
 | 3 | Panel open across midnight | header date and content switch without reopening | `dayChange`, `dayFromClock` | **passed** (below) |
 | 4 | 30 ticks in 30 seconds | all applied, no 429 loop, order kept | `thirtyTicks`, `oneAtATime`, `writeBackoff`, `untickInMyDayOrder`, `untickBelowCreated`, `untickByDueDate` | **passed** on 2026-12-07, after a fix (below) |
 | 5 | Same task ticked on phone and Mac | no error | (Graph's answer is the question: manual only) | **passed** on 2026-12-07 (below) |
@@ -18,7 +18,7 @@ Test names are the Swift functions in `Packages/TodoCore/Tests/TodoCoreTests/` (
 
 ## Before you start
 
-1. `make install`, so that the copy in /Applications is this step's build. Scenario 9 starts then.
+1. `make install`, so that the copy in /Applications is the build to check. Scenario 9 starts then.
 2. Keep a Terminal window with the app's log scrolling (below). Close it with ⌃C.
 3. Use made-up tasks ("Test 1", "Test 2"…) where a scenario changes tasks, and delete them on the phone afterwards.
 
@@ -67,7 +67,7 @@ Only the notice and error lines are kept for later; the debug lines (`refresh ok
 footprint -p "$(pgrep -x TodoMenuBar)" | head -3
 ```
 
-Before this step, the copy of step 6.5, 7 minutes after it started: 29 MB. The copy of this step, installed again on 2026-12-07 at 17:22 with the log's fix of row 1, one minute after it started: 20 MB. Installed again at 17:35 with the fix of row 4, and at 18:02 with those of row 7: row 9 counts from then.
+The previous build, 7 minutes after it started: 29 MB. The build under test, installed on 2026-12-07 at 17:22 with the log's fix of row 1, one minute after it started: 20 MB. Installed again at 17:35 with the fix of row 4, and at 18:02 with those of row 7: row 9 counts from then.
 
 ## 1. Wi-Fi off for 10 minutes, then on
 
@@ -78,9 +78,9 @@ Before this step, the copy of step 6.5, 7 minutes after it started: 29 MB. The c
 5. Turn Wi-Fi on, with the panel open. Within 5 s: green "Synced"; the log says `network back`, `refresh works again`, then `write done: complete` and `write done: create`.
 6. On the phone: the task is ticked, and the new one is in My Day.
 
-**Result, 2026-12-07, passed.** The owner turned Wi-Fi off for 15 minutes, the Mac sleeping for part of them, and added a task offline; at the return the indicator turned green at once, and the task was in My Day on the phone. The log: `network lost` at 17:03:14; ten `refresh failed … URLError -1009`, further and further apart; a `watchdog` line at 17:13:48, the indicator staying grey; `woke from sleep` at 17:17:45; three `write failed … create, URLError -1009`; `network back` at 17:18:12; `write done: create` at 17:18:14, 2.6 s later. One fault of the log itself: no `refresh works again` line, since the return set the count back to zero before the success. The log now keeps its own count; fixed after this run.
+**Result, 2026-12-07, passed.** Wi-Fi was off for 15 minutes, the Mac sleeping for part of them, and a task was added offline; at the return the indicator turned green at once, and the task was in My Day on the phone. The log: `network lost` at 17:03:14; ten `refresh failed … URLError -1009`, further and further apart; a `watchdog` line at 17:13:48, the indicator staying grey; `woke from sleep` at 17:17:45; three `write failed … create, URLError -1009`; `network back` at 17:18:12; `write done: create` at 17:18:14, 2.6 s later. One fault of the log itself: no `refresh works again` line, since the return set the count back to zero before the success. The log now keeps its own count; fixed after this run.
 
-Found in step 6.6, fixed before any run (`PLAN.md` §4.5): after 10 minutes offline, the backoff had reached 5 minutes, and a refresh that failed just after the return (Wi-Fi up a moment before the Internet) waited those 5 minutes, grey or orange; so did a write. The watchdog, tripped during the 10 minutes, turned the indicator orange for the length of the first refresh after the return. A refresh still out when the network came back was joined instead of followed by a new one, so its "no connection" failure stayed on screen until the next try. Back online, the backoff now starts again from 2 s, the watchdog counts from the return, and the return gets a refresh of its own.
+Found while preparing the scenario, fixed before the run (§4.5): after 10 minutes offline, the backoff had reached 5 minutes, and a refresh that failed just after the return (Wi-Fi up a moment before the Internet) waited those 5 minutes, grey or orange; so did a write. The watchdog, tripped during the 10 minutes, turned the indicator orange for the length of the first refresh after the return. A refresh still out when the network came back was joined instead of followed by a new one, so its "no connection" failure stayed on screen until the next try. Back online, the backoff now starts again from 2 s, the watchdog counts from the return, and the return gets a refresh of its own.
 
 ## 2. Sleep overnight
 
@@ -89,9 +89,9 @@ Found in step 6.6, fixed before any run (`PLAN.md` §4.5): after 10 minutes offl
 3. Expected: the header shows today's date; the list is today's (on a new day, "My Day is empty." unless the phone added tasks, plus the tasks due today); the indicator green. Yesterday's tasks, greyed, show at most for the seconds the Wi-Fi takes to come back.
 4. Then the log since the evening (change the date): `/usr/bin/log show --start "2026-12-07 22:00" --predicate 'subsystem == "com.remibrenaut.todomenubar"'`. Expected: `woke from sleep: refreshing`, `new day: refreshing`, maybe a `refresh failed` then `refresh works again`; **no `watchdog` line at each dark wake** (below). One stays possible if the refreshes made during dark wakes failed for ten minutes of awake time in all.
 
-Found in step 6.6, on the build of step 6.5, from the log of 2026-12-07 (`pmset -g log` gives the Mac's sleeps and wakes): the Mac slept for six hours, with a *dark wake* about every 15 minutes (macOS wakes for a few seconds, screen off, for its own maintenance), and the app logged `watchdog: no refresh has worked for ten minutes` at 22 of them, at the second. Its waits ran on a clock that counts sleep (`ContinuousClock`): at each dark wake the watchdog's ten minutes had passed, so it turned the indicator orange and logged an error, and the poll's timer fired too. The engine now waits on a clock that stops during sleep (`SuspendingClock`), and the wake has its refresh (`woke from sleep`).
+Found on the previous build, from the log of 2026-12-07 (`pmset -g log` gives the Mac's sleeps and wakes): the Mac slept for six hours, with a *dark wake* about every 15 minutes (macOS wakes for a few seconds, screen off, for its own maintenance), and the app logged `watchdog: no refresh has worked for ten minutes` at 22 of them, at the second. Its waits ran on a clock that counts sleep (`ContinuousClock`): at each dark wake the watchdog's ten minutes had passed, so it turned the indicator orange and logged an error, and the poll's timer fired too. The engine now waits on a clock that stops during sleep (`SuspendingClock`), and the wake has its refresh (`woke from sleep`).
 
-**Result, 2026-12-07/08, passed.** The Mac went to sleep by itself in the evening (idle sleep), woke fully for a minute four hours later, and slept again until the owner woke it after midnight; `pmset -g log` lists about thirty dark wakes in between. The log: `in 86 min: 15 refreshes`, then 3, 3, 2 and 6 an hour, the refreshes made in the seconds of the dark wakes (the poll counts awake time only); `woke from sleep: refreshing` at both full wakes; `new day: refreshing` at the first dark wake after midnight, macOS posting the day's change when it wakes; and no `watchdog` line all evening, where the build of step 6.5 logged one at each dark wake. Opened after the wake, the panel was empty: the new day's My Day, as on the phone. Two `due-today sweep failed: URLError -1001` came at dark wakes, the Mac going back to sleep before the sweep's requests ended: harmless, the next sweep reads them. The summaries' "last success" counts wall-clock time, sleep included (`3302 s ago` in a summary about an hour after the full wake, which was the last success).
+**Result, 2026-12-07/08, passed.** The Mac went to sleep by itself in the evening (idle sleep), woke fully for a minute four hours later, and slept again until it was woken after midnight; `pmset -g log` lists about thirty dark wakes in between. The log: `in 86 min: 15 refreshes`, then 3, 3, 2 and 6 an hour, the refreshes made in the seconds of the dark wakes (the poll counts awake time only); `woke from sleep: refreshing` at both full wakes; `new day: refreshing` at the first dark wake after midnight, macOS posting the day's change when it wakes; and no `watchdog` line all evening, where the previous build logged one at each dark wake. Opened after the wake, the panel was empty: the new day's My Day, as on the phone. Two `due-today sweep failed: URLError -1001` came at dark wakes, the Mac going back to sleep before the sweep's requests ended: harmless, the next sweep reads them. The summaries' "last success" counts wall-clock time, sleep included (`3302 s ago` in a summary about an hour after the full wake, which was the last success).
 
 ## 3. Panel open across midnight
 
@@ -112,7 +112,7 @@ What it checks: many changes in a burst all reach Microsoft, in the order made, 
 4. Expected: each box changes at the click and never goes back by itself; no red "Could not save" line; the indicator never orange. A few seconds after the last click, the phone shows the eight completed.
 5. Note the time: the log then says one `write done` per change sent (a tick and its untick still waiting to be sent cancel each other, so fewer than 24 is fine), and no repeated `write failed … status(429`.
 
-**Result, 2026-12-07.** The owner ticked and unticked several made-up tasks fast, several rounds: every change reached the phone, no error, no orange. One fault: a task unticked under "Completed" went to the bottom of the open tasks, then up to its place one or two seconds later. The overlay put an unticked task last on purpose since step 4.1, leaving its place to the refresh after the write, which is what came a second or two later. It now goes back to its place at once, by the order of the snapshot's source; fixed after this run, installed at 17:35. Run again on the build of 17:35, **passed**: with eleven made-up tasks in My Day, the newest on top, the owner ticked a few, then unticked two of them under "Completed": each went straight back between its two neighbours of before, and stayed there.
+**Result, 2026-12-07.** Several made-up tasks ticked and unticked fast, several rounds: every change reached the phone, no error, no orange. One fault: a task unticked under "Completed" went to the bottom of the open tasks, then up to its place one or two seconds later. The overlay put an unticked task last on purpose, leaving its place to the refresh after the write, which is what came a second or two later. It now goes back to its place at once, by the order of the snapshot's source; fixed after this run, installed at 17:35. Run again on the build of 17:35, **passed**: with eleven made-up tasks in My Day, the newest on top, a few were ticked, then two of them unticked under "Completed": each went straight back between its two neighbours of before, and stayed there.
 
 ## 5. Same task ticked on phone and Mac
 
@@ -123,13 +123,13 @@ What it checks: two devices ticking the same task almost together give no error.
 3. At once, within 5 seconds, click its box in the panel. The panel reads Microsoft every 15 s while open: if `Test 1` already shows ticked when you get there, untick it on the phone and start again, faster.
 4. Expected: no red line under the row; 15 s later, ticked on both.
 5. The other way: untick it on the phone, then at once in the panel (under "Completed").
-6. If you have a recurring task you can spare: the same, then note on the phone whether one new occurrence was made, or two (`PLAN.md` G16).
+6. If you have a recurring task you can spare: the same, then note on the phone whether one new occurrence was made, or two (G16).
 
 **Result, 2026-12-07, passed.** `Test 1` ticked on the phone, then at once in the panel: no error, ticked on both.
 
 ## 6. Task moved to another list on the phone
 
-What it checks: Microsoft gives a task a new identity when it moves to another list (`PLAN.md` G6); the panel must follow it, and a tick must still reach it.
+What it checks: Microsoft gives a task a new identity when it moves to another list (G6); the panel must follow it, and a tick must still reach it.
 
 1. On the phone, or on the web (<https://to-do.live.com>: right click on the task), move `Test 2` to another list.
 2. Open the panel (open already: wait 15 s). `Test 2` is still there, with the name of its new list under its title. If the phone took it out of My Day too, that is Microsoft's rule for a moved task: note it; the panel rightly drops it as well.
@@ -158,13 +158,13 @@ What it checks: Microsoft gives a task a new identity when it moves to another l
    ```
 5. My Day comes back by itself at the next probe, at most 30 minutes after the switch (`My Day works again: back to My Day`). At once: choose "Due today and overdue" in the settings, then "My Day (To Do)" again; or quit and open the app.
 
-Decided with the owner in step 6.6 (`PLAN.md` §4.4): a feed whose host cannot be reached (name not found, connection refused) while the Mac is online counts toward the switch when Graph answers in the same refresh, as a refused consent does since step 6.2. Before, it was a network failure, which never counts: the panel kept its last snapshot with "Error", greyed after midnight, for as long as the block lasted. A timeout, a lost connection, or a Mac offline still never count.
+Changed for this scenario (§4.4): a feed whose host cannot be reached (name not found, connection refused) while the Mac is online counts toward the switch when Graph answers in the same refresh, as a refused consent does. Before, it was a network failure, which never counts: the panel kept its last snapshot with "Error", greyed after midnight, for as long as the block lasted. A timeout, a lost connection, or a Mac offline still never count.
 
 **Result, 2026-12-07, passed.** First try: nothing happened, the panel stayed on My Day: the network has IPv6, and with the IPv4 line alone macOS asked the DNS for the host's IPv6 addresses, which the app used. The steps above now add both lines. Second try, the app relaunched at 17:57:56: "Today", the banner, the tasks due today and overdue, green, at once; the log has `My Day out of reach, Graph is not … (URLError -1004)` at 17:58:02 and 17:58:05, and `…, three times in a row` at 17:58:25. `/etc/hosts` put back and the app relaunched: My Day again. Two faults, fixed after the run: the banner's French text was cut after one line ("par é…"), the panel squeezing it when the banner appears (a script reproduced it: one line, 14.5 pt, without the fix; two lines, 30 pt, with it), and both notices above the list now keep their height (`fixedSize`); and the log wrote `<private>` for an empty piece of those lines, now public. The wrapped banner is not seen on screen yet: it needs the block again.
 
 ## 8. Refresh token revoked
 
-1. At <https://account.microsoft.com/privacy/app-access>, signed in with the personal account, remove the access of the app registration (named in Entra as in `PLAN.md` §5A A3).
+1. At <https://account.microsoft.com/privacy/app-access>, signed in with the personal account, remove the access of the app registration (the name it was given in Entra).
 2. Quit the app and open it again. Microsoft does not revoke the access tokens already given, which work for up to an hour; the app keeps them in memory only.
 3. Expected: within seconds, red "Sign-in required"; the tasks of the last session stay on screen. The log says `refresh token refused for …` and `refresh refused, sign-in required`.
 4. Tick a made-up task: it shows ticked, and waits (`write refused, sign-in required: complete`).
@@ -173,13 +173,13 @@ Decided with the owner in step 6.6 (`PLAN.md` §4.4): a feed whose host cannot b
 
 Variant, without the relaunch: the app goes red by itself when the first of its access tokens expires, within the hour.
 
-In the settings, while the sign-in is required, the Account section shows both "Sign In…" and "Sign Out" (§3.3, step 4.5): "Sign In…" keeps the tasks and the changes not sent, for the same account; "Sign Out" forgets them. Step 5 is "Sign In…".
+In the settings, while the sign-in is required, the Account section shows both "Sign In…" and "Sign Out" (§3.3): "Sign In…" keeps the tasks and the changes not sent, for the same account; "Sign Out" forgets them. Step 5 is "Sign In…".
 
-**Result, 2026-12-07, in part.** Access removed, the app relaunched at 18:05:17: red at once, the log saying `refresh token refused for substrate`, then `for graph` 0.35 s later, then `refresh refused, sign-in required`: the fix of this step worked (Graph's token, forgotten, did not stand in for an hour). A tick at 18:05:34 waited (`write refused, sign-in required: complete`). Then the owner, seeing both buttons, chose "Sign Out" (18:05:49), which dropped the waiting tick, as it is meant to, and signed in at 18:06:56. Steps 5 and 6, the sign-in that keeps the tick, remained.
+**Result, 2026-12-07, in part.** Access removed, the app relaunched at 18:05:17: red at once, the log saying `refresh token refused for substrate`, then `for graph` 0.35 s later, then `refresh refused, sign-in required`: the fix described below worked (Graph's token, forgotten, did not stand in for an hour). A tick at 18:05:34 waited (`write refused, sign-in required: complete`). Then "Sign Out" was chosen instead of "Sign In…" (18:05:49), which dropped the waiting tick, as it is meant to, and the next sign-in came at 18:06:56. Steps 5 and 6, the sign-in that keeps the tick, remained.
 
-**Result, 2026-12-08, passed.** Access removed again, the app relaunched at 01:08:48: red at once, both refresh tokens refused. While red, the owner added a task and ticked one: both waited (`write refused, sign-in required: create`). "Sign In…" with the same account at 01:10:16: `signed in again, same account: the changes not sent are kept`, then `write done: create` and `write done: complete` within 2 s; the tick showed on the phone. Nothing lost.
+**Result, 2026-12-08, passed.** Access removed again, the app relaunched at 01:08:48: red at once, both refresh tokens refused. While red, a task was added and another ticked: both waited (`write refused, sign-in required: create`). "Sign In…" with the same account at 01:10:16: `signed in again, same account: the changes not sent are kept`, then `write done: create` and `write done: complete` within 2 s; the tick showed on the phone. Nothing lost.
 
-Found in step 6.6, fixed before any run (`PLAN.md` §4.3, open point of step 6.2): when Substrate's token expired first, its refresh was refused, while Graph's access token, minted before the revocation, still worked; the engine took that for a refusal of My Day alone and listed the tasks by due date, with the "My Day is unavailable" banner, until Graph's token expired too. A refresh token refused for one API now makes the app forget the access tokens of both: Graph's next request asks Microsoft, which refuses it too, and the indicator says "Sign-in required" at once.
+Found while preparing the scenario, fixed before the run (§4.3): when Substrate's token expired first, its refresh was refused, while Graph's access token, minted before the revocation, still worked; the engine took that for a refusal of My Day alone and listed the tasks by due date, with the "My Day is unavailable" banner, until Graph's token expired too. A refresh token refused for one API now makes the app forget the access tokens of both: Graph's next request asks Microsoft, which refuses it too, and the indicator says "Sign-in required" at once.
 
 ## 9. Installed app left running for 3 days
 
@@ -198,7 +198,7 @@ Found in step 6.6, fixed before any run (`PLAN.md` §4.3, open point of step 6.2
 | 2026-12-15 01:28, the same copy, after 1,615 refreshes | 42 MB (peak 45 MB) | (not read; the last summary of the log, a minute earlier: last success 4 s ago) |
 | 2026-12-17 04:29, the same copy, after 2,603 refreshes | 43 MB (peak 45 MB) | (not read; the last summary of the log, at 04:29: last success 0 s ago) |
 
-**Run of 2026-12-08 to 2026-12-12.** The syncs passed: 91 summaries in the log, about 1,290 refreshes, 4 failed (timeouts), each run of failures ended by the next tries. The memory failed. `heap -s` on the running app counted 16,607 observations (`ObservationTracking.State`), about 12 more at each refresh, the panel and the settings closed; `leaks` found nothing, since they were all still referenced, by the 11 rows of the settings' form. SwiftUI keeps the content of a closed window, and a grouped form observes its rows again at each update without ending the observation before (`PLAN.md` M23). So the growth starts at the first opening of the settings.
+**Run of 2026-12-08 to 2026-12-12.** The syncs passed: 91 summaries in the log, about 1,290 refreshes, 4 failed (timeouts), each run of failures ended by the next tries. The memory failed. `heap -s` on the running app counted 16,607 observations (`ObservationTracking.State`), about 12 more at each refresh, the panel and the settings closed; `leaks` found nothing, since they were all still referenced, by the 11 rows of the settings' form. SwiftUI keeps the content of a closed window, and a grouped form observes its rows again at each update without ending the observation before (M23). So the growth starts at the first opening of the settings.
 
 **Fixed**: the form leaves the window's content when the window closes (`SettingsWindowContent`). Measured on a copy of the app with made-up data, its settings opened and closed three times, 40 refreshes after each closing:
 
